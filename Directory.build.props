@@ -1,8 +1,8 @@
 <Project>
   <PropertyGroup>
-    <Company>ShareX Team</Company>
-    <Product>ShareX</Product>
-    <Copyright>Copyright (c) 2007-2026 ShareX Team</Copyright>
+    <Company>Stohs contributors</Company>
+    <Product>Stohs</Product>
+    <Copyright>Copyright (c) 2007-2026 ShareX Team; Stohs contributors</Copyright>
     <Version>22.2.0</Version>
     <EmbeddedResourceUseDependentUponConvention>true</EmbeddedResourceUseDependentUponConvention>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

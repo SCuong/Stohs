@@ -60,18 +60,18 @@ $localizedScriptPatterns = @{
 
 $projects = @(
     [pscustomobject]@{
-        Name = 'ShareX'
-        ResourceBaseName = 'ShareX.Localization.Strings'
+        Name = 'Stohs'
+        ResourceBaseName = 'Stohs.Localization.Strings'
         DynamicPrefixes = @()
     }
     [pscustomobject]@{
-        Name = 'ShareX.Avalonia'
-        ResourceBaseName = 'ShareX.AvaloniaUI.Localization.Strings'
+        Name = 'Stohs.Avalonia'
+        ResourceBaseName = 'Stohs.AvaloniaUI.Localization.Strings'
         DynamicPrefixes = @()
     }
     [pscustomobject]@{
-        Name = 'ShareX.HelpersLib'
-        ResourceBaseName = 'ShareX.HelpersLib.Localization.Strings'
+        Name = 'Stohs.HelpersLib'
+        ResourceBaseName = 'Stohs.HelpersLib.Localization.Strings'
         DynamicPrefixes = @(
             'AfterCaptureTasks_'
             'AfterUploadTasks_'
@@ -108,21 +108,21 @@ $projects = @(
         )
     }
     [pscustomobject]@{
-        Name = 'ShareX.HistoryLib'
-        ResourceBaseName = 'ShareX.HistoryLib.Localization.Strings'
+        Name = 'Stohs.HistoryLib'
+        ResourceBaseName = 'Stohs.HistoryLib.Localization.Strings'
         DynamicPrefixes = @()
     }
     [pscustomobject]@{
-        Name = 'ShareX.ImageEditor'
-        ResourceBaseName = 'ShareX.ImageEditor.Localization.Strings'
+        Name = 'Stohs.ImageEditor'
+        ResourceBaseName = 'Stohs.ImageEditor.Localization.Strings'
         DynamicPrefixes = @(
             'EffectBrowserPanel_Category_'
             'EffectBrowserPanel_Effect_'
         )
     }
     [pscustomobject]@{
-        Name = 'ShareX.ImageEffectsLib'
-        ResourceBaseName = 'ShareX.ImageEffectsLib.Localization.Strings'
+        Name = 'Stohs.ImageEffectsLib'
+        ResourceBaseName = 'Stohs.ImageEffectsLib.Localization.Strings'
         DynamicPrefixes = @(
             'ImageEffect_'
             'ImageEffectProperty_'
@@ -131,25 +131,25 @@ $projects = @(
         )
     }
     [pscustomobject]@{
-        Name = 'ShareX.PhotoEditor'
-        ResourceBaseName = 'ShareX.PhotoEditor.Localization.Strings'
+        Name = 'Stohs.PhotoEditor'
+        ResourceBaseName = 'Stohs.PhotoEditor.Localization.Strings'
         DynamicPrefixes = @(
             'Enum_'
         )
     }
     [pscustomobject]@{
-        Name = 'ShareX.ScreenCaptureLib'
-        ResourceBaseName = 'ShareX.ScreenCaptureLib.Localization.Strings'
+        Name = 'Stohs.ScreenCaptureLib'
+        ResourceBaseName = 'Stohs.ScreenCaptureLib.Localization.Strings'
         DynamicPrefixes = @()
     }
     [pscustomobject]@{
-        Name = 'ShareX.Tools'
-        ResourceBaseName = 'ShareX.Tools.Localization.Strings'
+        Name = 'Stohs.Tools'
+        ResourceBaseName = 'Stohs.Tools.Localization.Strings'
         DynamicPrefixes = @()
     }
     [pscustomobject]@{
-        Name = 'ShareX.UploadersLib'
-        ResourceBaseName = 'ShareX.UploadersLib.Localization.Strings'
+        Name = 'Stohs.UploadersLib'
+        ResourceBaseName = 'Stohs.UploadersLib.Localization.Strings'
         DynamicPrefixes = @(
             'AccountType_'
             'AmazonS3StorageClass_'
@@ -335,7 +335,7 @@ function Test-AllowedAxamlLiteral([string]$value)
     {
         return $true
     }
-    if ($value -match '^[A-Za-z]+(?:,[A-Za-z]+)+$' -or $value -match '^https?://example\.com/' -or $value -eq 'ShareX' -or $value -match '^[A-Z]$')
+    if ($value -match '^[A-Za-z]+(?:,[A-Za-z]+)+$' -or $value -match '^https?://example\.com/' -or $value -eq 'Stohs' -or $value -match '^[A-Z]$')
     {
         return $true
     }
@@ -402,7 +402,7 @@ else
     }
 }
 
-$languageHelperPath = Join-Path $repositoryDirectory 'ShareX\LanguageHelper.cs'
+$languageHelperPath = Join-Path $repositoryDirectory 'Stohs\LanguageHelper.cs'
 $languageHelperText = [IO.File]::ReadAllText($languageHelperPath)
 $actualApplicationCultures = @(
     [regex]::Matches($languageHelperText, 'cultureName\s*=\s*"([^"]+)"') |
@@ -614,7 +614,7 @@ foreach ($project in $projects)
             Add-ValidationError "$($project.Name): source contains an L() localization helper."
         }
 
-        if ($project.Name -eq 'ShareX.ImageEditor')
+        if ($project.Name -eq 'Stohs.ImageEditor')
         {
             foreach ($prefix in $project.DynamicPrefixes)
             {
@@ -665,7 +665,7 @@ foreach ($project in $projects)
                 Add-ValidationError "$($project.Name): effect-browser resources differ from the discovered effect catalog. Missing: $($missingKeys -join ', '); unexpected: $($unexpectedKeys -join ', ')."
             }
         }
-        elseif ($project.Name -eq 'ShareX.ImageEffectsLib')
+        elseif ($project.Name -eq 'Stohs.ImageEffectsLib')
         {
             foreach ($prefix in $project.DynamicPrefixes)
             {
@@ -679,7 +679,7 @@ foreach ($project in $projects)
                 Add-ValidationError "$($project.Name): data-driven image-effect resource lookup is missing."
             }
         }
-        elseif ($project.Name -eq 'ShareX.HelpersLib')
+        elseif ($project.Name -eq 'Stohs.HelpersLib')
         {
             if (-not $sourceText.Contains('GetLocalizedDescription(Localization.Strings.ResourceManager)') -or
                 -not $sourceText.Contains('GetLocalizedCategory(Localization.Strings.ResourceManager)'))
@@ -687,7 +687,7 @@ foreach ($project in $projects)
                 Add-ValidationError "$($project.Name): data-driven enum localization lookup is missing."
             }
         }
-        elseif ($project.Name -eq 'ShareX.UploadersLib')
+        elseif ($project.Name -eq 'Stohs.UploadersLib')
         {
             if (-not $sourceText.Contains('GetLocalizedDescription(Localization.Strings.ResourceManager)'))
             {
@@ -722,7 +722,7 @@ foreach ($project in $projects)
             }
         }
 
-        if ($project.Name -eq 'ShareX.ScreenCaptureLib' -and
+        if ($project.Name -eq 'Stohs.ScreenCaptureLib' -and
             (Test-Path -LiteralPath (Join-Path $projectDirectory 'Forms') -PathType Container))
         {
             $formDirectory = Join-Path $projectDirectory 'Forms'

@@ -1,19 +1,19 @@
 #requires -Version 7.2
 <#
 .SYNOPSIS
-Export, find, import, or check ShareX translation strings without loading whole catalogs into an agent's context.
+Export, find, import, or check Stohs translation strings without loading whole catalogs into an agent's context.
 .EXAMPLE
-pwsh -File Scripts/Resx.ps1 export -Project ShareX.Tools -Prefix AnimatedGifTrimmer_ -Path artifacts/gif.json
+pwsh -File Scripts/Resx.ps1 export -Project Stohs.Tools -Prefix AnimatedGifTrimmer_ -Path artifacts/gif.json
 .EXAMPLE
 pwsh -File Scripts/Resx.ps1 find -Text 'Pause' -Culture tr,fr
 .EXAMPLE
 pwsh -File Scripts/Resx.ps1 import -Path artifacts/gif.json -WhatIf
 .EXAMPLE
-pwsh -File Scripts/Resx.ps1 check -Project ShareX.Tools -Prefix AnimatedGifTrimmer_
+pwsh -File Scripts/Resx.ps1 check -Project Stohs.Tools -Prefix AnimatedGifTrimmer_
 .EXAMPLE
-pwsh -File Scripts/Resx.ps1 approve -Project ShareX.Tools -Key AnimatedGifTrimmerWindow_Navigator -Culture de,nl-NL
+pwsh -File Scripts/Resx.ps1 approve -Project Stohs.Tools -Key AnimatedGifTrimmerWindow_Navigator -Culture de,nl-NL
 .EXAMPLE
-pwsh -File Scripts/Resx.ps1 designer -Project ShareX.Tools
+pwsh -File Scripts/Resx.ps1 designer -Project Stohs.Tools
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(

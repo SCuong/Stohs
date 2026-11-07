@@ -1,0 +1,11 @@
+"InstallScript"
+{
+	"Run Process On Uninstall"
+	{
+		"Uninstaller"
+		{
+			"Process 1" "%INSTALLDIR%\\Stohs_Launcher.exe"
+			"Command 1" "-uninstall"
+		}
+	}
+}

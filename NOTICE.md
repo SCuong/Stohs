@@ -1,0 +1,21 @@
+# NOTICE
+
+Stohs is a derivative work of ShareX.
+
+- Upstream project: https://github.com/ShareX/ShareX
+- Upstream version: 22.2.0
+- Upstream commit: `6800f9cae2e070d412fc44cae09c9e1858fed008`
+- Upstream copyright: Copyright (c) 2007-2026 ShareX Team
+- Upstream licence: GNU General Public License, version 3
+
+Stohs modifications: Copyright (c) 2026 Stohs contributors.
+
+The full GNU GPL v3 licence text is in [`LICENSE.txt`](LICENSE.txt). The upstream
+ShareX licence notice is also preserved in [`Licenses/ShareX_license.txt`](Licenses/ShareX_license.txt).
+
+Third-party components retain their own licences; see the `Licenses` directory and
+the package references in `Directory.Packages.props`.
+
+ShareX, the ShareX logo and the ShareX community links are used only to identify the
+upstream project and to preserve compatibility. Stohs is not endorsed by the ShareX
+Team.

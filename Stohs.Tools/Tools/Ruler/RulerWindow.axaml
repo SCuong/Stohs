@@ -1,0 +1,16 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:localization="using:Stohs.Tools.Localization"
+        xmlns:controls="using:Stohs.Tools.Controls"
+        x:Class="Stohs.Tools.RulerWindow"
+        Title="{x:Static localization:Strings.RulerWindow_Stohs_Ruler}"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        FontFamily="{DynamicResource Stohs.FontFamily.Default}">
+
+    <controls:RulerOverlayControl x:Name="RulerOverlay"
+                                  AccentColor="{DynamicResource Stohs.Color.Accent.Start}"/>
+</Window>

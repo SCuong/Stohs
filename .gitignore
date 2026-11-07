@@ -328,7 +328,7 @@ ASALocalRun/
 # MFractors (Xamarin productivity tool) working folder
 .mfractor/
 
-# ShareX
+# Stohs
 Output/
 APIKeysLocal.cs
 ResXManager.config.xml

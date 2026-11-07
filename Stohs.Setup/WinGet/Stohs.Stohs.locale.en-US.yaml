@@ -1,0 +1,40 @@
+# Created using wingetcreate 1.6.1.0
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Stohs.Stohs
+PackageVersion: {PackageVersion}
+PackageLocale: en-US
+Publisher: Stohs contributors
+PublisherUrl: https://github.com/SCuong/Stohs
+PublisherSupportUrl: https://github.com/SCuong/Stohs/issues
+PrivacyUrl: https://github.com/SCuong/Stohs/blob/main/PRIVACY.md
+Author: Stohs contributors
+PackageName: Stohs
+PackageUrl: https://github.com/SCuong/Stohs
+License: GNU General Public License v3.0
+LicenseUrl: https://github.com/SCuong/Stohs/blob/main/LICENSE.txt
+Copyright: Copyright (c) 2007-2026 ShareX Team; Stohs contributors
+ShortDescription: Stohs is a free and open-source screen capture and file sharing software.
+Description: |-
+  Stohs is a free and open source program that lets you capture or record any area of your screen and share it with a single press of a key.
+  It also allows uploading images, text or other types of files to many supported destinations you can choose from.
+Moniker: stohs
+Tags:
+- capture
+- color-picker
+- file-sharing
+- file-upload
+- foss
+- gif-recorder
+- image-annotation
+- ocr
+- productivity
+- region-capture
+- screen-capture
+- screen-recorder
+- screenshot
+- share
+- uploader
+- url-shortener
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
