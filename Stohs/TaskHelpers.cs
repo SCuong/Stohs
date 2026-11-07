@@ -82,6 +82,8 @@ namespace Stohs
 
             TaskSettings safeTaskSettings = TaskSettings.GetSafeTaskSettings(taskSettings);
 
+            DebugHelper.WriteLine($"Destinations: image={safeTaskSettings.ImageDestination}, imageFile={safeTaskSettings.ImageFileDestination}, text={safeTaskSettings.TextDestination}, textFile={safeTaskSettings.TextFileDestination}, file={safeTaskSettings.FileDestination}");
+
             switch (job)
             {
                 // Upload

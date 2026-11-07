@@ -1,0 +1,80 @@
+# Stohs UI verification harness
+
+These scripts exercise the built `Stohs.exe` through Windows UI Automation and
+`PrintWindow`. They are intentionally dependency-free (Windows PowerShell 5.1).
+
+## Prerequisites
+
+- Build the app first:
+  ```powershell
+  dotnet build Stohs.sln -c Release -p:Platform=x64
+  ```
+- Run in an interactive desktop session, at the same integrity level as Stohs.
+- If another app owns the default hotkeys (for example the released ShareX),
+  close it or expect the hotkey registration warning. The smoke script dismisses
+  the warning automatically.
+
+## Quick start
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\ui-smoke.ps1
+```
+
+The script launches `-portable`, captures the main window, Application settings,
+Task settings and About, runs a fullscreen capture through the CLI, checks the
+newest log for new exceptions, and exits the app. Artifacts are written to
+`artifacts\ui-smoke\`.
+
+## Individual tools
+
+### List windows
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\capture-window.ps1 -List
+```
+
+### Capture a specific window
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\capture-window.ps1 `
+  -TitleLike 'Stohs 22.*' -OutputPath artifacts\main.png
+```
+
+### Open a navigation item and capture its window
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\invoke-and-capture.ps1 `
+  -InvokeText 'Application settings...' `
+  -WindowTitleLike 'Stohs - Application settings' `
+  -OutputPath artifacts\settings.png -CloseWindow
+```
+
+### Drive the recorder
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\invoke-recorder-button.ps1 `
+  -AutomationId StartButton
+```
+
+### Local custom-uploader endpoint
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\local-upload-server.ps1
+```
+
+The server listens on `http://127.0.0.1:8099/`, saves the raw request body to
+`artifacts\http-upload\request-body.bin`, writes request metadata, and returns
+`{"url":"http://127.0.0.1:8099/files/uploaded.bin"}`.
+
+A matching `.sxcu` file is at `artifacts\custom-uploader-local.sxcu` (generated
+during the verification run; recreate it if the artifacts folder is cleaned).
+
+## Notes
+
+- `PrintWindow` captures Avalonia windows even when they are occluded, which
+  makes the harness reliable while the developer is using other apps.
+- The start screen and message boxes are normal Avalonia windows and can be
+  closed with `WindowPattern.Close` or their buttons.
+- Full-screen/region captures can contain personal desktop content. Keep those
+  files out of commits; the verification report only commits UI screenshots that
+  do not contain personal content.

@@ -103,7 +103,7 @@ public partial class NotificationWindow : Window
 
         if (config.Image == null)
         {
-            config.Image = SkiaImageHelpers.LoadImage(config.FilePath);
+            config.Image = LoadNotificationImage(config.FilePath);
         }
 
         if (config.Image == null && string.IsNullOrEmpty(config.Text))
@@ -178,13 +178,33 @@ public partial class NotificationWindow : Window
         }
     }
 
+    private static DrawingBitmap? LoadNotificationImage(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return null;
+        }
+
+        if (FileHelpers.IsImageFile(filePath))
+        {
+            return SkiaImageHelpers.LoadImage(filePath);
+        }
+
+        if (FileHelpers.IsVideoFile(filePath))
+        {
+            return NativeMethods.GetFileThumbnail(filePath, new System.Drawing.Size(400, 300));
+        }
+
+        return null;
+    }
+
     private void LoadPreview(NotificationWindowConfig config)
     {
         DrawingBitmap? source = config.Image;
 
         if (source == null && !string.IsNullOrEmpty(config.FilePath))
         {
-            source = SkiaImageHelpers.LoadImage(config.FilePath);
+            source = LoadNotificationImage(config.FilePath);
             config.Image = source;
         }
 

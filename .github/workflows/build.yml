@@ -1,0 +1,28 @@
+name: build
+
+on:
+  push:
+    branches: [main, rebrand]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build Release x64
+        run: dotnet build Stohs.sln -c Release -p:Platform=x64
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: stohs-release-x64
+          path: Stohs/bin/Release/win-x64
+          if-no-files-found: error

@@ -1,0 +1,136 @@
+# Stohs verification report
+
+## Environment
+
+| Item | Value |
+| --- | --- |
+| OS | Windows 11 (build 10.0.26300), 64-bit |
+| .NET SDK | 10.0.401 |
+| .NET runtime | 10.0.12 / WindowsDesktop 10.0.12 |
+| Display | 1920 x 1200, 125% scaling |
+| Build | `Release`, `Platform=x64`, `RuntimeIdentifier=win-x64` |
+| Test date | 2026-11-07 |
+
+The machine also had the released ShareX 22.2 installed and running during the
+first tests. That is useful for comparison, but it also owns the default global
+hotkeys. Hotkey tests were repeated after closing ShareX and all five default
+Stohs hotkeys registered successfully.
+
+## Build result
+
+```text
+dotnet build Stohs.sln -c Release -p:Platform=x64
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+```
+
+The main executable is `Stohs\bin\Release\win-x64\Stohs.exe`. The native
+messaging host, setup tool, Steam launcher and all libraries are produced by the
+same solution.
+
+## Functional tests performed
+
+Screenshots are in [`verification/`](verification/). Personal content from the
+developer desktop (browser tabs, chat pages and full-screen captures) was not
+committed.
+
+| ID | Test | Result | Evidence |
+| --- | --- | --- | --- |
+| BLD-01 | Release x64 solution build | **Pass** | 0 warnings, 0 errors |
+| APP-01 | Launch in portable mode | **Pass** | Window `Stohs 22.2 Portable`; personal path `<exe>\Stohs`; log `Startup time: 1138 ms` |
+| APP-02 | First-run start screen | **Pass** | `verification/stohs-start-screen.png`; language/theme/accent/startup controls; closing it persisted `ShowStartScreen=false` |
+| APP-03 | Main window and navigation | **Pass** | `verification/stohs-main-hotkeys-ok.png`; Capture/Upload/Workflows/Tools/After capture/After upload/Destinations/settings/history/tools menus |
+| APP-04 | New Stohs icon and branding | **Pass** | New icon in title bar, About window and tray; all projects/namespaces renamed |
+| APP-05 | English localisation | **Pass** | UI rendered in English after `Language=English`; Vietnamese UI also verified earlier |
+| APP-06 | Portable personal folder isolation | **Pass** | `ApplicationConfig.json`, `UploadersConfig.json`, `HotkeysConfig.json`, `History.db`, `Screenshots`, `Logs` created beside the executable |
+| APP-07 | Graceful exit via CLI | **Pass** | `-ExitStohs` forwarded to the running instance; log `Stohs closed.` |
+| HOT-01 | Default hotkey registration | **Pass** | After closing ShareX: all five default hotkeys registered (Ctrl+PrintScreen, PrintScreen, Alt+PrintScreen, Shift+PrintScreen, Ctrl+Shift+PrintScreen) |
+| HOT-02 | Region-capture hotkey end-to-end | **Pass** | `Ctrl+PrintScreen` opened `Region capture`; selection completed; log `Task completed`; image saved |
+| CAP-01 | Fullscreen capture | **Pass** | `-PrintScreen`; PNG 1920x1200; copied to clipboard and saved; task duration 454 ms |
+| CAP-02 | Active-window capture | **Pass** | `-ActiveWindow`; PNG 1127x880; task completed; thumbnail shown in main window |
+| CAP-03 | Active-monitor capture | **Pass** | `-ActiveMonitor`; PNG 1920x1200; task completed |
+| CAP-04 | Custom-region capture | **Pass** | Configured region `200,200,400,300`; `-CustomRegion`; output exactly 400x300 |
+| CAP-05 | Interactive region capture | **Pass** | Region selection + editor; output 501x301 for a 500x300 drag; saved after Enter/Continue |
+| CAP-06 | Native MP4 recording | **Pass** | 600x400, H.264 30 fps, AAC 48 kHz stereo, 77.6 s, 98,117,667 bytes; 2328 frames, 0 dropped, 0 audio discontinuities |
+| CAP-07 | Adaptive GIF recording | **Pass** | 63 frames, 15 fps, 117,763 bytes, `Stohs adaptive GIF encoder` |
+| ACT-01 | After-capture window | **Pass** | `verification/after-capture.png`; tabs After capture/Destinations/After upload; Continue saved the image |
+| ACT-02 | After-upload window | **Pass** | `verification/after-upload.png`; upload URL, clipboard formats, preview and Close action |
+| ACT-03 | OCR | **Pass** | `-OCR <png>` opened `Stohs - Optical character recognition`; recognised the Stohs menu text in `verification/ocr.png` |
+| ACT-04 | QR generation | **Pass** | `-QRCode` generated a QR for `https://github.com/SCuong/Stohs` (`verification/qr-code.png`) |
+| ACT-05 | QR decode from image | **Pass** | `-QRCode <qr png>` decoded the same URL (`verification/qr-code-decoded.png`) |
+| UPL-01 | Shared-folder upload | **Pass** | Logo copied to `artifacts/upload-test`; URL `file:///.../Stohs_Logo.png`; task completed |
+| UPL-02 | Custom uploader import | **Pass** | `.sxcu` imported; confirmation dialog accepted; destinations switched to `CustomImageUploader` / `CustomFileUploader` / `CustomTextUploader` |
+| UPL-03 | Custom uploader HTTP multipart | **Pass** | Local server received `POST /upload`, `multipart/form-data`, 9,944 bytes; response `{json:url}` parsed to `http://127.0.0.1:8099/files/uploaded.bin` |
+| UPL-04 | History persistence | **Pass** | `verification/history-with-items.png`; 13 items with capture/recording/upload URLs; preview loads |
+| UPL-05 | Image history and stats windows | **Pass** | `verification/image-history.png`, `verification/stats.png` |
+| SET-01 | Application settings | **Pass** | `verification/settings-application.png`; General/Theme/Integration/Paths/Settings/Main window/Clipboard formats/Upload/History/Print/Proxy/Advanced |
+| SET-02 | Task settings | **Pass** | `verification/task-settings.png`; General/Image/Capture/Upload/Tools/Actions/Watch folders/Advanced |
+| SET-03 | Destination settings | **Pass** | `verification/destination-settings.png`; image/text/file uploader pages and account panels |
+| SET-04 | Custom uploader settings | **Pass** | `verification/custom-uploader-settings.png` |
+| SET-05 | Hotkey settings | **Pass** | `verification/hotkey-settings.png`; add/remove/edit/duplicate/move/reset and registration state |
+| SET-06 | About window | **Pass** | `verification/about.png`; Stohs logo, links, team credits, version |
+| EDT-01 | Image Editor launch | **Pass** | `verification/image-editor.png`; full annotation toolbar and Start Screen |
+| EDT-02 | Photo Editor launch | **Pass** | `verification/photo-editor.png`; menus, tools, layers, channels, paths, history, properties |
+| EDT-03 | Image Effects editor | **Pass** | `verification/image-effects.png`; preset/effects/canvas preview with the Stohs logo |
+| TLS-01 | Hash Checker | **Pass** | `verification/hash-checker.png`; file drop/browse, SHA-256 and compare fields |
+| TLS-02 | Tools menu | **Pass** | Menu exposes Color picker, Screen color picker, Images, Video, Data, System and the full tool list |
+| CLI-01 | `-portable` | **Pass** | Personal path and config isolation verified |
+| CLI-02 | `-ExitStohs` | **Pass** | Running instance shut down and flushed settings |
+| CLI-03 | `-PrintScreen`, `-ActiveWindow`, `-ActiveMonitor`, `-CustomRegion`, `-RectangleRegion` | **Pass** | Each job executed and produced the expected output |
+| CLI-04 | `-ScreenRecorder`, `-ScreenRecorderGIF` | **Pass** | MP4 and GIF produced |
+| CLI-05 | `-OCR`, `-QRCode`, `-FileUpload`, `-CustomUploader` | **Pass** | See rows above |
+| INT-01 | Single-instance routing | **Pass** | CLI arguments forwarded to the running portable instance |
+| INT-02 | Native messaging host build | **Pass** | `Stohs_NativeMessagingHost.exe` produced; manifests point to it |
+| LOG-01 | Startup log clean | **Pass after fix** | Initial run logged a null-path image load; `SkiaImageHelpers.LoadImage` now guards null/empty and ignores unsupported image data |
+| LOG-02 | Recording completion log | **Pass after fix** | Notification now uses a shell video thumbnail instead of trying to decode the MP4 as an image |
+
+## Verified against ShareX behaviour
+
+The installed ShareX 22.2 was used for side-by-side checks:
+
+- Same Avalonia window structure and navigation categories.
+- Same default hotkey set and job names.
+- Same capture output dimensions for full screen, active monitor and custom region.
+- Same destination/settings page structure.
+- Same `.sxcu` custom uploader syntax and response functions.
+- Same `History.db` item model and history window layout.
+- Same two-stage region capture (selection then annotation editor).
+
+## Not yet verified (requires additional environment/accounts)
+
+These are present in the source and exposed in the UI, but were not exercised
+because they need credentials, external services or hardware:
+
+- Third-party uploaders (Imgur, Dropbox, Google Drive, OneDrive, S3, FTP/SFTP,
+  MEGA, Box, Azure, GCS, B2, MediaFire, etc.).
+- OAuth authorisation flows.
+- URL shorteners and sharing services.
+- Browser extension native-messaging round trip (the host and manifests are
+  built, but the browser extension itself is outside this repository).
+- Watch folders, auto capture, scrolling capture, transparent region capture,
+  window picker capture, HDR capture and camera overlay.
+- Individual annotation tool interactions (all tools are present in the toolbar;
+  the editor was launched and the region editor was exercised).
+- Photo Editor editing operations beyond launch.
+- Installer, MSIX/Store package, Steam launcher and WinGet packaging.
+- ARM64 build.
+- Every non-English translation after the product-name replacement (the
+  English and Vietnamese UIs were exercised; the resx catalogues were updated).
+
+## Known limitations and follow-up work
+
+1. **Update check** returns `Update check failed` until the Stohs GitHub
+   repository has a release with a `v*` tag. Once a release exists, the existing
+   GitHub update checker will report `Stohs is up to date` or offer the asset.
+2. **Hotkey conflicts** with an installed ShareX are expected; Stohs uses a new
+   mutex, settings folder and installer identity, so both can coexist, but they
+   cannot own the same global hotkeys at the same time.
+3. **OAuth callback** intentionally remains on the upstream ShareX domain because
+   the built-in OAuth applications are registered there. A Stohs-specific OAuth
+   app registration is required before changing it.
+4. **Browser extension host IDs** intentionally remain `com.getsharex.sharex` and
+   `firefox@getsharex.com` so the existing ShareX browser extension keeps
+   working. The executable, descriptions and branding are Stohs.
+5. **Store/Steam identities** are rebranded in source, but publishing requires
+   new Store/Steam ownership and signing; those packages were not published.

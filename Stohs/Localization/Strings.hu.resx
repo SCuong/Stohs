@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
@@ -65,7 +65,7 @@
     <value>Frissítések keresése...</value>
   </data>
   <data name="AboutWindow_Copyright" xml:space="preserve">
-    <value>Szerzői jog © 2007–2026 Stohs csapat</value>
+    <value>Szerzői jog © 2007–2026 Stohs csapat; Stohs contributors</value>
   </data>
   <data name="AboutWindow_Donate" xml:space="preserve">
     <value>Adományozás</value>

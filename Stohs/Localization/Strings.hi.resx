@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
@@ -65,7 +65,7 @@
     <value>अपडेट की जाँच हो रही है...</value>
   </data>
   <data name="AboutWindow_Copyright" xml:space="preserve">
-    <value>कॉपीराइट © 2007-2026 Stohs टीम</value>
+    <value>कॉपीराइट © 2007-2026 Stohs टीम; Stohs contributors</value>
   </data>
   <data name="AboutWindow_Donate" xml:space="preserve">
     <value>दान करें</value>

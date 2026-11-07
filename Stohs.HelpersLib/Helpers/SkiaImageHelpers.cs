@@ -189,10 +189,21 @@ public static partial class SkiaImageHelpers
 
     public static SKBitmap LoadImage(string filePath)
     {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return null;
+        }
+
         try
         {
             using FileStream stream = File.OpenRead(filePath);
             return Decode(stream, HelpersOptions.RotateImageByExifOrientationData);
+        }
+        catch (InvalidDataException)
+        {
+            // Not an image (for example a video or a text file). This is expected
+            // when a shared notification/preview path receives a non-image file.
+            return null;
         }
         catch (Exception exception)
         {
