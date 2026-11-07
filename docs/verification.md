@@ -61,7 +61,7 @@ committed.
 | ACT-05 | QR decode from image | **Pass** | `-QRCode <qr png>` decoded the same URL (`verification/qr-code-decoded.png`) |
 | UPL-01 | Shared-folder upload | **Pass** | Logo copied to `artifacts/upload-test`; URL `file:///.../Stohs_Logo.png`; task completed |
 | UPL-02 | Custom uploader import | **Pass** | `.sxcu` imported; confirmation dialog accepted; destinations switched to `CustomImageUploader` / `CustomFileUploader` / `CustomTextUploader` |
-| UPL-03 | Custom uploader HTTP multipart | **Pass** | Local server received `POST /upload`, `multipart/form-data`, 9,944 bytes; response `{json:url}` parsed to `http://127.0.0.1:8099/files/uploaded.bin` |
+| UPL-03 | Custom uploader HTTP multipart | **Pass** | Local server received `POST /upload`, `multipart/form-data`, 9,944 bytes; response `{json:url}` parsed to `http://127.0.0.1:8099/files/uploaded.bin`; request metadata: [`verification/custom-uploader-request-meta.json`](verification/custom-uploader-request-meta.json) |
 | UPL-04 | History persistence | **Pass** | `verification/history-with-items.png`; 13 items with capture/recording/upload URLs; preview loads |
 | UPL-05 | Image history and stats windows | **Pass** | `verification/image-history.png`, `verification/stats.png` |
 | SET-01 | Application settings | **Pass** | `verification/settings-application.png`; General/Theme/Integration/Paths/Settings/Main window/Clipboard formats/Upload/History/Print/Proxy/Advanced |
