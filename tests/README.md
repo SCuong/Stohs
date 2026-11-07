@@ -77,11 +77,12 @@ checks are WARN-only when frame timing is unreliable. See
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\removed-capture-features.ps1
 ```
 
-This verifies that fullscreen capture and active-window capture are absent from
-the Capture menu, the hotkey-tips panel, the Hotkey settings task menu, the
-saved `HotkeysConfig.json` / `ApplicationConfig.json`, and the registration log.
-It also confirms that `Ctrl + Print Screen` region capture is still registered.
-The test moves the real mouse to open the two menus and exits Stohs afterward.
+This verifies that fullscreen, active-window, transparent-region and
+last-region capture are absent from the Capture menu, the hotkey-tips panel, the
+Hotkey settings task menu, the saved `HotkeysConfig.json` /
+`ApplicationConfig.json`, and the registration log. It also confirms that
+`Ctrl + Print Screen` region capture is still registered. The test moves the real
+mouse to open the two menus and exits Stohs afterward.
 
 ### Local custom-uploader endpoint
 

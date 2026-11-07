@@ -32,15 +32,18 @@ using System.Linq;
 namespace Stohs;
 
 /// <summary>
-/// Hides the two capture jobs that Stohs does not expose. The enum values and
-/// the capture implementation remain for backward compatibility and CLI use,
-/// but they must not appear in menus, task pickers, the actions toolbar or the
+/// Hides the capture jobs that Stohs does not expose. The enum values and the
+/// capture implementations remain for backward compatibility and CLI use, but
+/// they must not appear in menus, task pickers, the actions toolbar or the
 /// hotkey list.
 /// </summary>
 internal static class HotkeyTypeHelper
 {
     public static bool IsRemoved(HotkeyType type) =>
-        type is HotkeyType.PrintScreen or HotkeyType.ActiveWindow;
+        type is HotkeyType.PrintScreen
+            or HotkeyType.ActiveWindow
+            or HotkeyType.RectangleTransparent
+            or HotkeyType.LastRegion;
 
     public static IReadOnlyList<HotkeyType> GetSelectableHotkeyTypes() =>
         Helpers.GetEnums<HotkeyType>()

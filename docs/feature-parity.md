@@ -36,8 +36,8 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | CAP-04 | Active monitor capture | `Stohs/CaptureHelpers/CaptureActiveMonitor.cs` | Verified |
 | CAP-05 | Monitor picker capture | `MainMenuBuilder.BuildMonitorMenu` | Present |
 | CAP-06 | Rectangle region capture | `Stohs/CaptureHelpers/CaptureRegion.cs` | Verified (control hover + click-to-select + manual drag) |
-| CAP-07 | Transparent region capture | `CaptureRegionTransparent.cs` | Verified (selection overlay opened; cancelled) |
-| CAP-08 | Last region capture | `CaptureLastRegion.cs` | Present |
+| CAP-07 | Transparent region capture | `CaptureRegionTransparent.cs` | Core/CLI retained; hidden from UI, menus and hotkeys |
+| CAP-08 | Last region capture | `CaptureLastRegion.cs` | Core/CLI retained; hidden from UI, menus and hotkeys |
 | CAP-09 | Custom region capture | `CaptureCustomRegion.cs` | Verified |
 | CAP-10 | Custom window by title | `CaptureCustomWindow.cs` | Present |
 | CAP-11 | Cursor, delay, show-cursor options | `TaskSettings.CaptureSettings` | Present |
@@ -181,7 +181,7 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | WFL-03 | Alt+PrintScreen = active window | `HotkeyManager` | Removed from UI/hotkeys; core/CLI retained |
 | WFL-04 | Shift+PrintScreen = screen recorder | `HotkeyManager` | Verified (registered; CLI recording verified) |
 | WFL-05 | Ctrl+Shift+PrintScreen = GIF recorder | `HotkeyManager` | Verified (registered; CLI GIF verified) |
-| WFL-06 | Hotkey action catalog | `HotkeyType` | Present (fullscreen/active-window jobs hidden) |
+| WFL-06 | Hotkey action catalog | `HotkeyType` | Present (fullscreen/active-window/transparent-region/last-region jobs hidden) |
 | WFL-07 | Hotkey editor add/remove/edit/duplicate/move/reset | `HotkeySettingsWindow` | Verified (window; removed jobs filtered) |
 | WFL-08 | Disable hotkeys, fullscreen disable, repeat limit | `ApplicationConfig`, `HotkeyManager` | Present |
 | WFL-09 | Workflows menu | `MainMenuBuilder` | Present |

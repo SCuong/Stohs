@@ -211,11 +211,16 @@ try {
         '^Print Screen$',
         '^Alt \+ Print Screen$'
     )
+    $removedDescriptionPatterns = @(
+        '^(Chụp theo vùng \(Trong suốt\)|Capture region \(Transparent\))$',
+        '^(Chụp vùng lần trước|Capture last region)$'
+    )
     $removedGesture = @($textNames | Where-Object { Test-AnyName @($_) $removedGesturePatterns })
-    if ($removedGesture.Count -gt 0) {
-        Add-Result '1. Hotkey tips hide removed hotkeys' 'FAIL' ("Found: " + ($removedGesture -join ', '))
+    $removedDescriptions = @($textNames | Where-Object { Test-AnyName @($_) $removedDescriptionPatterns })
+    if ($removedGesture.Count -gt 0 -or $removedDescriptions.Count -gt 0) {
+        Add-Result '1. Hotkey tips hide removed hotkeys' 'FAIL' ("Found: " + (($removedGesture + $removedDescriptions) -join ', '))
     } else {
-        Add-Result '1. Hotkey tips hide removed hotkeys' 'PASS' 'No Print Screen / Alt + Print Screen gesture in the hotkey tips.'
+        Add-Result '1. Hotkey tips hide removed hotkeys' 'PASS' 'No removed gesture or description in the hotkey tips.'
     }
 
     $regionHotkey = $textNames | Where-Object { $_ -eq 'Ctrl + Print Screen' } | Select-Object -First 1
@@ -225,11 +230,11 @@ try {
         Add-Result '2. Region hotkey still shown' 'FAIL' 'Ctrl + Print Screen is missing from the hotkey tips.'
     }
 
-    # 2. Capture menu: no fullscreen item.
+    # 2. Capture menu: no fullscreen, transparent-region or last-region item.
     $firstNavText = $texts.Item(1)
     $firstNavButton = Get-ParentButton $firstNavText
     if (-not $firstNavButton) {
-        Add-Result '3. Capture menu hides fullscreen' 'FAIL' 'Could not find the first navigation button.'
+        Add-Result '3. Capture menu hides removed items' 'FAIL' 'Could not find the first navigation button.'
     } else {
         $rect = $firstNavButton.Current.BoundingRectangle
         Click-Point ([int]($rect.Left + $rect.Width / 2)) ([int]($rect.Top + $rect.Height / 2))
@@ -241,13 +246,19 @@ try {
         foreach ($item in $menuItems) {
             if ($item.Current.Name) { $menuNames += $item.Current.Name }
         }
-        $fullscreenPatterns = @('^Fullscreen$', '^Toàn màn hình$', '^Toan man hinh$')
-        $fullscreen = @($menuNames | Where-Object { Test-AnyName @($_) $fullscreenPatterns })
+        $removedMenuPatterns = @(
+            '^Fullscreen$',
+            '^Toàn màn hình$',
+            '^Toan man hinh$',
+            '^(Vùng \(trong suốt\)|Region \(Transparent\))\.*$',
+            '^(Vùng cuối cùng|Last region)$'
+        )
+        $removedMenuItems = @($menuNames | Where-Object { Test-AnyName @($_) $removedMenuPatterns })
 
-        if ($fullscreen.Count -gt 0) {
-            Add-Result '3. Capture menu hides fullscreen' 'FAIL' ("Found: " + ($fullscreen -join ', '))
+        if ($removedMenuItems.Count -gt 0) {
+            Add-Result '3. Capture menu hides removed items' 'FAIL' ("Found: " + ($removedMenuItems -join ', '))
         } else {
-            Add-Result '3. Capture menu hides fullscreen' 'PASS' 'No fullscreen item in the Capture menu.'
+            Add-Result '3. Capture menu hides removed items' 'PASS' 'No fullscreen/transparent-region/last-region item in the Capture menu.'
         }
 
         Press-Escape
@@ -318,14 +329,16 @@ try {
                 }
                 $removedJobPatterns = @(
                     '^(Chụp toàn màn hình|Capture entire screen)$',
-                    '^(Chụp cửa sổ đang hoạt động|Capture active window)$'
+                    '^(Chụp cửa sổ đang hoạt động|Capture active window)$',
+                    '^(Chụp theo vùng \(Trong suốt\)|Capture region \(Transparent\))$',
+                    '^(Chụp vùng lần trước|Capture last region)$'
                 )
                 $removedJobs = @($menuNames | Where-Object { Test-AnyName @($_) $removedJobPatterns })
 
                 if ($removedJobs.Count -gt 0) {
                     Add-Result '4. Hotkey task menu hides removed jobs' 'FAIL' ("Found: " + ($removedJobs -join ', '))
                 } else {
-                    Add-Result '4. Hotkey task menu hides removed jobs' 'PASS' 'No fullscreen/active-window job in the task menu.'
+                    Add-Result '4. Hotkey task menu hides removed jobs' 'PASS' 'No removed capture job in the task menu.'
                 }
 
                 Press-Escape
@@ -344,11 +357,11 @@ try {
     if (Test-Path $hotkeysConfigPath) {
         $hotkeys = Get-Content $hotkeysConfigPath -Raw | ConvertFrom-Json
         $jobs = @($hotkeys.Hotkeys | ForEach-Object { $_.TaskSettings.Job })
-        $removed = @($jobs | Where-Object { $_ -in @('PrintScreen', 'ActiveWindow') })
+        $removed = @($jobs | Where-Object { $_ -in @('PrintScreen', 'ActiveWindow', 'RectangleTransparent', 'LastRegion') })
         if ($removed.Count -gt 0) {
             Add-Result '5. HotkeysConfig cleaned' 'FAIL' ("Found jobs: " + ($removed -join ', '))
         } else {
-            Add-Result '5. HotkeysConfig cleaned' 'PASS' 'No PrintScreen/ActiveWindow jobs in HotkeysConfig.json.'
+            Add-Result '5. HotkeysConfig cleaned' 'PASS' 'No removed capture jobs in HotkeysConfig.json.'
         }
     } else {
         Add-Result '5. HotkeysConfig cleaned' 'WARN' 'HotkeysConfig.json not found.'
@@ -357,12 +370,12 @@ try {
     if (Test-Path $applicationConfigPath) {
         $app = Get-Content $applicationConfigPath -Raw | ConvertFrom-Json
         $actions = @($app.ActionsToolbarList)
-        $removedActions = @($actions | Where-Object { $_ -in @('PrintScreen', 'ActiveWindow') })
+        $removedActions = @($actions | Where-Object { $_ -in @('PrintScreen', 'ActiveWindow', 'RectangleTransparent', 'LastRegion') })
         $trayRemoved = @(
             $app.TrayLeftClickAction,
             $app.TrayLeftDoubleClickAction,
             $app.TrayMiddleClickAction
-        ) | Where-Object { $_ -in @('PrintScreen', 'ActiveWindow') }
+        ) | Where-Object { $_ -in @('PrintScreen', 'ActiveWindow', 'RectangleTransparent', 'LastRegion') }
 
         if ($removedActions.Count -gt 0 -or $trayRemoved.Count -gt 0) {
             Add-Result '6. ApplicationConfig cleaned' 'FAIL' ("Actions: " + ($removedActions -join ', ') + "; tray: " + ($trayRemoved -join ', '))
@@ -392,13 +405,13 @@ try {
             return $true
         })
         $removedRegistration = @($tail | Where-Object {
-            $_ -match 'Job: (PrintScreen|ActiveWindow)\b' -or
+            $_ -match 'Job: (PrintScreen|ActiveWindow|RectangleTransparent|LastRegion)\b' -or
             $_ -match 'Hotkey: (Print Screen|Alt \+ Print Screen)'
         })
         if ($removedRegistration.Count -gt 0) {
             Add-Result '7. Removed hotkeys not registered' 'FAIL' ("Found log lines: " + (($removedRegistration | Select-Object -First 3) -join ' | '))
         } else {
-            Add-Result '7. Removed hotkeys not registered' 'PASS' 'No PrintScreen/ActiveWindow registration in the log.'
+            Add-Result '7. Removed hotkeys not registered' 'PASS' 'No removed capture job registration in the log.'
         }
 
         $regionRegistered = @($tail | Where-Object { $_ -match 'Job: RectangleRegion' })

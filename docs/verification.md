@@ -193,13 +193,14 @@ the cursor-following magnifier.
 
 ## Removed capture entry points
 
-Fullscreen capture (`Print Screen`) and active-window capture
-(`Alt + Print Screen`) were removed from Stohs UI, menus, task pickers and
-hotkeys. Their core capture implementations and CLI commands remain, but the two
-jobs are no longer selectable or registered. Old `HotkeysConfig.json` and
-`ApplicationConfig.json` entries are sanitized on load, and the reduced default
-hotkey list keeps `Ctrl + Print Screen` region capture plus the two region
-recording hotkeys.
+Fullscreen capture (`Print Screen`), active-window capture
+(`Alt + Print Screen`), transparent-region capture (`Region (Transparent)...`)
+and last-region capture (`Last region`) were removed from Stohs UI, menus, task
+pickers and hotkeys. Their core capture implementations and CLI commands remain,
+but the jobs are no longer selectable or registered. Old `HotkeysConfig.json`
+and `ApplicationConfig.json` entries are sanitized on load, and the reduced
+default hotkey list keeps `Ctrl + Print Screen` region capture plus the two
+region recording hotkeys.
 
 Verification: [`removed-capture-features.md`](removed-capture-features.md),
 [`tests/removed-capture-features.ps1`](../tests/removed-capture-features.ps1),
