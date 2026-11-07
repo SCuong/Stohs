@@ -41,6 +41,19 @@ function Wait-MainWindow([int]$ProcessId, [int]$TimeoutSeconds = 30) {
     throw 'Stohs main window did not appear.'
 }
 
+function Wait-AnyStohsWindow([int]$ProcessId, [int]$TimeoutSeconds = 30) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $windows = Get-ProcessWindows $ProcessId
+        $window = $windows | Where-Object {
+            $_.Current.Name -like 'Stohs 22.*' -or $_.Current.ClassName -eq 'StartScreenWindow'
+        } | Select-Object -First 1
+        if ($window) { return $window }
+        Start-Sleep -Milliseconds 250
+    }
+    throw 'No Stohs window appeared.'
+}
+
 function Close-Window($Window) {
     try {
         $Window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
@@ -75,17 +88,15 @@ function Capture-StohsWindow([int]$ProcessId, [string]$TitleLike, [string]$Name)
 try {
     Write-Host "Launching $Exe -portable"
     $process = Start-Process -FilePath $Exe -ArgumentList '-portable' -PassThru
-    $main = Wait-MainWindow $process.Id
+    $firstWindow = Wait-AnyStohsWindow $process.Id
 
     # Dismiss the first-run start screen if present.
-    $windows = Get-ProcessWindows $process.Id
-    $start = $windows | Where-Object { $_.Current.Name -like '*Stohs*' -and $_.Current.Name -notlike 'Stohs 22.*' } |
-        Where-Object { $_.Current.ClassName -eq 'StartScreenWindow' } | Select-Object -First 1
-    if ($start) {
-        Close-Window $start
+    if ($firstWindow.Current.ClassName -eq 'StartScreenWindow') {
+        Close-Window $firstWindow
         Start-Sleep -Seconds 2
-        $main = Wait-MainWindow $process.Id
     }
+
+    $main = Wait-MainWindow $process.Id
 
     # Dismiss a hotkey registration warning if another app owns the hotkeys.
     $windows = Get-ProcessWindows $process.Id
