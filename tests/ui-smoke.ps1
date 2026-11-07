@@ -207,8 +207,8 @@ function Capture-StohsWindow([int]$ProcessId, [string]$TitleLike, [string]$Name,
 }
 
 try {
-    Write-Host "Launching $Exe -portable"
-    $process = Start-Process -FilePath $Exe -ArgumentList '-portable' -PassThru
+    Write-Host "Launching $Exe -portable -NoHotkeys"
+    $process = Start-Process -FilePath $Exe -ArgumentList '-portable', '-NoHotkeys' -PassThru
     $firstWindow = Wait-AnyStohsWindow $process.Id
 
     # Dismiss the first-run start screen if present.

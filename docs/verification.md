@@ -46,10 +46,10 @@ committed.
 | LOC-01 | Translation catalogue validation | **Pass** | `Scripts/ValidateTranslations.ps1`: 10 projects, 5,377 English entries, 150,556 localized entries, 28 cultures, 0 errors |
 | APP-06 | Portable personal folder isolation | **Pass** | `ApplicationConfig.json`, `UploadersConfig.json`, `HotkeysConfig.json`, `History.db`, `Screenshots`, `Logs` created beside the executable |
 | APP-07 | Graceful exit via CLI | **Pass** | `-ExitStohs` forwarded to the running instance; log `Stohs closed.` |
-| HOT-01 | Default hotkey registration | **Pass** | After closing ShareX: all five default hotkeys registered (Ctrl+PrintScreen, PrintScreen, Alt+PrintScreen, Shift+PrintScreen, Ctrl+Shift+PrintScreen) |
+| HOT-01 | Default hotkey registration | **Pass** | After the removal: only the three remaining defaults are registered (Ctrl+PrintScreen, Shift+PrintScreen, Ctrl+Shift+PrintScreen); PrintScreen/Alt+PrintScreen are no longer registered |
 | HOT-02 | Region-capture hotkey end-to-end | **Pass** | `Ctrl+PrintScreen` opened `Region capture`; selection completed; log `Task completed`; image saved |
-| CAP-01 | Fullscreen capture | **Pass** | `-PrintScreen`; PNG 1920x1200; copied to clipboard and saved; task duration 454 ms |
-| CAP-02 | Active-window capture | **Pass** | `-ActiveWindow`; PNG 1127x880; task completed; thumbnail shown in main window |
+| CAP-01 | Fullscreen capture | **Core/CLI only** | `-PrintScreen`; PNG 1920x1200; copied to clipboard and saved. UI/menu/hotkey entry points removed |
+| CAP-02 | Active-window capture | **Core/CLI only** | `-ActiveWindow`; PNG 1127x880; task completed. UI/menu/hotkey entry points removed |
 | CAP-03 | Active-monitor capture | **Pass** | `-ActiveMonitor`; PNG 1920x1200; task completed |
 | CAP-04 | Custom-region capture | **Pass** | Configured region `200,200,400,300`; `-CustomRegion`; output exactly 400x300 |
 | CAP-05 | Interactive region capture | **Pass** | Region selection + editor; output 501x301 for a 500x300 drag; saved after Enter/Continue |
@@ -190,6 +190,22 @@ Dedicated verification: [`region-capture-verification.md`](region-capture-verifi
 end-to-end smoke test covers hover/click on a control-sized nav button, a
 300×200 drag, Escape cancel, marching-ants animation, the 200 ms hover morph and
 the cursor-following magnifier.
+
+## Removed capture entry points
+
+Fullscreen capture (`Print Screen`) and active-window capture
+(`Alt + Print Screen`) were removed from Stohs UI, menus, task pickers and
+hotkeys. Their core capture implementations and CLI commands remain, but the two
+jobs are no longer selectable or registered. Old `HotkeysConfig.json` and
+`ApplicationConfig.json` entries are sanitized on load, and the reduced default
+hotkey list keeps `Ctrl + Print Screen` region capture plus the two region
+recording hotkeys.
+
+Verification: [`removed-capture-features.md`](removed-capture-features.md),
+[`tests/removed-capture-features.ps1`](../tests/removed-capture-features.ps1),
+and [`verification/removed-capture-features/`](verification/removed-capture-features/).
+The focused test passes all 8 checks; `ui-smoke.ps1` and
+`region-capture-smoke.ps1` still pass.
 
 ## Release artifact
 

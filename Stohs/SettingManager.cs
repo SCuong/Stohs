@@ -241,6 +241,40 @@ namespace Stohs
 
         private static void ApplicationConfigBackwardCompatibilityTasks()
         {
+            bool removedUnsupportedHotkeyTypes = false;
+
+            Settings.ActionsToolbarList ??= [];
+            removedUnsupportedHotkeyTypes |= HotkeyTypeHelper.RemoveUnsupportedActions(Settings.ActionsToolbarList) > 0;
+
+            if (HotkeyTypeHelper.IsRemoved(Settings.TrayLeftClickAction))
+            {
+                Settings.TrayLeftClickAction = HotkeyType.RectangleRegion;
+                removedUnsupportedHotkeyTypes = true;
+            }
+
+            if (HotkeyTypeHelper.IsRemoved(Settings.TrayLeftDoubleClickAction))
+            {
+                Settings.TrayLeftDoubleClickAction = HotkeyType.OpenMainWindow;
+                removedUnsupportedHotkeyTypes = true;
+            }
+
+            if (HotkeyTypeHelper.IsRemoved(Settings.TrayMiddleClickAction))
+            {
+                Settings.TrayMiddleClickAction = HotkeyType.ClipboardUploadWithContentViewer;
+                removedUnsupportedHotkeyTypes = true;
+            }
+
+            if (DefaultTaskSettings != null && HotkeyTypeHelper.IsRemoved(DefaultTaskSettings.Job))
+            {
+                DefaultTaskSettings.Job = HotkeyType.None;
+                removedUnsupportedHotkeyTypes = true;
+            }
+
+            if (removedUnsupportedHotkeyTypes)
+            {
+                SaveApplicationConfigAsync();
+            }
+
             if (SystemOptions.DisableUpload)
             {
                 DefaultTaskSettings.AfterCaptureJob = DefaultTaskSettings.AfterCaptureJob.Remove(AfterCaptureTasks.UploadImageToHost);
@@ -329,6 +363,16 @@ namespace Stohs
 
         private static void HotkeysConfigBackwardCompatibilityTasks()
         {
+            int removedUnsupportedHotkeys = HotkeyTypeHelper.RemoveUnsupportedHotkeys(HotkeysConfig.Hotkeys);
+
+            if (removedUnsupportedHotkeys > 0)
+            {
+                // Old HotkeysConfig.json files may still contain Print Screen or
+                // Alt + Print Screen. Remove and persist them so they are never
+                // registered again.
+                SaveHotkeysConfigAsync();
+            }
+
             if (SystemOptions.DisableUpload)
             {
                 foreach (TaskSettings taskSettings in HotkeysConfig.Hotkeys.Select(x => x.TaskSettings))

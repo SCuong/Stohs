@@ -30,8 +30,8 @@ The detailed test evidence is in [`verification.md`](verification.md).
 
 | ID | Feature | Evidence | Status |
 | --- | --- | --- | --- |
-| CAP-01 | Fullscreen capture | `Stohs/CaptureHelpers/CaptureFullscreen.cs` | Verified |
-| CAP-02 | Active window capture | `Stohs/CaptureHelpers/CaptureActiveWindow.cs` | Verified |
+| CAP-01 | Fullscreen capture | `Stohs/CaptureHelpers/CaptureFullscreen.cs` | Core/CLI retained; hidden from UI, menus and hotkeys |
+| CAP-02 | Active window capture | `Stohs/CaptureHelpers/CaptureActiveWindow.cs` | Core/CLI retained; hidden from UI, menus and hotkeys |
 | CAP-03 | Window picker capture | `MainMenuBuilder.BuildWindowMenu` | Verified (window list shown; no capture completed) |
 | CAP-04 | Active monitor capture | `Stohs/CaptureHelpers/CaptureActiveMonitor.cs` | Verified |
 | CAP-05 | Monitor picker capture | `MainMenuBuilder.BuildMonitorMenu` | Present |
@@ -177,12 +177,12 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | ID | Feature | Evidence | Status |
 | --- | --- | --- | --- |
 | WFL-01 | Ctrl+PrintScreen = rectangle region | `HotkeyManager` | Verified |
-| WFL-02 | PrintScreen = fullscreen | `HotkeyManager` | Verified (registered; CLI capture verified) |
-| WFL-03 | Alt+PrintScreen = active window | `HotkeyManager` | Verified (registered; CLI capture verified) |
+| WFL-02 | PrintScreen = fullscreen | `HotkeyManager` | Removed from UI/hotkeys; core/CLI retained |
+| WFL-03 | Alt+PrintScreen = active window | `HotkeyManager` | Removed from UI/hotkeys; core/CLI retained |
 | WFL-04 | Shift+PrintScreen = screen recorder | `HotkeyManager` | Verified (registered; CLI recording verified) |
 | WFL-05 | Ctrl+Shift+PrintScreen = GIF recorder | `HotkeyManager` | Verified (registered; CLI GIF verified) |
-| WFL-06 | Hotkey action catalog | `HotkeyType` | Present |
-| WFL-07 | Hotkey editor add/remove/edit/duplicate/move/reset | `HotkeySettingsWindow` | Verified (window) |
+| WFL-06 | Hotkey action catalog | `HotkeyType` | Present (fullscreen/active-window jobs hidden) |
+| WFL-07 | Hotkey editor add/remove/edit/duplicate/move/reset | `HotkeySettingsWindow` | Verified (window; removed jobs filtered) |
 | WFL-08 | Disable hotkeys, fullscreen disable, repeat limit | `ApplicationConfig`, `HotkeyManager` | Present |
 | WFL-09 | Workflows menu | `MainMenuBuilder` | Present |
 | WFL-10 | Quick task menu and presets | `QuickTaskMenu`, editor | Verified |

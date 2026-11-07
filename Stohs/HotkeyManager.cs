@@ -82,9 +82,17 @@ namespace Stohs
                 UnregisterAllHotkeys();
             }
 
+            int removed = HotkeyTypeHelper.RemoveUnsupportedHotkeys(hotkeys);
             Hotkeys = hotkeys;
 
             RegisterAllHotkeys();
+
+            if (removed > 0)
+            {
+                // Persist the cleaned list so a previously saved Print Screen /
+                // Alt + Print Screen entry never comes back on the next launch.
+                SettingManager.SaveHotkeysConfigAsync();
+            }
 
             if (showFailedHotkeys)
             {
@@ -99,6 +107,12 @@ namespace Stohs
 
         public void RegisterHotkey(HotkeySettings hotkeySetting)
         {
+            if (hotkeySetting?.TaskSettings != null && HotkeyTypeHelper.IsRemoved(hotkeySetting.TaskSettings.Job))
+            {
+                UnregisterHotkey(hotkeySetting, false);
+                return;
+            }
+
             if (!ApplicationState.Settings.DisableHotkeys || hotkeySetting.TaskSettings.Job == HotkeyType.DisableHotkeys)
             {
                 UnregisterHotkey(hotkeySetting, false);
@@ -130,6 +144,13 @@ namespace Stohs
 
         public void RegisterAllHotkeys()
         {
+            if (Hotkeys == null)
+            {
+                return;
+            }
+
+            HotkeyTypeHelper.RemoveUnsupportedHotkeys(Hotkeys);
+
             foreach (HotkeySettings hotkeySetting in Hotkeys.ToArray())
             {
                 RegisterHotkey(hotkeySetting);
@@ -225,8 +246,6 @@ namespace Stohs
             return new List<HotkeySettings>
             {
                 new HotkeySettings(HotkeyType.RectangleRegion, InputKey.Control | InputKey.PrintScreen),
-                new HotkeySettings(HotkeyType.PrintScreen, InputKey.PrintScreen),
-                new HotkeySettings(HotkeyType.ActiveWindow, InputKey.Alt | InputKey.PrintScreen),
                 new HotkeySettings(HotkeyType.ScreenRecorder, InputKey.Shift | InputKey.PrintScreen),
                 new HotkeySettings(HotkeyType.ScreenRecorderGIF, InputKey.Control | InputKey.Shift | InputKey.PrintScreen)
             };

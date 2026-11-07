@@ -1153,7 +1153,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             return;
         }
 
-        foreach (HotkeySettings hotkey in ApplicationState.HotkeysConfig.Hotkeys.Where(x => x.HotkeyInfo.IsValidHotkey))
+        foreach (HotkeySettings hotkey in ApplicationState.HotkeysConfig.Hotkeys.Where(x =>
+            x.HotkeyInfo.IsValidHotkey &&
+            x.TaskSettings != null &&
+            !HotkeyTypeHelper.IsRemoved(x.TaskSettings.Job)))
         {
             HotkeyTips.Add(new HotkeyTipViewModel(hotkey));
         }

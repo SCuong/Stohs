@@ -71,6 +71,18 @@ hover morph and confirms the magnifier follows the cursor. Those three visual
 checks are WARN-only when frame timing is unreliable. See
 [`region-capture-smoke-README.md`](region-capture-smoke-README.md).
 
+### Removed capture entry-points test
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\removed-capture-features.ps1
+```
+
+This verifies that fullscreen capture and active-window capture are absent from
+the Capture menu, the hotkey-tips panel, the Hotkey settings task menu, the
+saved `HotkeysConfig.json` / `ApplicationConfig.json`, and the registration log.
+It also confirms that `Ctrl + Print Screen` region capture is still registered.
+The test moves the real mouse to open the two menus and exits Stohs afterward.
+
 ### Local custom-uploader endpoint
 
 ```powershell

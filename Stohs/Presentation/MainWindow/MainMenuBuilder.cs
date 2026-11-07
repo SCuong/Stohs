@@ -124,7 +124,6 @@ internal sealed class MainMenuBuilder
         bool autoHide = !_trayMenu;
         return new List<MainMenuEntry>
         {
-            Item(Strings.MainMenuBuilder_Fullscreen, AppIcons.Fullscreen, () => new CaptureFullscreen().Capture(autoHide)),
             Parent(Strings.MainMenuBuilder_Window, AppIcons.Window, BuildWindowMenu),
             Parent(Strings.MainMenuBuilder_Monitor, AppIcons.Monitor, BuildMonitorMenu),
             Item(Strings.MainMenuBuilder_Region, AppIcons.Region, () => new CaptureRegion().Capture(autoHide)),
@@ -313,7 +312,9 @@ internal sealed class MainMenuBuilder
         {
             foreach (HotkeySettings hotkey in ApplicationState.HotkeysConfig.Hotkeys)
             {
-                if (hotkey.TaskSettings.Job == HotkeyType.None ||
+                if (hotkey.TaskSettings == null ||
+                    hotkey.TaskSettings.Job == HotkeyType.None ||
+                    HotkeyTypeHelper.IsRemoved(hotkey.TaskSettings.Job) ||
                     (ApplicationState.Settings.WorkflowsOnlyShowEdited && hotkey.TaskSettings.IsUsingDefaultSettings))
                 {
                     continue;

@@ -1603,7 +1603,7 @@ internal sealed class TaskSettingsPageBuilder
 
         button.Click += (_, _) =>
         {
-            List<HotkeyType> tasks = Helpers.GetEnums<HotkeyType>().ToList();
+            List<HotkeyType> tasks = HotkeyTypeHelper.GetSelectableHotkeyTypes().ToList();
             List<MenuItem> rootItems = [CreateTaskMenuItem(HotkeyType.None, getter(), SelectTask)];
 
             foreach (IGrouping<string, HotkeyType> category in tasks

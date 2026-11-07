@@ -15,6 +15,7 @@
 | [`region-capture-verification.md`](region-capture-verification.md) | Region Capture v21 behavior restoration, test matrix and evidence |
 | [`region-capture-scope-audit.md`](region-capture-scope-audit.md) | Scope/threading audit for the region capture change |
 | [`region-capture-uia-cache-review.md`](region-capture-uia-cache-review.md) | UI Automation control-list cache design review and risk analysis |
+| [`removed-capture-features.md`](removed-capture-features.md) | Fullscreen and active-window capture removed from UI, menus, hotkeys and saved config |
 
 ## Related top-level files
 

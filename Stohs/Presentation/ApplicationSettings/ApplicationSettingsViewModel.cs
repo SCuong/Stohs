@@ -80,7 +80,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     public ObservableCollection<SettingsNavigationItem> NavigationItems { get; private set; } = [];
     public ObservableCollection<ClipboardFormatItem> ClipboardFormats { get; private set; } = [];
     public IReadOnlyList<LanguageOption> LanguageOptions { get; } = CreateLanguageOptions();
-    public IReadOnlyList<EnumOption<HotkeyType>> HotkeyTypeOptions { get; } = CreateEnumOptions<HotkeyType>();
+    public IReadOnlyList<EnumOption<HotkeyType>> HotkeyTypeOptions { get; } = CreateHotkeyTypeOptions();
     public IReadOnlyList<EnumOption<UpdateChannel>> UpdateChannelOptions { get; } = CreateEnumOptions<UpdateChannel>();
     public IReadOnlyList<EnumOption<ThumbnailTitleLocation>> ThumbnailTitleLocationOptions { get; } = CreateEnumOptions<ThumbnailTitleLocation>();
     public IReadOnlyList<EnumOption<ThumbnailViewClickAction>> ThumbnailClickActionOptions { get; } = CreateEnumOptions<ThumbnailViewClickAction>();
@@ -1077,6 +1077,11 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
 
     private static IReadOnlyList<EnumOption<T>> CreateEnumOptions<T>() where T : struct, Enum =>
         Helpers.GetEnums<T>().Select(x => new EnumOption<T>(x, x.GetLocalizedDescription())).ToArray();
+
+    private static IReadOnlyList<EnumOption<HotkeyType>> CreateHotkeyTypeOptions() =>
+        HotkeyTypeHelper.GetSelectableHotkeyTypes()
+            .Select(x => new EnumOption<HotkeyType>(x, x.GetLocalizedDescription()))
+            .ToArray();
 
     private static IReadOnlyList<LanguageOption> CreateLanguageOptions() =>
         Helpers.GetEnums<SupportedLanguage>()

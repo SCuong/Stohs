@@ -57,6 +57,8 @@ public partial class ActionsToolbarEditorWindow : Window
         _toolbarChanged = toolbarChanged;
 
         ApplicationState.Settings.ActionsToolbarList ??= [];
+        HotkeyTypeHelper.RemoveUnsupportedActions(ApplicationState.Settings.ActionsToolbarList);
+
         foreach (HotkeyType action in ApplicationState.Settings.ActionsToolbarList)
         {
             _items.Add(new ActionsToolbarItem(action));
@@ -81,7 +83,7 @@ public partial class ActionsToolbarEditorWindow : Window
         List<MenuItem> rootItems = [];
         Dictionary<string, List<MenuItem>> categories = [];
 
-        foreach (HotkeyType action in Helpers.GetEnums<HotkeyType>())
+        foreach (HotkeyType action in HotkeyTypeHelper.GetSelectableHotkeyTypes())
         {
             EnumInfo info = new(action);
             string title = action == HotkeyType.None

@@ -1,0 +1,16 @@
+﻿Stohs removed capture features test
+===================================
+Started:  2026-11-07 12:09:24
+Finished: 2026-11-07 12:09:39
+Overall:  PASS
+
+Steps
+-----
+[PASS] 1. Hotkey tips hide removed hotkeys: No Print Screen / Alt + Print Screen gesture in the hotkey tips.
+[PASS] 2. Region hotkey still shown: Ctrl + Print Screen is present.
+[PASS] 3. Capture menu hides fullscreen: No fullscreen item in the Capture menu.
+[PASS] 4. Hotkey task menu hides removed jobs: No fullscreen/active-window job in the task menu.
+[PASS] 5. HotkeysConfig cleaned: No PrintScreen/ActiveWindow jobs in HotkeysConfig.json.
+[PASS] 6. ApplicationConfig cleaned: Actions toolbar and tray actions contain no removed jobs.
+[PASS] 7. Removed hotkeys not registered: No PrintScreen/ActiveWindow registration in the log.
+[PASS] 8. Region hotkey still registered: Ctrl + Print Screen / RectangleRegion was registered.

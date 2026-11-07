@@ -54,6 +54,7 @@ public partial class ActionsToolbarWindow : Window
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         Topmost = ApplicationState.Settings.ActionsToolbarStayTopMost;
         ApplicationState.Settings.ActionsToolbarList ??= [];
+        HotkeyTypeHelper.RemoveUnsupportedActions(ApplicationState.Settings.ActionsToolbarList);
 
         ToolTip.SetTip(TitleHandle, Strings.ActionsToolbarWindow_Tip);
         ToolTip.SetPlacement(TitleHandle, PlacementMode.Top);
