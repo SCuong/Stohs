@@ -16,6 +16,9 @@ running and is not modified.
   ```
 
 - Run in an interactive desktop session at the same integrity level as Stohs.
+- Close any other Stohs dialogs or windows so the main window is the only large
+  Stohs window. The script dismisses the start screen and message boxes, but it
+  does not close settings or editor windows.
 - The default task settings must save captures to PNG
   (`AfterCaptureJob` includes `SaveImageToFile`). The script does not change the
   configuration.
