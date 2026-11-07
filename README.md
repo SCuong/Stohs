@@ -7,8 +7,10 @@ redesign or simplification work is considered.
 
 > **Project status:** feature-parity fork. The application is built from the ShareX
 > 22.2.0 source tree (upstream commit `6800f9cae2e070d412fc44cae09c9e1858fed008`) and
-> is being systematically rebranded, built and verified on Windows. See
-> [`docs/feature-parity.md`](docs/feature-parity.md) for the verification matrix.
+> is being systematically rebranded, built and verified on Windows. The first
+> portable release is [v22.2.0](https://github.com/SCuong/Stohs/releases/tag/v22.2.0).
+> See [`docs/feature-parity.md`](docs/feature-parity.md) for the verification matrix
+> and [`docs/verification.md`](docs/verification.md) for the test evidence.
 
 ## What Stohs includes
 
