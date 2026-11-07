@@ -19,6 +19,8 @@ running and is not modified.
 - Close any other Stohs dialogs or windows so the main window is the only large
   Stohs window. The script dismisses the start screen and message boxes, but it
   does not close settings or editor windows.
+- If you reuse an existing Stohs instance, restore its main window first; the
+  script does not find an instance that is hidden only in the tray.
 - The default task settings must save captures to PNG
   (`AfterCaptureJob` includes `SaveImageToFile`). The script does not change the
   configuration.

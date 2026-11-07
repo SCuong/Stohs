@@ -598,7 +598,7 @@ function Find-MainWindowElement {
 
         if ($rect -and
             $rect.Width -ge 600 -and $rect.Height -ge 400 -and
-            $name -match '^Stohs( |$)' -and
+            $name -match '^Stohs \d' -and
             $name -notmatch 'Region capture' -and
             $className -notin @('MessageBoxWindow', 'StartScreenWindow')) {
             $candidates += [pscustomobject]@{
@@ -625,7 +625,7 @@ function Find-NativeMainWindow {
     $candidates = @(Get-NativeWindows $ProcessId | Where-Object {
         $_.Visible -and
         $_.Width -ge 600 -and $_.Height -ge 400 -and
-        $_.Title -match '^Stohs( |$)' -and
+        $_.Title -match '^Stohs \d' -and
         $_.Title -notmatch 'Region capture| - '
     })
 
@@ -1651,6 +1651,7 @@ function Write-Summary {
     [void]$lines.Add('- The default task settings must save PNGs (AfterCaptureJob includes SaveImageToFile).')
     [void]$lines.Add('- QuickCapture is expected to be true; the script sends Enter as a fallback if a selection remains open.')
     [void]$lines.Add('- English UI is assumed for the window title "Region capture" and nav item "Capture".')
+    [void]$lines.Add('- The control-sized thresholds assume a display scale of 200% or less (at 125% the nav button is about 249x39 physical pixels).')
     [void]$lines.Add('- The portable screenshots folder is <exe dir>\Stohs\Screenshots (searched recursively).')
     [void]$lines.Add('- If Stohs was already running it was reused; the summary above says whether it may be stale.')
     [void]$lines.Add('- CLI commands are used instead of hotkeys, so ShareX may keep running and was not modified.')

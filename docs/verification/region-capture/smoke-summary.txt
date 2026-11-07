@@ -1,7 +1,7 @@
 ﻿Stohs region capture smoke test
 ================================
-Started:  2026-11-07 10:30:38
-Finished: 2026-11-07 10:31:05
+Started:  2026-11-07 10:33:42
+Finished: 2026-11-07 10:34:10
 Overall:  PASS
 
 Environment
@@ -9,8 +9,8 @@ Environment
 Exe: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe
 Exe last write: 2026-11-07 10:30:30
 Mode: launched new process
-Process ID: 18020
-Process start: 2026-11-07 10:30:38
+Process ID: 18828
+Process start: 2026-11-07 10:33:42
 Main window title: Stohs 22.2 Portable
 Main window rect: 388,126 1143x888
 Main window UIA rect: 397,127 1125x878
@@ -20,7 +20,7 @@ Screenshots folder: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots
 Steps
 -----
 [PASS] 1. Launch or reuse Stohs
-    launched new process; PID 18020; exe V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe
+    launched new process; PID 18828; exe V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe
 [PASS] 2. Find main window and dismiss start screen
      window 'Stohs 22.2 Portable' at 388,126 1143x888.
 [PASS] 3. Resolve Capture nav target
@@ -30,13 +30,13 @@ Steps
 [PASS] 5. Wait for Region capture window and move over Capture nav item
     Region capture window 'Region capture' at 0,0 1920x1200; moved cursor to (530, 202) over UIA element Name=Capture -> ControlType.Button 'Avalonia.Controls.Grid'.
 [PASS] 6. Click Capture nav item and verify control-sized PNG
-    New PNG V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_AZMKkzyYxF.png is 249x39 (control-sized). Chosen target: UIA element Name=Capture -> ControlType.Button 'Avalonia.Controls.Grid' at (530,202).
+    New PNG V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_mkA4zZOhgb.png is 249x39 (control-sized). Chosen target: UIA element Name=Capture -> ControlType.Button 'Avalonia.Controls.Grid' at (530,202).
 [PASS] 7. Drag 300x200 region and verify dimensions
-    New PNG V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_wAhcTSodG0.png is 300x200 (expected ~300x200). Drag: (288,399) to (587,598).
+    New PNG V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_6kI7CdXwlv.png is 300x200 (expected ~300x200). Drag: (288,399) to (587,598).
 [PASS] 8. Press Escape and verify no new PNG
-    Escape closed 'Region capture'; no new PNG appeared (checked 17 PNG files).
+    Escape closed 'Region capture'; no new PNG appeared (checked 20 PNG files).
 [PASS] 9. Exit Stohs gracefully
-    Stohs exited gracefully after -ExitStohs (PID 18020).
+    Stohs exited gracefully after -ExitStohs (PID 18828).
 
 Region capture windows
 ----------------------
@@ -52,19 +52,19 @@ Click point: 530,202
 
 Captured PNGs
 -------------
-Control click: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_AZMKkzyYxF.png (249x39, 1831 bytes)
-Drag region:   V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_wAhcTSodG0.png (300x200, 12118 bytes)
+Control click: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_mkA4zZOhgb.png (249x39, 1831 bytes)
+Drag region:   V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_6kI7CdXwlv.png (300x200, 18884 bytes)
 Escape cancel: no new PNG
 
 Artifacts
 ---------
-V:\repos\Stohs\artifacts\region-capture-smoke\01-main-window.png (1143x888, 55160 bytes)
-V:\repos\Stohs\artifacts\region-capture-smoke\02-region-overlay.png (1920x1200, 155961 bytes)
-V:\repos\Stohs\artifacts\region-capture-smoke\03-region-hover.png (1920x1200, 156974 bytes)
-V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_AZMKkzyYxF.png (249x39, 1831 bytes)
-V:\repos\Stohs\artifacts\region-capture-smoke\04-region-drag.png (1920x1200, 142563 bytes)
-V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_wAhcTSodG0.png (300x200, 12118 bytes)
-V:\repos\Stohs\artifacts\region-capture-smoke\05-region-before-escape.png (1920x1200, 169034 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\01-main-window.png (1143x888, 54979 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\02-region-overlay.png (1920x1200, 248594 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\03-region-hover.png (1920x1200, 244708 bytes)
+V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_mkA4zZOhgb.png (249x39, 1831 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\04-region-drag.png (1920x1200, 223195 bytes)
+V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_6kI7CdXwlv.png (300x200, 18884 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05-region-before-escape.png (1920x1200, 258302 bytes)
 
 Assumptions and notes
 ---------------------
@@ -72,8 +72,9 @@ Assumptions and notes
 - The default task settings must save PNGs (AfterCaptureJob includes SaveImageToFile).
 - QuickCapture is expected to be true; the script sends Enter as a fallback if a selection remains open.
 - English UI is assumed for the window title "Region capture" and nav item "Capture".
+- The control-sized thresholds assume a display scale of 200% or less (at 125% the nav button is about 249x39 physical pixels).
 - The portable screenshots folder is <exe dir>\Stohs\Screenshots (searched recursively).
 - If Stohs was already running it was reused; the summary above says whether it may be stale.
 - CLI commands are used instead of hotkeys, so ShareX may keep running and was not modified.
 - The script moves the real mouse; do not use the mouse or keyboard while it runs.
-- Nothing is uploaded. Artifacts stay under the output directory.
+- Nothing is uploaded. Overlay screenshots stay under the output directory; captured PNGs stay in the portable Stohs\Screenshots folder.

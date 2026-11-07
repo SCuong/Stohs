@@ -1,10 +1,10 @@
 ﻿{
-    "Started":  "2026-11-07T10:30:38.5410804+07:00",
-    "Finished":  "2026-11-07T10:31:06.0184136+07:00",
+    "Started":  "2026-11-07T10:33:42.2561957+07:00",
+    "Finished":  "2026-11-07T10:34:10.6170274+07:00",
     "Overall":  "PASS",
     "Exe":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe",
     "Mode":  "launched",
-    "ProcessId":  18020,
+    "ProcessId":  18828,
     "StaleProcess":  false,
     "DifferentExePath":  false,
     "MainWindow":  {
@@ -76,18 +76,18 @@
                       ],
     "Captures":  {
                      "Control":  {
-                                     "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_AZMKkzyYxF.png",
+                                     "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_mkA4zZOhgb.png",
                                      "Width":  249,
                                      "Height":  39,
                                      "Length":  1831,
-                                     "LastWriteTime":  "\/Date(1794022254402)\/"
+                                     "LastWriteTime":  "\/Date(1794022438786)\/"
                                  },
                      "Drag":  {
-                                  "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_wAhcTSodG0.png",
+                                  "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_6kI7CdXwlv.png",
                                   "Width":  300,
                                   "Height":  200,
-                                  "Length":  12118,
-                                  "LastWriteTime":  "\/Date(1794022258181)\/"
+                                  "Length":  18884,
+                                  "LastWriteTime":  "\/Date(1794022442644)\/"
                               },
                      "EscapeCancelStatus":  "PASS",
                      "EscapeCancelNewFiles":  [
@@ -98,56 +98,56 @@
                   {
                       "Step":  "1. Launch or reuse Stohs",
                       "Status":  "PASS",
-                      "Detail":  "launched new process; PID 18020; exe V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe",
-                      "Time":  "10:30:38"
+                      "Detail":  "launched new process; PID 18828; exe V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe",
+                      "Time":  "10:33:42"
                   },
                   {
                       "Step":  "2. Find main window and dismiss start screen",
                       "Status":  "PASS",
                       "Detail":  " window \u0027Stohs 22.2 Portable\u0027 at 388,126 1143x888.",
-                      "Time":  "10:30:42"
+                      "Time":  "10:33:46"
                   },
                   {
                       "Step":  "3. Resolve Capture nav target",
                       "Status":  "PASS",
                       "Detail":  "Chosen rectangle: 249x39 at 406,183; click point (530, 202); source: UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027.",
-                      "Time":  "10:30:42"
+                      "Time":  "10:33:46"
                   },
                   {
                       "Step":  "4. Trigger region capture (CLI forwarding)",
                       "Status":  "PASS",
                       "Detail":  "Ran \u0027V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe -portable -NoHotkeys -RectangleRegion\u0027 through single-instance forwarding.",
-                      "Time":  "10:30:44"
+                      "Time":  "10:33:47"
                   },
                   {
                       "Step":  "5. Wait for Region capture window and move over Capture nav item",
                       "Status":  "PASS",
                       "Detail":  "Region capture window \u0027Region capture\u0027 at 0,0 1920x1200; moved cursor to (530, 202) over UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027.",
-                      "Time":  "10:30:54"
+                      "Time":  "10:33:57"
                   },
                   {
                       "Step":  "6. Click Capture nav item and verify control-sized PNG",
                       "Status":  "PASS",
-                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_AZMKkzyYxF.png is 249x39 (control-sized). Chosen target: UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027 at (530,202).",
-                      "Time":  "10:30:54"
+                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_mkA4zZOhgb.png is 249x39 (control-sized). Chosen target: UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027 at (530,202).",
+                      "Time":  "10:33:58"
                   },
                   {
                       "Step":  "7. Drag 300x200 region and verify dimensions",
                       "Status":  "PASS",
-                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_wAhcTSodG0.png is 300x200 (expected ~300x200). Drag: (288,399) to (587,598).",
-                      "Time":  "10:30:58"
+                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_6kI7CdXwlv.png is 300x200 (expected ~300x200). Drag: (288,399) to (587,598).",
+                      "Time":  "10:34:02"
                   },
                   {
                       "Step":  "8. Press Escape and verify no new PNG",
                       "Status":  "PASS",
-                      "Detail":  "Escape closed \u0027Region capture\u0027; no new PNG appeared (checked 17 PNG files).",
-                      "Time":  "10:31:04"
+                      "Detail":  "Escape closed \u0027Region capture\u0027; no new PNG appeared (checked 20 PNG files).",
+                      "Time":  "10:34:09"
                   },
                   {
                       "Step":  "9. Exit Stohs gracefully",
                       "Status":  "PASS",
-                      "Detail":  "Stohs exited gracefully after -ExitStohs (PID 18020).",
-                      "Time":  "10:31:04"
+                      "Detail":  "Stohs exited gracefully after -ExitStohs (PID 18828).",
+                      "Time":  "10:34:09"
                   }
               ],
     "ExtraResults":  [
@@ -159,24 +159,24 @@
                           "Exists":  true,
                           "Width":  1143,
                           "Height":  888,
-                          "Length":  55160
+                          "Length":  54979
                       },
                       {
                           "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\02-region-overlay.png",
                           "Exists":  true,
                           "Width":  1920,
                           "Height":  1200,
-                          "Length":  155961
+                          "Length":  248594
                       },
                       {
                           "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\03-region-hover.png",
                           "Exists":  true,
                           "Width":  1920,
                           "Height":  1200,
-                          "Length":  156974
+                          "Length":  244708
                       },
                       {
-                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_AZMKkzyYxF.png",
+                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_mkA4zZOhgb.png",
                           "Exists":  true,
                           "Width":  249,
                           "Height":  39,
@@ -187,21 +187,21 @@
                           "Exists":  true,
                           "Width":  1920,
                           "Height":  1200,
-                          "Length":  142563
+                          "Length":  223195
                       },
                       {
-                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_wAhcTSodG0.png",
+                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_6kI7CdXwlv.png",
                           "Exists":  true,
                           "Width":  300,
                           "Height":  200,
-                          "Length":  12118
+                          "Length":  18884
                       },
                       {
                           "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05-region-before-escape.png",
                           "Exists":  true,
                           "Width":  1920,
                           "Height":  1200,
-                          "Length":  169034
+                          "Length":  258302
                       }
                   ]
 }
