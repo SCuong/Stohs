@@ -32,10 +32,9 @@ using System.Linq;
 namespace Stohs;
 
 /// <summary>
-/// Hides the capture jobs that Stohs does not expose. The enum values and the
-/// capture implementations remain for backward compatibility and CLI use, but
-/// they must not appear in menus, task pickers, the actions toolbar or the
-/// hotkey list.
+/// Keeps only the screenshot-focused jobs in menus, task pickers, the actions
+/// toolbar and the hotkey list. Upload, unrelated tools and previously removed
+/// capture jobs remain in the enum/core for compatibility and CLI use.
 /// </summary>
 internal static class HotkeyTypeHelper
 {
@@ -45,9 +44,37 @@ internal static class HotkeyTypeHelper
             or HotkeyType.RectangleTransparent
             or HotkeyType.LastRegion;
 
+    public static bool IsUploadJob(HotkeyType type) =>
+        type is HotkeyType.FileUpload
+            or HotkeyType.FolderUpload
+            or HotkeyType.ClipboardUpload
+            or HotkeyType.ClipboardUploadWithContentViewer
+            or HotkeyType.UploadText
+            or HotkeyType.UploadURL
+            or HotkeyType.DragDropUpload
+            or HotkeyType.ShortenURL
+            or HotkeyType.StopUploads;
+
+    // Only the screenshot-focused jobs remain selectable. The enum values and
+    // core implementations stay for compatibility and CLI use.
+    private static readonly HashSet<HotkeyType> AllowedHotkeyTypes =
+    [
+        HotkeyType.None,
+        HotkeyType.RectangleRegion,
+        HotkeyType.ScrollingCapture,
+        HotkeyType.ScreenRecorder,
+        HotkeyType.ScreenRecorderGIF,
+        HotkeyType.ImageEditor,
+        HotkeyType.PhotoEditor,
+        HotkeyType.OpenMainWindow,
+        HotkeyType.DisableHotkeys
+    ];
+
+    public static bool IsHidden(HotkeyType type) => !AllowedHotkeyTypes.Contains(type);
+
     public static IReadOnlyList<HotkeyType> GetSelectableHotkeyTypes() =>
         Helpers.GetEnums<HotkeyType>()
-            .Where(type => !IsRemoved(type))
+            .Where(type => !IsHidden(type))
             .ToArray();
 
     public static int RemoveUnsupportedHotkeys(List<HotkeySettings>? hotkeys)
@@ -58,7 +85,7 @@ internal static class HotkeyTypeHelper
         }
 
         return hotkeys.RemoveAll(hotkey =>
-            hotkey?.TaskSettings != null && IsRemoved(hotkey.TaskSettings.Job));
+            hotkey?.TaskSettings != null && IsHidden(hotkey.TaskSettings.Job));
     }
 
     public static int RemoveUnsupportedActions(List<HotkeyType>? actions)
@@ -68,6 +95,6 @@ internal static class HotkeyTypeHelper
             return 0;
         }
 
-        return actions.RemoveAll(IsRemoved);
+        return actions.RemoveAll(IsHidden);
     }
 }

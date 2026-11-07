@@ -56,6 +56,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\invoke-recorder-button
   -AutomationId StartButton
 ```
 
+### Simplified UI smoke test
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\simplified-ui-smoke.ps1
+```
+
+This UIA-only test verifies the simplified main navigation, home capture
+buttons, Capture menu, Task Settings navigation and Application Settings
+navigation. It avoids mouse P/Invoke so it can run even when antivirus blocks
+mouse-automation scripts. Capture/save/clipboard is covered by
+`region-capture-smoke.ps1`; editor annotation/crop was verified manually and is
+recorded in `docs/simplified-ui.md`.
+
 ### Region capture hover/click smoke test
 
 ```powershell

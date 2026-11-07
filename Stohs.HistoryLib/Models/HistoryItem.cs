@@ -24,8 +24,10 @@
 #endregion License Information (GPL v3)
 
 using Newtonsoft.Json;
+using Stohs.HelpersLib;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Stohs.HistoryLib
 {
@@ -69,6 +71,28 @@ namespace Stohs.HistoryLib
                 }
 
                 return null;
+            }
+        }
+
+        [JsonIgnore]
+        public string SizeText
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(FilePath))
+                {
+                    return string.Empty;
+                }
+
+                try
+                {
+                    FileInfo fileInfo = new(FilePath);
+                    return fileInfo.Exists ? fileInfo.Length.ToSizeString() : string.Empty;
+                }
+                catch
+                {
+                    return string.Empty;
+                }
             }
         }
 

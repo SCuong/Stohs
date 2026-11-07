@@ -45,7 +45,6 @@ public partial class QuickTaskMenuEditorWindow : Window
 {
     private readonly ObservableCollection<QuickTaskPresetItem> _items = [];
     private ObservableCollection<QuickTaskFlagItem> _afterCaptureOptions = [];
-    private ObservableCollection<QuickTaskFlagItem> _afterUploadOptions = [];
     private QuickTaskPresetItem? _editedItem;
 
     private QuickTaskPresetItem? SelectedItem => TaskList.SelectedItem as QuickTaskPresetItem;
@@ -70,11 +69,19 @@ public partial class QuickTaskMenuEditorWindow : Window
         _items.Clear();
         foreach (QuickTaskInfo task in ApplicationState.Settings.QuickTaskPresets)
         {
+            NormalizePreset(task);
             _items.Add(new QuickTaskPresetItem(task));
         }
 
         TaskList.SelectedItem = _items.FirstOrDefault();
         UpdateSelectionState();
+    }
+
+    private static void NormalizePreset(QuickTaskInfo task)
+    {
+        // Legacy presets can still carry upload flags; drop them so they cannot be re-saved.
+        task.AfterCaptureTasks = AfterCaptureTaskHelper.RemoveUploadTasks(task.AfterCaptureTasks);
+        task.AfterUploadTasks = AfterUploadTasks.None;
     }
 
     private void OnAddClick(object? sender, RoutedEventArgs e) => ShowItemEditor(null);
@@ -167,15 +174,15 @@ public partial class QuickTaskMenuEditorWindow : Window
     {
         _editedItem = item;
         QuickTaskInfo task = item?.Model ?? new QuickTaskInfo();
+        NormalizePreset(task);
+        item?.Refresh();
 
         ItemEditorTitle.Text = item == null
             ? Strings.QuickTaskMenuEditorWindow_AddQuickTask
             : Strings.QuickTaskMenuEditorWindow_EditQuickTask;
         TaskNameBox.Text = task.Name ?? string.Empty;
-        _afterCaptureOptions = CreateFlagOptions(task.AfterCaptureTasks);
-        _afterUploadOptions = CreateFlagOptions(task.AfterUploadTasks);
+        _afterCaptureOptions = CreateAfterCaptureOptions(task.AfterCaptureTasks);
         AfterCaptureTaskOptions.ItemsSource = _afterCaptureOptions;
-        AfterUploadTaskOptions.ItemsSource = _afterUploadOptions;
         UpdateEditorPreview();
         ItemEditorOverlay.IsVisible = true;
 
@@ -186,12 +193,12 @@ public partial class QuickTaskMenuEditorWindow : Window
         }, DispatcherPriority.Input);
     }
 
-    private ObservableCollection<QuickTaskFlagItem> CreateFlagOptions<T>(T selected) where T : struct, Enum
+    private ObservableCollection<QuickTaskFlagItem> CreateAfterCaptureOptions(AfterCaptureTasks selected)
     {
         long selectedValue = Convert.ToInt64(selected);
         ObservableCollection<QuickTaskFlagItem> items = [];
 
-        foreach (T value in Enum.GetValues<T>().Where(value => Convert.ToInt64(value) != 0))
+        foreach (AfterCaptureTasks value in AfterCaptureTaskHelper.GetSelectableTasks())
         {
             long flag = Convert.ToInt64(value);
             QuickTaskFlagItem item = new(flag, value.GetLocalizedDescription(), (selectedValue & flag) == flag);
@@ -205,8 +212,7 @@ public partial class QuickTaskMenuEditorWindow : Window
     private void UpdateEditorPreview()
     {
         AfterCaptureTasks afterCapture = ReadFlags<AfterCaptureTasks>(_afterCaptureOptions);
-        AfterUploadTasks afterUpload = ReadFlags<AfterUploadTasks>(_afterUploadOptions);
-        string generatedName = new QuickTaskInfo(afterCapture, afterUpload).ToString();
+        string generatedName = new QuickTaskInfo(afterCapture).ToString();
         TaskNameBox.PlaceholderText = string.IsNullOrEmpty(generatedName)
             ? Strings.QuickTaskMenuEditorWindow_Separator
             : generatedName;
@@ -238,7 +244,7 @@ public partial class QuickTaskMenuEditorWindow : Window
 
         task.Name = TaskNameBox.Text ?? string.Empty;
         task.AfterCaptureTasks = ReadFlags<AfterCaptureTasks>(_afterCaptureOptions);
-        task.AfterUploadTasks = ReadFlags<AfterUploadTasks>(_afterUploadOptions);
+        task.AfterUploadTasks = AfterUploadTasks.None;
         item.Refresh();
         TaskList.SelectedItem = item;
 
@@ -254,9 +260,7 @@ public partial class QuickTaskMenuEditorWindow : Window
         ItemEditorOverlay.IsVisible = false;
         _editedItem = null;
         _afterCaptureOptions = [];
-        _afterUploadOptions = [];
         AfterCaptureTaskOptions.ItemsSource = null;
-        AfterUploadTaskOptions.ItemsSource = null;
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -303,11 +307,8 @@ public sealed class QuickTaskPresetItem : INotifyPropertyChanged
                 return string.Empty;
             }
 
-            string capture = string.Join(", ", Model.AfterCaptureTasks.GetFlags().Select(value => value.GetLocalizedDescription()));
-            string upload = string.Join(", ", Model.AfterUploadTasks.GetFlags().Select(value => value.GetLocalizedDescription()));
-            return string.IsNullOrEmpty(upload)
-                ? capture
-                : string.Format(Strings.QuickTaskMenuEditorWindow_AfterUploadSummary, capture, upload);
+            return string.Join(", ", Model.AfterCaptureTasks.GetFlags()
+                .Select(value => value.GetLocalizedDescription()));
         }
     }
 

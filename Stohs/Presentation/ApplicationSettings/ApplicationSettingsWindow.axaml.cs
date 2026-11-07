@@ -47,10 +47,9 @@ public partial class ApplicationSettingsWindow : Window
     private ClipboardFormatItem? _editedClipboardFormat;
     private ContextMenu? _activeCodeMenu;
 
-    private static readonly string[] ClipboardResultTokens =
+    private static readonly string[] ClipboardFileTokens =
     [
-        "$result", "$url", "$shorturl", "$thumbnailurl", "$deletionurl", "$filepath", "$filename",
-        "$filenamenoext", "$thumbnailfilename", "$thumbnailfilenamenoext", "$folderpath", "$foldername", "$uploadtime"
+        "$filepath", "$filename", "$filenamenoext", "$thumbnailfilename", "$thumbnailfilenamenoext", "$folderpath", "$foldername"
     ];
 
     public ApplicationSettingsWindow()
@@ -66,7 +65,7 @@ public partial class ApplicationSettingsWindow : Window
             CodeMenuEntryFilename.i, CodeMenuEntryFilename.n);
         ClipboardFormatSupportedVariablesText.Text = string.Format(
             Strings.ClipboardFormatForm_ClipboardFormatForm_Supported_variables___0__and_other_variables_such_as__1__etc_,
-            string.Join(", ", ClipboardResultTokens),
+            string.Join(", ", ClipboardFileTokens),
             "%y, %mo, %d");
         KeyDown += OnWindowKeyDown;
         Opened += (_, _) => Activate();
@@ -88,10 +87,7 @@ public partial class ApplicationSettingsWindow : Window
     }
 
     private void OnRestartClick(object? sender, RoutedEventArgs e) => ViewModel.Restart();
-    private void OnEditQuickTaskMenuClick(object? sender, RoutedEventArgs e) => ViewModel.EditQuickTaskMenu();
     private async void OnCheckDevBuildClick(object? sender, RoutedEventArgs e) => await ViewModel.CheckDevBuildAsync();
-    private void OnOpenChromeExtensionClick(object? sender, RoutedEventArgs e) => ViewModel.OpenChromeExtensionPage();
-    private void OnOpenFirefoxAddonClick(object? sender, RoutedEventArgs e) => ViewModel.OpenFirefoxAddonPage();
     private void OnOpenPersonalFolderClick(object? sender, RoutedEventArgs e) => ViewModel.OpenPersonalFolder();
     private void OnOpenScreenshotsFolderClick(object? sender, RoutedEventArgs e) => ViewModel.OpenScreenshotsFolder();
     private void OnResetThumbnailSizeClick(object? sender, RoutedEventArgs e) => ViewModel.ResetThumbnailSize();
@@ -104,7 +100,6 @@ public partial class ApplicationSettingsWindow : Window
         }
     }
     private void OnRemoveClipboardFormatClick(object? sender, RoutedEventArgs e) => ViewModel.RemoveSelectedClipboardFormat();
-    private void OnImagePrintSettingsClick(object? sender, RoutedEventArgs e) => ViewModel.ShowImagePrintSettings(this);
     private async void OnResetSettingsClick(object? sender, RoutedEventArgs e) => await ViewModel.ResetAsync();
 
     private async void OnBrowsePersonalFolderClick(object? sender, RoutedEventArgs e)
@@ -227,12 +222,7 @@ public partial class ApplicationSettingsWindow : Window
 
     private void AttachClipboardFormatMenu()
     {
-        List<MenuItem> menuItems = [];
-        menuItems.Add(new MenuItem
-        {
-            Header = Strings.ApplicationSettingsWindow_UploadResult,
-            ItemsSource = ClipboardResultTokens.Select(CreateClipboardTokenItem).ToList()
-        });
+        List<MenuItem> menuItems = ClipboardFileTokens.Select(CreateClipboardTokenItem).ToList();
 
         IEnumerable<CodeMenuEntryFilename> filenameEntries = typeof(CodeMenuEntryFilename)
             .GetFields(BindingFlags.Public | BindingFlags.Static)

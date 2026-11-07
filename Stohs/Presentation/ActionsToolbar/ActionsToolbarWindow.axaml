@@ -1,7 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:icons="using:Stohs.Icons"
-        xmlns:controls="using:Stohs.AvaloniaUI.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:res="using:Stohs.Localization"
@@ -15,11 +13,6 @@
         ShowInTaskbar="False"
         SizeToContent="WidthAndHeight"
         Background="{DynamicResource Stohs.Brush.Background.Toolbar}"
-        DragDrop.AllowDrop="True"
-        DragDrop.DragEnter="OnDragEnter"
-        DragDrop.DragOver="OnDragOver"
-        DragDrop.DragLeave="OnDragLeave"
-        DragDrop.Drop="OnDrop"
         WindowStartupLocation="Manual">
 
     <Window.Styles>
@@ -66,38 +59,19 @@
                 BorderBrush="{DynamicResource Stohs.Brush.Border}"
                 BorderThickness="1"
                 CornerRadius="5">
-            <Grid>
-                <StackPanel x:Name="ToolbarItems"
-                            Orientation="Horizontal"
-                            Spacing="2">
-                    <Border x:Name="TitleHandle"
-                            Classes="toolbar-title"
-                            PointerPressed="OnTitlePointerPressed">
-                        <TextBlock Text="Stohs"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   IsHitTestVisible="False"
-                                   VerticalAlignment="Center"/>
-                    </Border>
-                </StackPanel>
-
-                <Border x:Name="DropOverlay"
-                        IsVisible="False"
-                        Background="{DynamicResource Stohs.Brush.Overlay.Modal}"
-                        CornerRadius="4">
-                    <StackPanel Orientation="Horizontal"
-                                Spacing="7"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center">
-                        <controls:IconPresenter Icon="{x:Static icons:AppIcons.Upload}"
-                                                Foreground="{DynamicResource Stohs.Brush.Accent}"
-                                                FontSize="16"/>
-                        <TextBlock Text="{x:Static res:Strings.ActionsToolbarWindow_DropToUpload}"
-                                   FontWeight="Normal"
-                                   VerticalAlignment="Center"/>
-                    </StackPanel>
+            <StackPanel x:Name="ToolbarItems"
+                        Orientation="Horizontal"
+                        Spacing="2">
+                <Border x:Name="TitleHandle"
+                        Classes="toolbar-title"
+                        PointerPressed="OnTitlePointerPressed">
+                    <TextBlock Text="Stohs"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center"/>
                 </Border>
-            </Grid>
+            </StackPanel>
         </Border>
     </ThemeVariantScope>
 </Window>

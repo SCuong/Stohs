@@ -67,8 +67,7 @@ public sealed class NotificationActionButton
     [
         new(ToastClickAction.CopyImageToClipboard),
         new(ToastClickAction.AnnotateImage),
-        new(ToastClickAction.PinToScreen),
-        new(ToastClickAction.Upload)
+        new(ToastClickAction.PinToScreen)
     ];
 
     public static List<NotificationActionButton> CloneButtons(IEnumerable<NotificationActionButton>? buttons) =>

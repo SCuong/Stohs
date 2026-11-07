@@ -60,12 +60,9 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     private bool _startWithWindows;
     private bool _startWithWindowsEnabled;
     private string _startWithWindowsText = string.Empty;
-    private bool _shellContextMenu;
     private bool _editWithStohs;
     private bool _editWithStohsPhotoEditor;
     private bool _sendToMenu;
-    private bool _chromeExtensionSupport;
-    private bool _firefoxAddonSupport;
     private bool _steamShowInApp;
     private bool _exportSettings = true;
     private bool _exportHistory = true;
@@ -84,7 +81,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     public IReadOnlyList<EnumOption<UpdateChannel>> UpdateChannelOptions { get; } = CreateEnumOptions<UpdateChannel>();
     public IReadOnlyList<EnumOption<ThumbnailTitleLocation>> ThumbnailTitleLocationOptions { get; } = CreateEnumOptions<ThumbnailTitleLocation>();
     public IReadOnlyList<EnumOption<ThumbnailViewClickAction>> ThumbnailClickActionOptions { get; } = CreateEnumOptions<ThumbnailViewClickAction>();
-    public IReadOnlyList<EnumOption<ProxyMethod>> ProxyMethodOptions { get; } = CreateEnumOptions<ProxyMethod>();
     public IReadOnlyList<EnumOption<ImageContentAlignment>> DropAlignmentOptions { get; } =
     [
         new(ImageContentAlignment.TopLeft, Strings.ApplicationSettingsWindow_TopLeft),
@@ -97,7 +93,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         new(ImageContentAlignment.BottomCenter, Strings.ApplicationSettingsWindow_BottomCenter),
         new(ImageContentAlignment.BottomRight, Strings.ApplicationSettingsWindow_BottomRight)
     ];
-    public IReadOnlyList<EnumOption<int>> BufferSizeOptions { get; private set; } = [];
     public IReadOnlyList<EnumOption<string>> ThemeOptions { get; } =
     [
         new("Dark", Strings.ApplicationSettingsWindow_Dark),
@@ -135,10 +130,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     public bool IsSettingsPage => IsPage("settings");
     public bool IsMainWindowPage => IsPage("main-window");
     public bool IsClipboardFormatsPage => IsPage("clipboard-formats");
-    public bool IsUploadPage => IsPage("upload");
     public bool IsHistoryPage => IsPage("history");
-    public bool IsPrintPage => IsPage("print");
-    public bool IsProxyPage => IsPage("proxy");
     public bool IsAdvancedPage => IsPage("advanced");
 
     public bool UpdatesVisible
@@ -372,18 +364,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     public bool StartWithWindowsEnabled { get => _startWithWindowsEnabled; private set => SetField(ref _startWithWindowsEnabled, value); }
     public string StartWithWindowsText { get => _startWithWindowsText; private set => SetField(ref _startWithWindowsText, value); }
 
-    public bool ShellContextMenu
-    {
-        get => _shellContextMenu;
-        set
-        {
-            if (SetField(ref _shellContextMenu, value))
-            {
-                InvokeOnMainThread(() => IntegrationHelpers.CreateShellContextMenuButton(value));
-            }
-        }
-    }
-
     public bool EditWithStohs
     {
         get => _editWithStohs;
@@ -416,30 +396,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
             if (SetField(ref _sendToMenu, value))
             {
                 InvokeOnMainThread(() => IntegrationHelpers.CreateSendToMenuButton(value));
-            }
-        }
-    }
-
-    public bool ChromeExtensionSupport
-    {
-        get => _chromeExtensionSupport;
-        set
-        {
-            if (SetField(ref _chromeExtensionSupport, value))
-            {
-                InvokeOnMainThread(() => IntegrationHelpers.CreateChromeExtensionSupport(value));
-            }
-        }
-    }
-
-    public bool FirefoxAddonSupport
-    {
-        get => _firefoxAddonSupport;
-        set
-        {
-            if (SetField(ref _firefoxAddonSupport, value))
-            {
-                InvokeOnMainThread(() => IntegrationHelpers.CreateFirefoxAddonSupport(value));
             }
         }
     }
@@ -567,84 +523,16 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
 
     public bool HasSelectedClipboardFormat => SelectedClipboardFormat != null;
 
-    public decimal UploadLimit { get => Settings.UploadLimit; set => SetSetting(Settings.UploadLimit, decimal.ToInt32(value), x => Settings.UploadLimit = x); }
-
-    public EnumOption<int>? SelectedBufferSize
-    {
-        get => Find(BufferSizeOptions, Settings.BufferSizePower);
-        set { if (value != null) SetSetting(Settings.BufferSizePower, value.Value, x => Settings.BufferSizePower = x); }
-    }
-
-    public decimal MaxUploadFailRetry { get => Settings.MaxUploadFailRetry; set => SetSetting(Settings.MaxUploadFailRetry, decimal.ToInt32(value), x => Settings.MaxUploadFailRetry = x); }
-
     public bool HistorySaveTasks { get => Settings.HistorySaveTasks; set => SetSetting(Settings.HistorySaveTasks, value, x => Settings.HistorySaveTasks = x); }
-    public bool HistoryCheckURL { get => Settings.HistoryCheckURL; set => SetSetting(Settings.HistoryCheckURL, value, x => Settings.HistoryCheckURL = x); }
     public bool RecentTasksSave { get => Settings.RecentTasksSave; set => SetSetting(Settings.RecentTasksSave, value, x => Settings.RecentTasksSave = x); }
     public decimal RecentTasksMaxCount { get => Settings.RecentTasksMaxCount; set => SetSetting(Settings.RecentTasksMaxCount, decimal.ToInt32(value), x => Settings.RecentTasksMaxCount = x); }
     public bool RecentTasksShowInMainWindow { get => Settings.RecentTasksShowInMainWindow; set => SetSetting(Settings.RecentTasksShowInMainWindow, value, x => Settings.RecentTasksShowInMainWindow = x); }
     public bool RecentTasksShowInTrayMenu { get => Settings.RecentTasksShowInTrayMenu; set => SetSetting(Settings.RecentTasksShowInTrayMenu, value, x => Settings.RecentTasksShowInTrayMenu = x); }
     public bool RecentTasksTrayMenuMostRecentFirst { get => Settings.RecentTasksTrayMenuMostRecentFirst; set => SetSetting(Settings.RecentTasksTrayMenuMostRecentFirst, value, x => Settings.RecentTasksTrayMenuMostRecentFirst = x); }
 
-    public bool DontShowPrintSettingsDialog { get => Settings.DontShowPrintSettingsDialog; set => SetSetting(Settings.DontShowPrintSettingsDialog, value, x => Settings.DontShowPrintSettingsDialog = x); }
-
-    public bool DontShowWindowsPrintDialog
-    {
-        get => !Settings.PrintSettings.ShowPrintDialog;
-        set
-        {
-            if (SetSetting(Settings.PrintSettings.ShowPrintDialog, !value, x => Settings.PrintSettings.ShowPrintDialog = x))
-            {
-                OnPropertyChanged(nameof(DefaultPrinterOverrideVisible));
-            }
-        }
-    }
-
-    public bool DefaultPrinterOverrideVisible => !Settings.PrintSettings.ShowPrintDialog;
-    public string DefaultPrinterOverride { get => Settings.PrintSettings.DefaultPrinterOverride; set => SetSetting(Settings.PrintSettings.DefaultPrinterOverride, value, x => Settings.PrintSettings.DefaultPrinterOverride = x); }
-
-    public EnumOption<ProxyMethod>? SelectedProxyMethod
-    {
-        get => Find(ProxyMethodOptions, Settings.ProxySettings.ProxyMethod);
-        set
-        {
-            if (value == null || !SetSetting(Settings.ProxySettings.ProxyMethod, value.Value, x => Settings.ProxySettings.ProxyMethod = x))
-            {
-                return;
-            }
-
-            if (value.Value == ProxyMethod.Automatic)
-            {
-                Settings.ProxySettings.IsValidProxy();
-                OnPropertyChanged(nameof(ProxyHost));
-                OnPropertyChanged(nameof(ProxyPort));
-            }
-
-            OnPropertyChanged(nameof(ProxyCredentialsEnabled));
-            OnPropertyChanged(nameof(ManualProxyEnabled));
-        }
-    }
-
-    public bool ProxyCredentialsEnabled => Settings.ProxySettings.ProxyMethod != ProxyMethod.None;
-    public bool ManualProxyEnabled => Settings.ProxySettings.ProxyMethod == ProxyMethod.Manual;
-    public string ProxyUsername { get => Settings.ProxySettings.Username ?? string.Empty; set => SetSetting(Settings.ProxySettings.Username, value, x => Settings.ProxySettings.Username = x); }
-    public string ProxyPassword { get => Settings.ProxySettings.Password ?? string.Empty; set => SetSetting(Settings.ProxySettings.Password, value, x => Settings.ProxySettings.Password = x); }
-    public string ProxyHost { get => Settings.ProxySettings.Host ?? string.Empty; set => SetSetting(Settings.ProxySettings.Host, value, x => Settings.ProxySettings.Host = x); }
-    public decimal ProxyPort { get => Settings.ProxySettings.Port; set => SetSetting(Settings.ProxySettings.Port, decimal.ToInt32(value), x => Settings.ProxySettings.Port = x); }
-
-    public bool BinaryUnits
-    {
-        get => Settings.BinaryUnits;
-        set
-        {
-            if (SetSetting(Settings.BinaryUnits, value, x => Settings.BinaryUnits = x))
-            {
-                RefreshBufferSizeOptions();
-            }
-        }
-    }
+    public bool BinaryUnits { get => Settings.BinaryUnits; set => SetSetting(Settings.BinaryUnits, value, x => Settings.BinaryUnits = x); }
 
     public bool ShowMostRecentTaskFirst { get => Settings.ShowMostRecentTaskFirst; set => SetSetting(Settings.ShowMostRecentTaskFirst, value, x => Settings.ShowMostRecentTaskFirst = x); }
-    public bool WorkflowsOnlyShowEdited { get => Settings.WorkflowsOnlyShowEdited; set => SetSetting(Settings.WorkflowsOnlyShowEdited, value, x => Settings.WorkflowsOnlyShowEdited = x); }
     public bool TrayAutoExpandCaptureMenu { get => Settings.TrayAutoExpandCaptureMenu; set => SetSetting(Settings.TrayAutoExpandCaptureMenu, value, x => Settings.TrayAutoExpandCaptureMenu = x); }
     public string BrowserPath { get => Settings.BrowserPath ?? string.Empty; set => SetSetting(Settings.BrowserPath, value, x => Settings.BrowserPath = x); }
     public bool SaveSettingsAfterTaskCompleted { get => Settings.SaveSettingsAfterTaskCompleted; set => SetSetting(Settings.SaveSettingsAfterTaskCompleted, value, x => Settings.SaveSettingsAfterTaskCompleted = x); }
@@ -662,13 +550,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     public bool RotateImageByExifOrientationData { get => Settings.RotateImageByExifOrientationData; set => SetSetting(Settings.RotateImageByExifOrientationData, value, x => Settings.RotateImageByExifOrientationData = x); }
     public bool PNGStripColorSpaceInformation { get => Settings.PNGStripColorSpaceInformation; set => SetSetting(Settings.PNGStripColorSpaceInformation, value, x => Settings.PNGStripColorSpaceInformation = x); }
 
-    public bool DisableUpload { get => Settings.DisableUpload; set => SetSetting(Settings.DisableUpload, value, x => Settings.DisableUpload = x); }
-    public bool URLEncodeIgnoreEmoji { get => Settings.URLEncodeIgnoreEmoji; set => SetSetting(Settings.URLEncodeIgnoreEmoji, value, x => Settings.URLEncodeIgnoreEmoji = x); }
-    public bool ShowMultiUploadWarning { get => Settings.ShowMultiUploadWarning; set => SetSetting(Settings.ShowMultiUploadWarning, value, x => Settings.ShowMultiUploadWarning = x); }
-    public decimal ShowLargeFileSizeWarning { get => Settings.ShowLargeFileSizeWarning; set => SetSetting(Settings.ShowLargeFileSizeWarning, decimal.ToInt32(value), x => Settings.ShowLargeFileSizeWarning = x); }
-
-    public bool UseMachineSpecificUploadersConfig { get => Settings.UseMachineSpecificUploadersConfig; set => SetSetting(Settings.UseMachineSpecificUploadersConfig, value, x => Settings.UseMachineSpecificUploadersConfig = x); }
-    public string CustomUploadersConfigPath { get => Settings.CustomUploadersConfigPath ?? string.Empty; set => SetSetting(Settings.CustomUploadersConfigPath, value, x => Settings.CustomUploadersConfigPath = x); }
     public string CustomHotkeysConfigPath { get => Settings.CustomHotkeysConfigPath ?? string.Empty; set => SetSetting(Settings.CustomHotkeysConfigPath, value, x => Settings.CustomHotkeysConfigPath = x); }
     public string CustomScreenshotsPath2 { get => Settings.CustomScreenshotsPath2 ?? string.Empty; set => SetSetting(Settings.CustomScreenshotsPath2, value, x => Settings.CustomScreenshotsPath2 = x); }
 
@@ -734,8 +615,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         OnPropertyChanged(nameof(ThumbnailHeight));
     }
 
-    public void EditQuickTaskMenu() => QuickTaskMenuEditorIntegration.Show();
-
     public async Task CheckDevBuildAsync()
     {
         IsBusy = true;
@@ -749,19 +628,8 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         }
     }
 
-    public void OpenChromeExtensionPage() => URLHelpers.OpenURL("https://chrome.google.com/webstore/detail/sharex/nlkoigbdolhchiicbonbihbphgamnaoc");
-    public void OpenFirefoxAddonPage() => URLHelpers.OpenURL("https://addons.mozilla.org/en-US/firefox/addon/sharex/");
     public void OpenPersonalFolder() => FileHelpers.OpenFolder(PersonalFolderPreview);
     public void OpenScreenshotsFolder() => FileHelpers.OpenFolder(ScreenshotsFolderPreview);
-
-    public void ShowImagePrintSettings(Avalonia.Controls.Window owner)
-    {
-        InvokeOnMainThread(() =>
-        {
-            using Image image = TaskHelpers.GetScreenshot().CaptureActiveMonitor();
-            PrintWindowIntegration.Show(image, Settings.PrintSettings, true, owner);
-        });
-    }
 
     public async Task ExportAsync(string path)
     {
@@ -885,8 +753,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
             .Select(x => new ClipboardFormatItem(x)));
         SelectedClipboardFormat = ClipboardFormats.FirstOrDefault();
 
-        RefreshBufferSizeOptions();
-
         NavigationItems = CreateNavigationItems();
         SelectedNavigationItem = NavigationItems.FirstOrDefault();
 
@@ -903,11 +769,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
             Nav("paths", Strings.ApplicationSettingsWindow_Paths, AppIcons.Folder),
             Nav("settings", Strings.ApplicationSettingsWindow_Settings, AppIcons.DatabaseBackup),
             Nav("main-window", Strings.ApplicationSettingsWindow_MainWindow, AppIcons.Monitor),
-            Nav("clipboard-formats", Strings.ApplicationSettingsWindow_ClipboardFormats, AppIcons.ClipboardList),
-            Nav("upload", Strings.ApplicationSettingsWindow_Upload, AppIcons.Upload),
             Nav("history", Strings.ApplicationSettingsWindow_History, AppIcons.History),
-            Nav("print", Strings.ApplicationSettingsWindow_Print, AppIcons.Printer),
-            Nav("proxy", Strings.ApplicationSettingsWindow_Proxy, AppIcons.Network),
             Nav("advanced", Strings.ApplicationSettingsWindow_Advanced, AppIcons.Sliders)
         ];
     }
@@ -925,12 +787,9 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     private void RefreshIntegrations()
     {
 #if !MicrosoftStore
-        _shellContextMenu = IntegrationHelpers.CheckShellContextMenuButton();
         _editWithStohs = IntegrationHelpers.CheckEditShellContextMenuButton();
         _editWithStohsPhotoEditor = IntegrationHelpers.CheckPhotoEditorShellContextMenuButton();
         _sendToMenu = IntegrationHelpers.CheckSendToMenuButton();
-        _chromeExtensionSupport = IntegrationHelpers.CheckChromeExtensionSupport();
-        _firefoxAddonSupport = IntegrationHelpers.CheckFirefoxAddonSupport();
 #endif
 #if STEAM
         _steamShowInApp = IntegrationHelpers.CheckSteamShowInApp();
@@ -1017,10 +876,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         OnPropertyChanged(nameof(IsSettingsPage));
         OnPropertyChanged(nameof(IsMainWindowPage));
         OnPropertyChanged(nameof(IsClipboardFormatsPage));
-        OnPropertyChanged(nameof(IsUploadPage));
         OnPropertyChanged(nameof(IsHistoryPage));
-        OnPropertyChanged(nameof(IsPrintPage));
-        OnPropertyChanged(nameof(IsProxyPage));
         OnPropertyChanged(nameof(IsAdvancedPage));
     }
 
@@ -1034,15 +890,6 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         setter(value);
         OnPropertyChanged(propertyName);
         return true;
-    }
-
-    private void RefreshBufferSizeOptions()
-    {
-        BufferSizeOptions = Enumerable.Range(0, 14)
-            .Select(power => new EnumOption<int>(power, ((long)(Math.Pow(2, power) * 1024)).ToSizeString(Settings.BinaryUnits, 0)))
-            .ToArray();
-        OnPropertyChanged(nameof(BufferSizeOptions));
-        OnPropertyChanged(nameof(SelectedBufferSize));
     }
 
     private void FlushPersonalPath()

@@ -251,6 +251,8 @@ namespace Stohs
 
         public void Cleanup()
         {
+            AfterCaptureJob = AfterCaptureTaskHelper.RemoveUploadTasks(AfterCaptureJob);
+
             if (UseDefaultGeneralSettings)
             {
                 GeneralSettings = null;

@@ -246,28 +246,38 @@ namespace Stohs
             Settings.ActionsToolbarList ??= [];
             removedUnsupportedHotkeyTypes |= HotkeyTypeHelper.RemoveUnsupportedActions(Settings.ActionsToolbarList) > 0;
 
-            if (HotkeyTypeHelper.IsRemoved(Settings.TrayLeftClickAction))
+            if (HotkeyTypeHelper.IsHidden(Settings.TrayLeftClickAction))
             {
                 Settings.TrayLeftClickAction = HotkeyType.RectangleRegion;
                 removedUnsupportedHotkeyTypes = true;
             }
 
-            if (HotkeyTypeHelper.IsRemoved(Settings.TrayLeftDoubleClickAction))
+            if (HotkeyTypeHelper.IsHidden(Settings.TrayLeftDoubleClickAction))
             {
                 Settings.TrayLeftDoubleClickAction = HotkeyType.OpenMainWindow;
                 removedUnsupportedHotkeyTypes = true;
             }
 
-            if (HotkeyTypeHelper.IsRemoved(Settings.TrayMiddleClickAction))
+            if (HotkeyTypeHelper.IsHidden(Settings.TrayMiddleClickAction))
             {
-                Settings.TrayMiddleClickAction = HotkeyType.ClipboardUploadWithContentViewer;
+                Settings.TrayMiddleClickAction = HotkeyType.None;
                 removedUnsupportedHotkeyTypes = true;
             }
 
-            if (DefaultTaskSettings != null && HotkeyTypeHelper.IsRemoved(DefaultTaskSettings.Job))
+            if (DefaultTaskSettings != null && HotkeyTypeHelper.IsHidden(DefaultTaskSettings.Job))
             {
                 DefaultTaskSettings.Job = HotkeyType.None;
                 removedUnsupportedHotkeyTypes = true;
+            }
+
+            if (DefaultTaskSettings != null)
+            {
+                AfterCaptureTasks cleanedAfterCapture = AfterCaptureTaskHelper.RemoveUploadTasks(DefaultTaskSettings.AfterCaptureJob);
+                if (cleanedAfterCapture != DefaultTaskSettings.AfterCaptureJob)
+                {
+                    DefaultTaskSettings.AfterCaptureJob = cleanedAfterCapture;
+                    removedUnsupportedHotkeyTypes = true;
+                }
             }
 
             if (removedUnsupportedHotkeyTypes)
@@ -364,12 +374,25 @@ namespace Stohs
         private static void HotkeysConfigBackwardCompatibilityTasks()
         {
             int removedUnsupportedHotkeys = HotkeyTypeHelper.RemoveUnsupportedHotkeys(HotkeysConfig.Hotkeys);
+            bool changed = removedUnsupportedHotkeys > 0;
 
-            if (removedUnsupportedHotkeys > 0)
+            foreach (TaskSettings taskSettings in HotkeysConfig.Hotkeys
+                .Select(x => x?.TaskSettings)
+                .OfType<TaskSettings>())
             {
-                // Old HotkeysConfig.json files may still contain Print Screen or
-                // Alt + Print Screen. Remove and persist them so they are never
-                // registered again.
+                AfterCaptureTasks cleanedAfterCapture = AfterCaptureTaskHelper.RemoveUploadTasks(taskSettings.AfterCaptureJob);
+                if (cleanedAfterCapture != taskSettings.AfterCaptureJob)
+                {
+                    taskSettings.AfterCaptureJob = cleanedAfterCapture;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                // Old HotkeysConfig.json files may still contain removed capture
+                // jobs or upload after-capture tasks. Remove and persist them so
+                // they are never registered or executed again.
                 SaveHotkeysConfigAsync();
             }
 

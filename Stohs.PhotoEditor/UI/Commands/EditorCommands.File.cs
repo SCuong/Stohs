@@ -51,7 +51,6 @@ public static partial class EditorCommands
         R("file.exportSlices", Strings.EditorCommands_SaveSlicesEllipsis, null, w => _ = ExportSlicesAsync(w), w => w.Document?.Slices.Count > 0);
         R("file.exportLayers", Strings.EditorCommands_LayersToFilesEllipsis, null, w => _ = ExportLayersAsync(w), HasDoc);
         R("file.place", Strings.EditorCommands_PlaceEmbeddedEllipsis, "Ctrl+Shift+P", w => _ = PlaceAsync(w), HasDoc);
-        R("file.upload", Strings.EditorCommands_UploadWithStohs, null, w => SendFlat(w, w.Services.UploadImage), w => HasDoc(w) && w.Services.UploadImage != null);
         R("file.runTasks", Strings.EditorCommands_SendToStohs, "Ctrl+Shift+Alt+U", w => SendFlat(w, b => w.Services.RunImageTask?.Invoke(b, w.Document?.FilePath)), w => HasDoc(w) && w.Services.RunImageTask != null);
         R("file.pin", Strings.EditorCommands_PinToScreen, null, w => SendFlat(w, w.Services.PinImage), w => HasDoc(w) && w.Services.PinImage != null);
         R("file.print", Strings.EditorCommands_PrintEllipsis, "Ctrl+P", w => SendFlat(w, w.Services.PrintImage), w => HasDoc(w) && w.Services.PrintImage != null);

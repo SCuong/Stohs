@@ -148,17 +148,6 @@
                                                 FontSize="20"/>
                 </Button>
 
-                <Button Command="{Binding UploadCommand}"
-                        IsEnabled="{Binding HasPreviewImage}"
-                        Width="40"
-                        Padding="0"
-                        IsVisible="{Binding ShowBottomToolbar}"
-                        ToolTip.Tip="{x:Static res:Strings.EditorView_UploadimageCtrlU}"
-                        ToolTip.Placement="Top"
-                        ToolTip.VerticalOffset="-5">
-                    <iconControls:IconPresenter Icon="{x:Static editorTheming:EditorIcons.ActionUpload}"
-                                                FontSize="20"/>
-                </Button>
             </StackPanel>
         </Border>
     </Grid>

@@ -69,22 +69,40 @@ public sealed class QuickTaskMenu
 
         if (ApplicationState.SettingsOrNull?.QuickTaskPresets is { Count: > 0 } presets)
         {
+            bool lastWasSeparator = true;
+            bool addedPreset = false;
+
             foreach (QuickTaskInfo taskInfo in presets)
             {
-                if (taskInfo.IsValid)
+                // Ignore stale upload presets saved by older configurations.
+                if (HasUploadTask(taskInfo))
                 {
-                    string icon = MainMenuBuilder.GetAfterCaptureTaskIcon(taskInfo.AfterCaptureTasks.GetFlags().FirstOrDefault());
-                    MenuItem item = CreateActionItem(taskInfo.ToString(), icon,
-                        () => OnTaskInfoSelected(taskInfo));
-                    menu.Items.Add(item);
+                    continue;
                 }
-                else
+
+                if (!taskInfo.IsValid)
                 {
-                    menu.Items.Add(new Separator());
+                    if (!lastWasSeparator)
+                    {
+                        menu.Items.Add(new Separator());
+                        lastWasSeparator = true;
+                    }
+
+                    continue;
                 }
+
+                string icon = MainMenuBuilder.GetAfterCaptureTaskIcon(taskInfo.AfterCaptureTasks.GetFlags().FirstOrDefault());
+                MenuItem item = CreateActionItem(taskInfo.ToString(), icon,
+                    () => OnTaskInfoSelected(taskInfo));
+                menu.Items.Add(item);
+                lastWasSeparator = false;
+                addedPreset = true;
             }
 
-            menu.Items.Add(new Separator());
+            if (addedPreset && !lastWasSeparator)
+            {
+                menu.Items.Add(new Separator());
+            }
         }
 
         menu.Items.Add(CreateActionItem(Strings.QuickTaskMenu_ShowMenu_Edit_this_menu___,
@@ -150,6 +168,10 @@ public sealed class QuickTaskMenu
         menu.Open(placementWindow);
         Dispatcher.UIThread.Post(() => continueItem.Focus(), DispatcherPriority.Input);
     }
+
+    private static bool HasUploadTask(QuickTaskInfo taskInfo) =>
+        taskInfo.AfterCaptureTasks.GetFlags().Any(AfterCaptureTaskHelper.IsUploadTask) ||
+        taskInfo.AfterUploadTasks != AfterUploadTasks.None;
 
     private MenuItem CreateActionItem(string header, string? icon, Action? action)
     {

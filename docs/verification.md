@@ -208,6 +208,26 @@ and [`verification/removed-capture-features/`](verification/removed-capture-feat
 The focused test passes all 8 checks; `ui-smoke.ps1` and
 `region-capture-smoke.ps1` still pass.
 
+## Simplified screenshot UI
+
+The main window and tray menu were reduced to Capture, After capture, Tools,
+History, Screenshots folder, Application/Task/Hotkey settings and About. The
+main screen has a compact capture header with Region/Window/Monitor/Screen
+recording/GIF actions, followed by recent thumbnails and a compact hotkey panel.
+Upload, destinations, upload workflows, stats, debug, social links and unrelated
+tools were removed from navigation and settings. Upload hotkeys/actions/tray
+actions and saved upload flags are filtered on load. Image Editor/Photo Editor
+upload actions, Actions toolbar drop upload, after-capture upload tabs, quick
+task upload flags, History upload/URL actions and watch-folder startup were also
+removed.
+
+Verification: [`simplified-ui.md`](simplified-ui.md),
+[`tests/simplified-ui-smoke.ps1`](../tests/simplified-ui-smoke.ps1),
+[`tests/region-capture-smoke.ps1`](../tests/region-capture-smoke.ps1), and
+[`tests/ui-smoke.ps1`](../tests/ui-smoke.ps1). The capture flow saved a 300×200
+PNG and put a 300×200 image on the clipboard; the Image Editor crop/annotation
+flow saved a 150×100 crop and a 300×200 annotated PNG.
+
 ## Release artifact
 
 The first portable release was built from this tree:

@@ -209,50 +209,26 @@
                                     <TextBlock Classes="hint" Text="{x:Static res:Strings.QuickTaskMenuEditorWindow_MenuTextHint}"/>
                                 </StackPanel>
 
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                                    <Border Padding="10"
-                                            Background="{DynamicResource Stohs.Brush.Control.Background}"
-                                            BorderBrush="{DynamicResource Stohs.Brush.Border}"
-                                            BorderThickness="1"
-                                            CornerRadius="5">
-                                        <StackPanel Spacing="5">
-                                            <TextBlock Text="{x:Static res:Strings.QuickTaskMenuEditorWindow_AfterCaptureTasks}"
-                                                       FontSize="14"
-                                                       FontWeight="SemiBold"/>
-                                            <ItemsControl x:Name="AfterCaptureTaskOptions">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="local:QuickTaskFlagItem">
-                                                        <CheckBox Classes="task-option"
-                                                                  Content="{Binding Name}"
-                                                                  IsChecked="{Binding IsChecked, Mode=TwoWay}"/>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Grid.Column="1"
-                                            Padding="10"
-                                            Background="{DynamicResource Stohs.Brush.Control.Background}"
-                                            BorderBrush="{DynamicResource Stohs.Brush.Border}"
-                                            BorderThickness="1"
-                                            CornerRadius="5">
-                                        <StackPanel Spacing="5">
-                                            <TextBlock Text="{x:Static res:Strings.QuickTaskMenuEditorWindow_AfterUploadTasks}"
-                                                       FontSize="14"
-                                                       FontWeight="SemiBold"/>
-                                            <ItemsControl x:Name="AfterUploadTaskOptions">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="local:QuickTaskFlagItem">
-                                                        <CheckBox Classes="task-option"
-                                                                  Content="{Binding Name}"
-                                                                  IsChecked="{Binding IsChecked, Mode=TwoWay}"/>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
+                                <Border Padding="10"
+                                        Background="{DynamicResource Stohs.Brush.Control.Background}"
+                                        BorderBrush="{DynamicResource Stohs.Brush.Border}"
+                                        BorderThickness="1"
+                                        CornerRadius="5">
+                                    <StackPanel Spacing="5">
+                                        <TextBlock Text="{x:Static res:Strings.QuickTaskMenuEditorWindow_AfterCaptureTasks}"
+                                                   FontSize="14"
+                                                   FontWeight="SemiBold"/>
+                                        <ItemsControl x:Name="AfterCaptureTaskOptions">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="local:QuickTaskFlagItem">
+                                                    <CheckBox Classes="task-option"
+                                                              Content="{Binding Name}"
+                                                              IsChecked="{Binding IsChecked, Mode=TwoWay}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </ScrollViewer>
 

@@ -32,6 +32,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Stohs.AvaloniaUI.Theming;
 using Stohs.HelpersLib;
 using Stohs.HistoryLib.Localization;
@@ -327,6 +328,7 @@ public partial class ImageHistoryWindow : Window
         _nextItemIndex = 0;
         _selectionAnchor = -1;
         if (_scrollViewer != null) _scrollViewer.Offset = new Vector(0, 0);
+        UpdateSelectionDetails();
     }
 
     private void LoadNextBatch()
@@ -473,6 +475,7 @@ public partial class ImageHistoryWindow : Window
             SelectOnly(entry);
         }
 
+        UpdateSelectionDetails();
         _dragPointerPressed = e;
         _dragStart = e.GetPosition(ThumbnailRows);
         _dragStarted = false;
@@ -482,6 +485,7 @@ public partial class ImageHistoryWindow : Window
     {
         foreach (ImageHistoryEntry candidate in _loadedEntries) candidate.IsSelected = ReferenceEquals(candidate, entry);
         _selectionAnchor = _loadedEntries.IndexOf(entry);
+        UpdateSelectionDetails();
     }
 
     private void SelectRange(int first, int second)
@@ -489,6 +493,7 @@ public partial class ImageHistoryWindow : Window
         int start = Math.Min(first, second);
         int end = Math.Max(first, second);
         for (int i = 0; i < _loadedEntries.Count; i++) _loadedEntries[i].IsSelected = i >= start && i <= end;
+        UpdateSelectionDetails();
     }
 
     private void SelectIndex(int index, bool extendSelection)
@@ -546,6 +551,96 @@ public partial class ImageHistoryWindow : Window
     private HistoryItem[] GetSelectedItems() => _loadedEntries.Where(entry => entry.IsSelected).Select(entry => entry.Item).ToArray();
     private HistoryItem? GetPrimaryItem() => GetSelectedItems().FirstOrDefault();
 
+    private static bool IsImageItem(HistoryItem item) =>
+        !string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath) &&
+        FileHelpers.IsImageFile(item.FilePath);
+
+    private static string? GetImageDimensions(HistoryItem item)
+    {
+        if (!IsImageItem(item))
+        {
+            return null;
+        }
+
+        return GetImageDimensions(item.FilePath);
+    }
+
+    private static string? GetImageDimensions(string filePath)
+    {
+        try
+        {
+            SKImageInfo info = SKBitmap.DecodeBounds(filePath);
+            if (info.Width <= 0 || info.Height <= 0)
+            {
+                return null;
+            }
+
+            return $"{info.Width} × {info.Height}";
+        }
+        catch (Exception ex)
+        {
+            DebugHelper.WriteException(ex);
+            return null;
+        }
+    }
+
+    private static string? GetFileSize(HistoryItem item)
+    {
+        if (string.IsNullOrWhiteSpace(item.FilePath) || !File.Exists(item.FilePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return FileHelpers.GetFileSizeReadable(item.FilePath);
+        }
+        catch (Exception ex)
+        {
+            DebugHelper.WriteException(ex);
+            return null;
+        }
+    }
+
+    private void UpdateSelectionDetails()
+    {
+        HistoryItem? item = GetPrimaryItem();
+        SelectionDetailsBar.IsVisible = item != null;
+
+        if (item == null)
+        {
+            SelectionDetailsText.Text = string.Empty;
+            return;
+        }
+
+        List<string> parts = [];
+        string? dimensions = GetImageDimensions(item);
+        if (!string.IsNullOrWhiteSpace(dimensions))
+        {
+            parts.Add(dimensions);
+        }
+
+        string? size = GetFileSize(item);
+        if (!string.IsNullOrWhiteSpace(size))
+        {
+            parts.Add(size);
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.Type))
+        {
+            parts.Add(item.Type);
+        }
+
+        parts.Add(item.DateTime.ToString("g"));
+
+        if (!string.IsNullOrWhiteSpace(item.FilePath))
+        {
+            parts.Add(item.FilePath);
+        }
+
+        SelectionDetailsText.Text = string.Join("   •   ", parts);
+    }
+
     private void OnThumbnailContextMenuOpening(object? sender, CancelEventArgs e)
     {
         if (sender is not ContextMenu menu) return;
@@ -558,6 +653,18 @@ public partial class ImageHistoryWindow : Window
         }
 
         HistoryContextMenuHelpers.UpdateVisibility(menu, selected, _services);
+
+        bool hasImage = selected.Any(IsImageItem);
+        foreach (MenuItem topLevelItem in menu.Items.OfType<MenuItem>())
+        {
+            foreach (MenuItem childItem in topLevelItem.Items.OfType<MenuItem>())
+            {
+                if (childItem.Name == "CopyImageDimensionsMenu")
+                {
+                    childItem.IsVisible = hasImage;
+                }
+            }
+        }
     }
 
     private void OnFavoritesClick(object? sender, RoutedEventArgs e)
@@ -565,13 +672,6 @@ public partial class ImageHistoryWindow : Window
         _settings.Favorites = !_settings.Favorites;
         FavoritesButton.Classes.Set("active", _settings.Favorites);
         _ = ApplyFilterAsync();
-    }
-
-    private async void OnStatsClick(object? sender, RoutedEventArgs e)
-    {
-        ShowModal(StatsDialog);
-        StatsTextBox.Text = Strings.ImageHistoryWindow_CalculatingStatistics;
-        StatsTextBox.Text = await Task.Run(() => HistoryHelpers.OutputStats(_allHistoryItems));
     }
 
     private void OnImportClick(object? sender, RoutedEventArgs e)
@@ -692,7 +792,6 @@ public partial class ImageHistoryWindow : Window
 
     private void ShowModal(Control dialog)
     {
-        StatsDialog.IsVisible = false;
         ImportDialog.IsVisible = false;
         SettingsDialog.IsVisible = false;
         EditDialog.IsVisible = false;
@@ -704,7 +803,6 @@ public partial class ImageHistoryWindow : Window
     private void CloseModal()
     {
         ModalOverlay.IsVisible = false;
-        StatsDialog.IsVisible = false;
         ImportDialog.IsVisible = false;
         SettingsDialog.IsVisible = false;
         EditDialog.IsVisible = false;
@@ -761,11 +859,6 @@ public partial class ImageHistoryWindow : Window
         EditFilePathTextBox.Text = item.FilePath;
         EditDateTextBox.Text = item.DateTime.ToString("G");
         EditTypeTextBox.Text = item.Type;
-        EditHostTextBox.Text = item.Host;
-        EditUrlTextBox.Text = item.URL;
-        EditThumbnailUrlTextBox.Text = item.ThumbnailURL;
-        EditDeletionUrlTextBox.Text = item.DeletionURL;
-        EditShortUrlTextBox.Text = item.ShortenedURL;
         EditTagsTextBox.Text = item.Tags == null ? string.Empty : string.Join(Environment.NewLine,
             item.Tags.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}={pair.Value}"));
         ShowModal(EditDialog);
@@ -778,11 +871,6 @@ public partial class ImageHistoryWindow : Window
         item.FileName = EditFileNameTextBox.Text;
         item.FilePath = EditFilePathTextBox.Text;
         item.Type = EditTypeTextBox.Text;
-        item.Host = EditHostTextBox.Text;
-        item.URL = EditUrlTextBox.Text;
-        item.ThumbnailURL = EditThumbnailUrlTextBox.Text;
-        item.DeletionURL = EditDeletionUrlTextBox.Text;
-        item.ShortenedURL = EditShortUrlTextBox.Text;
         item.Tags = ParseTags(EditTagsTextBox.Text);
         _historyManager.Edit(item);
         SearchTextBox.ItemsSource = HistoryHelpers.GetProcessNames(_allHistoryItems);
@@ -805,6 +893,7 @@ public partial class ImageHistoryWindow : Window
     private void RefreshVisibleItem(HistoryItem item)
     {
         _loadedEntries.FirstOrDefault(entry => ReferenceEquals(entry.Item, item))?.RefreshMetadata();
+        UpdateSelectionDetails();
     }
 
     private void OnRenameFileClick(object? sender, RoutedEventArgs e)
@@ -927,18 +1016,6 @@ public partial class ImageHistoryWindow : Window
         if (item != null && File.Exists(item.FilePath)) FileHelpers.OpenFolderWithFile(item.FilePath);
     }
 
-    private void OnOpenUrlClick(object? sender, RoutedEventArgs e) => OpenUrl(item => item.URL);
-    private void OnOpenShortUrlClick(object? sender, RoutedEventArgs e) => OpenUrl(item => item.ShortenedURL);
-    private void OnOpenThumbnailUrlClick(object? sender, RoutedEventArgs e) => OpenUrl(item => item.ThumbnailURL);
-    private void OnOpenDeletionUrlClick(object? sender, RoutedEventArgs e) => OpenUrl(item => item.DeletionURL);
-
-    private void OpenUrl(Func<HistoryItem, string?> selector)
-    {
-        HistoryItem? item = GetPrimaryItem();
-        string? url = item == null ? null : selector(item);
-        if (!string.IsNullOrWhiteSpace(url)) URLHelpers.OpenURL(url);
-    }
-
     private void CopyValues(Func<HistoryItem, string?> selector, Func<HistoryItem, bool>? predicate = null)
     {
         string[] values = GetSelectedItems().Where(item => predicate?.Invoke(item) != false)
@@ -946,29 +1023,25 @@ public partial class ImageHistoryWindow : Window
         if (values.Length > 0) ClipboardHelpers.CopyText(string.Join(Environment.NewLine, values));
     }
 
-    private void OnCopyUrlClick(object? sender, RoutedEventArgs e) => CopyValues(item => item.URL);
-    private void OnCopyShortUrlClick(object? sender, RoutedEventArgs e) => CopyValues(item => item.ShortenedURL);
-    private void OnCopyThumbnailUrlClick(object? sender, RoutedEventArgs e) => CopyValues(item => item.ThumbnailURL);
-    private void OnCopyDeletionUrlClick(object? sender, RoutedEventArgs e) => CopyValues(item => item.DeletionURL);
     private void OnCopyFilePathClick(object? sender, RoutedEventArgs e) => CopyValues(item => item.FilePath);
     private void OnCopyFileNameClick(object? sender, RoutedEventArgs e) => CopyValues(item => Path.GetFileNameWithoutExtension(item.FilePath));
     private void OnCopyFileNameWithExtensionClick(object? sender, RoutedEventArgs e) => CopyValues(item => Path.GetFileName(item.FilePath));
     private void OnCopyFolderClick(object? sender, RoutedEventArgs e) => CopyValues(item => Path.GetDirectoryName(item.FilePath));
-    private void OnCopyHtmlLinkClick(object? sender, RoutedEventArgs e) => CopyValues(item => $"<a href=\"{item.URL}\">{item.URL}</a>", HasUrl);
-    private void OnCopyHtmlImageClick(object? sender, RoutedEventArgs e) => CopyValues(item => $"<img src=\"{item.URL}\"/>", HasImageUrl);
-    private void OnCopyHtmlLinkedImageClick(object? sender, RoutedEventArgs e) =>
-        CopyValues(item => $"<a href=\"{item.URL}\"><img src=\"{item.ThumbnailURL}\"/></a>", HasLinkedImage);
-    private void OnCopyForumLinkClick(object? sender, RoutedEventArgs e) => CopyValues(item => $"[url]{item.URL}[/url]", HasUrl);
-    private void OnCopyForumImageClick(object? sender, RoutedEventArgs e) => CopyValues(item => $"[img]{item.URL}[/img]", HasImageUrl);
-    private void OnCopyForumLinkedImageClick(object? sender, RoutedEventArgs e) =>
-        CopyValues(item => $"[url={item.URL}][img]{item.ThumbnailURL}[/img][/url]", HasLinkedImage);
-    private void OnCopyMarkdownLinkClick(object? sender, RoutedEventArgs e) => CopyValues(item => $"[{item.FileName}]({item.URL})", HasUrl);
-    private void OnCopyMarkdownImageClick(object? sender, RoutedEventArgs e) => CopyValues(item => $"![{item.FileName}]({item.URL})", HasImageUrl);
-    private void OnCopyMarkdownLinkedImageClick(object? sender, RoutedEventArgs e) =>
-        CopyValues(item => $"[![{item.FileName}]({item.ThumbnailURL})]({item.URL})", HasLinkedImage);
-    private static bool HasUrl(HistoryItem item) => !string.IsNullOrWhiteSpace(item.URL);
-    private static bool HasImageUrl(HistoryItem item) => HasUrl(item) && FileHelpers.IsImageFile(item.URL);
-    private static bool HasLinkedImage(HistoryItem item) => HasImageUrl(item) && !string.IsNullOrWhiteSpace(item.ThumbnailURL);
+
+    private void OnCopyImageDimensionsClick(object? sender, RoutedEventArgs e)
+    {
+        string[] values = GetSelectedItems()
+            .Where(IsImageItem)
+            .Select(GetImageDimensions)
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value!)
+            .ToArray();
+
+        if (values.Length > 0)
+        {
+            ClipboardHelpers.CopyText(string.Join(Environment.NewLine, values));
+        }
+    }
 
     private void OnCopyFileClick(object? sender, RoutedEventArgs e)
     {
@@ -990,7 +1063,6 @@ public partial class ImageHistoryWindow : Window
             ClipboardHelpers.CopyTextFromFile(item.FilePath);
     }
 
-    private void OnUploadFileClick(object? sender, RoutedEventArgs e) => InvokeFileService(_services.UploadFile, false);
     private void OnEditImageClick(object? sender, RoutedEventArgs e) => InvokeFileService(_services.EditImage, true);
 
     private void OnEditImageInPhotoEditorClick(object? sender, RoutedEventArgs e) => InvokeFileService(_services.EditImageInPhotoEditor, true);
@@ -1036,6 +1108,7 @@ public partial class ImageHistoryWindow : Window
         else if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
         {
             foreach (ImageHistoryEntry entry in _loadedEntries) entry.IsSelected = true;
+            UpdateSelectionDetails();
         }
         else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
         {
@@ -1056,12 +1129,11 @@ public partial class ImageHistoryWindow : Window
         else if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) OnOpenFileClick(sender, e);
         else if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Shift)) OnOpenFolderClick(sender, e);
         else if (e.Key == Key.Enter) OpenSelectedItem();
-        else if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control) OnCopyUrlClick(sender, e);
+        else if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control) OnCopyFilePathClick(sender, e);
         else if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Shift) OnCopyFileClick(sender, e);
         else if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Alt) OnCopyImageClick(sender, e);
         else if (e.Key == Key.Delete && e.KeyModifiers.HasFlag(KeyModifiers.Shift)) OnDeleteFileClick(sender, e);
         else if (e.Key == Key.Delete) OnDeleteClick(sender, e);
-        else if (e.Key == Key.U && e.KeyModifiers.HasFlag(KeyModifiers.Control)) OnUploadFileClick(sender, e);
         else if (e.Key == Key.E && e.KeyModifiers.HasFlag(KeyModifiers.Control)) OnEditImageClick(sender, e);
         else if (e.Key == Key.P && e.KeyModifiers.HasFlag(KeyModifiers.Control)) OnPinToScreenClick(sender, e);
         else return;

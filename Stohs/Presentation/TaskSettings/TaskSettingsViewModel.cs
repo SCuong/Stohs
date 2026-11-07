@@ -47,7 +47,7 @@ public sealed class TaskSettingsViewModel : INotifyPropertyChanged
         get => _selectedNavigationItem;
         set
         {
-            if (_isDefault && value is { Children.Count: > 0 } && value.Id is "general" or "upload")
+            if (_isDefault && value is { Children.Count: > 0 } && value.Id is "general")
             {
                 value = value.Children[0];
             }
@@ -82,17 +82,9 @@ public sealed class TaskSettingsViewModel : INotifyPropertyChanged
             Child("image-thumbnail", Strings.TaskSettingsWindow_Thumbnail, AppIcons.Images)));
         NavigationItems.Add(Parent("capture", Strings.TaskSettingsWindow_Capture, AppIcons.Camera,
             Child("capture-region", Strings.TaskSettingsWindow_RegionCapture, AppIcons.Crop),
-            Child("capture-screen-recorder", Strings.TaskSettingsWindow_ScreenRecorder, AppIcons.Video),
-            Child("capture-ocr", Strings.TaskSettingsWindow_OCR, AppIcons.TextRecognition)));
-        NavigationItems.Add(Parent("upload", Strings.TaskSettingsWindow_Upload, AppIcons.Upload,
-            Child("upload-file-naming", Strings.TaskSettingsWindow_FileNaming, AppIcons.FileEdit),
-            Child("upload-clipboard", Strings.TaskSettingsWindow_ClipboardUpload, AppIcons.Clipboard),
-            Child("upload-filters", Strings.TaskSettingsWindow_UploaderFilters, AppIcons.Filter)));
+            Child("capture-screen-recorder", Strings.TaskSettingsWindow_ScreenRecorder, AppIcons.Video)));
         NavigationItems.Add(Parent("tools", Strings.TaskSettingsWindow_Tools, AppIcons.Wrench,
-            Child("tools-image-editor", Strings.TaskSettingsWindow_ImageEditor, AppIcons.Image),
-            Child("tools-mouse-highlighter", Strings.MouseHighlighter, AppIcons.PointerClick)));
-        NavigationItems.Add(Parent("actions", Strings.TaskSettingsWindow_Actions, AppIcons.Zap));
-        NavigationItems.Add(Parent("watch-folders", Strings.TaskSettingsWindow_WatchFolders, AppIcons.FolderSearch));
+            Child("tools-image-editor", Strings.TaskSettingsWindow_ImageEditor, AppIcons.Image)));
         NavigationItems.Add(Parent("advanced", Strings.TaskSettingsWindow_Advanced, AppIcons.Sliders));
 
         SelectedNavigationItem = isDefault

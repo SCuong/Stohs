@@ -16,6 +16,7 @@
 | [`region-capture-scope-audit.md`](region-capture-scope-audit.md) | Scope/threading audit for the region capture change |
 | [`region-capture-uia-cache-review.md`](region-capture-uia-cache-review.md) | UI Automation control-list cache design review and risk analysis |
 | [`removed-capture-features.md`](removed-capture-features.md) | Fullscreen, active-window, transparent-region and last-region capture removed from UI, menus, hotkeys and saved config |
+| [`simplified-ui.md`](simplified-ui.md) | Dedicated screenshot-app navigation, home screen and upload removal |
 
 ## Related top-level files
 

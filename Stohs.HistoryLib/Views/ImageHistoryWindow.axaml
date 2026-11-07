@@ -72,7 +72,7 @@
                 <Border Grid.Row="0"
                         Margin="10,0"
                         Classes="tool-panel docked-top-toolbar">
-                    <Grid ColumnDefinitions="280,Auto,Auto,Auto,Auto,*">
+                    <Grid ColumnDefinitions="280,Auto,Auto,Auto,*">
                         <Grid Grid.Column="0">
                             <AutoCompleteBox x:Name="SearchTextBox"
                                      PlaceholderText="{x:Static localization:Strings.HistoryWindows_Search_file_names_and_tags}"
@@ -92,19 +92,13 @@
                                 <TextBlock Text="{x:Static localization:Strings.HistoryWindows_Favorites}"/>
                             </StackPanel>
                         </Button>
-                        <Button Grid.Column="2" Click="OnStatsClick">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <controls:IconPresenter Icon="{x:Static icons:AppIcons.BarChart}"/>
-                                <TextBlock Text="{x:Static localization:Strings.HistoryWindows_Stats}"/>
-                            </StackPanel>
-                        </Button>
-                        <Button Grid.Column="3" Click="OnImportClick">
+                        <Button Grid.Column="2" Click="OnImportClick">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <controls:IconPresenter Icon="{x:Static icons:AppIcons.FolderSearch}"/>
                                 <TextBlock Text="{x:Static localization:Strings.HistoryWindows_Import}"/>
                             </StackPanel>
                         </Button>
-                        <Button Grid.Column="4" Click="OnSettingsClick">
+                        <Button Grid.Column="3" Click="OnSettingsClick">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <controls:IconPresenter Icon="{x:Static icons:AppIcons.Settings}"/>
                                 <TextBlock Text="{x:Static localization:Strings.HistoryWindows_Settings}"/>
@@ -113,8 +107,9 @@
                     </Grid>
                 </Border>
 
-                <Grid Grid.Row="1" Margin="6" ClipToBounds="True">
+                <Grid Grid.Row="1" Margin="6" ClipToBounds="True" RowDefinitions="*,Auto">
                         <ListBox x:Name="ThumbnailRows"
+                                 Grid.Row="0"
                                  Classes="thumbnail-rows"
                                  SelectionMode="Single"
                                  SizeChanged="OnThumbnailRowsSizeChanged"
@@ -228,11 +223,6 @@
                                                                 <MenuItem.Icon>
                                                                     <controls:IconPresenter Icon="{x:Static icons:AppIcons.ExternalLink}"/>
                                                                 </MenuItem.Icon>
-                                                                <MenuItem x:Name="OpenUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_URL}" Click="OnOpenUrlClick"/>
-                                                                <MenuItem x:Name="OpenShortUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_Shortened_URL}" Click="OnOpenShortUrlClick"/>
-                                                                <MenuItem x:Name="OpenThumbnailUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_Thumbnail_URL}" Click="OnOpenThumbnailUrlClick"/>
-                                                                <MenuItem x:Name="OpenDeletionUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_Deletion_URL}" Click="OnOpenDeletionUrlClick"/>
-                                                                <Separator/>
                                                                 <MenuItem x:Name="OpenFileMenu" Header="{x:Static localization:Strings.HistoryWindows_File}" Click="OnOpenFileClick" InputGesture="Ctrl+Enter"/>
                                                                 <MenuItem x:Name="OpenFolderMenu" Header="{x:Static localization:Strings.HistoryWindows_Folder}" Click="OnOpenFolderClick" InputGesture="Shift+Enter"/>
                                                             </MenuItem>
@@ -241,29 +231,15 @@
                                                                 <MenuItem.Icon>
                                                                     <controls:IconPresenter Icon="{x:Static icons:AppIcons.Copy}"/>
                                                                 </MenuItem.Icon>
-                                                                <MenuItem x:Name="CopyUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_URL}" Click="OnCopyUrlClick" InputGesture="Ctrl+C"/>
-                                                                <MenuItem x:Name="CopyShortUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_Shortened_URL}" Click="OnCopyShortUrlClick"/>
-                                                                <MenuItem x:Name="CopyThumbnailUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_Thumbnail_URL}" Click="OnCopyThumbnailUrlClick"/>
-                                                                <MenuItem x:Name="CopyDeletionUrlMenu" Header="{x:Static localization:Strings.HistoryWindows_Deletion_URL}" Click="OnCopyDeletionUrlClick"/>
-                                                                <Separator/>
                                                                 <MenuItem x:Name="CopyFileMenu" Header="{x:Static localization:Strings.HistoryWindows_File}" Click="OnCopyFileClick" InputGesture="Shift+C"/>
                                                                 <MenuItem x:Name="CopyImageMenu" Header="{x:Static localization:Strings.HistoryWindows_Image}" Click="OnCopyImageClick" InputGesture="Alt+C"/>
                                                                 <MenuItem x:Name="CopyTextMenu" Header="{x:Static localization:Strings.HistoryWindows_Text}" Click="OnCopyTextClick"/>
                                                                 <Separator/>
-                                                                <MenuItem x:Name="CopyHtmlLinkMenu" Header="{x:Static localization:Strings.HistoryWindows_HTML_link}" Click="OnCopyHtmlLinkClick"/>
-                                                                <MenuItem x:Name="CopyFilePathMenu" Header="{x:Static localization:Strings.HistoryWindows_File_path}" Click="OnCopyFilePathClick"/>
+                                                                <MenuItem x:Name="CopyFilePathMenu" Header="{x:Static localization:Strings.HistoryWindows_File_path}" Click="OnCopyFilePathClick" InputGesture="Ctrl+C"/>
                                                                 <MenuItem x:Name="CopyFileNameMenu" Header="{x:Static localization:Strings.HistoryWindows_File_name}" Click="OnCopyFileNameClick"/>
                                                                 <MenuItem x:Name="CopyFileNameExtensionMenu" Header="{x:Static localization:Strings.HistoryWindows_File_name_with_extension}" Click="OnCopyFileNameWithExtensionClick"/>
                                                                 <MenuItem x:Name="CopyFolderMenu" Header="{x:Static localization:Strings.HistoryWindows_Folder}" Click="OnCopyFolderClick"/>
-                                                                <Separator/>
-                                                                <MenuItem x:Name="CopyHtmlImageMenu" Header="{x:Static localization:Strings.HistoryWindows_HTML_image}" Click="OnCopyHtmlImageClick"/>
-                                                                <MenuItem x:Name="CopyHtmlLinkedImageMenu" Header="{x:Static localization:Strings.HistoryWindows_HTML_linked_image}" Click="OnCopyHtmlLinkedImageClick"/>
-                                                                <MenuItem x:Name="CopyForumLinkMenu" Header="{x:Static localization:Strings.HistoryWindows_Forum_link}" Click="OnCopyForumLinkClick"/>
-                                                                <MenuItem x:Name="CopyForumImageMenu" Header="{x:Static localization:Strings.HistoryWindows_Forum_image}" Click="OnCopyForumImageClick"/>
-                                                                <MenuItem x:Name="CopyForumLinkedImageMenu" Header="{x:Static localization:Strings.HistoryWindows_Forum_linked_image}" Click="OnCopyForumLinkedImageClick"/>
-                                                                <MenuItem x:Name="CopyMarkdownLinkMenu" Header="{x:Static localization:Strings.HistoryWindows_Markdown_link}" Click="OnCopyMarkdownLinkClick"/>
-                                                                <MenuItem x:Name="CopyMarkdownImageMenu" Header="{x:Static localization:Strings.HistoryWindows_Markdown_image}" Click="OnCopyMarkdownImageClick"/>
-                                                                <MenuItem x:Name="CopyMarkdownLinkedImageMenu" Header="{x:Static localization:Strings.HistoryWindows_Markdown_linked_image}" Click="OnCopyMarkdownLinkedImageClick"/>
+                                                                <MenuItem x:Name="CopyImageDimensionsMenu" Header="Image dimensions" Click="OnCopyImageDimensionsClick"/>
                                                             </MenuItem>
                                                             <Separator/>
                                                             <MenuItem Header="{x:Static localization:Strings.HistoryWindows_Toggle_favorite}" Click="OnToggleFavoriteClick">
@@ -297,11 +273,6 @@
                                                                 </MenuItem.Icon>
                                                             </MenuItem>
                                                             <Separator/>
-                                                            <MenuItem x:Name="UploadMenu" Header="{x:Static localization:Strings.HistoryWindows_Upload_file}" Click="OnUploadFileClick" InputGesture="Ctrl+U">
-                                                                <MenuItem.Icon>
-                                                                    <controls:IconPresenter Icon="{x:Static icons:AppIcons.Upload}"/>
-                                                                </MenuItem.Icon>
-                                                            </MenuItem>
                                                             <MenuItem x:Name="EditImageMenu" Header="{x:Static localization:Strings.HistoryWindows_Edit_image}" Click="OnEditImageClick" InputGesture="Ctrl+E">
                                                                 <MenuItem.Icon>
                                                                     <controls:IconPresenter Icon="{x:Static icons:AppIcons.ImageEditor}"/>
@@ -343,6 +314,7 @@
                         </ListBox>
 
                         <StackPanel x:Name="LoadingState"
+                                    Grid.Row="0"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Spacing="8"
@@ -362,6 +334,7 @@
                         </StackPanel>
 
                         <StackPanel x:Name="EmptyState"
+                                    Grid.Row="0"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Spacing="8"
@@ -376,24 +349,24 @@
                                        FontWeight="Normal"
                                        Foreground="{DynamicResource Stohs.Brush.Text.Secondary}"/>
                         </StackPanel>
+
+                        <Border x:Name="SelectionDetailsBar"
+                                Grid.Row="1"
+                                IsVisible="False"
+                                Padding="10,6"
+                                BorderBrush="{DynamicResource Stohs.Brush.Border}"
+                                BorderThickness="0,1,0,0">
+                            <TextBlock x:Name="SelectionDetailsText"
+                                       FontWeight="Normal"
+                                       Foreground="{DynamicResource Stohs.Brush.Text.Secondary}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </Border>
                 </Grid>
             </Grid>
 
             <Grid x:Name="ModalOverlay"
                   IsVisible="False"
                   Background="{DynamicResource Stohs.Brush.Overlay.Modal}">
-                <Border x:Name="StatsDialog" Classes="tool-panel" Width="640" Height="540" Padding="18"
-                        IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                        <TextBlock Classes="section-heading" Text="{x:Static localization:Strings.HistoryWindows_History_statistics}"/>
-                        <TextBox x:Name="StatsTextBox" Grid.Row="1" Classes="dialog-multiline" IsReadOnly="True"
-                                 AcceptsReturn="True" TextWrapping="NoWrap"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-                        <Button Grid.Row="2" Content="{x:Static localization:Strings.HistoryWindows_Close}" HorizontalAlignment="Right" Click="OnCloseModalClick"/>
-                    </Grid>
-                </Border>
-
                 <Border x:Name="ImportDialog" Classes="tool-panel" Width="540" Padding="18"
                         IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="12">
@@ -452,7 +425,7 @@
                     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                         <TextBlock Classes="section-heading" Text="{x:Static localization:Strings.HistoryWindows_Edit_history_item}"/>
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+                            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto"
                                   ColumnDefinitions="120,*" RowSpacing="8" ColumnSpacing="10" Margin="0,0,8,0">
                                 <TextBlock Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_File_name}"/>
                                 <TextBox x:Name="EditFileNameTextBox" Grid.Column="1"/>
@@ -462,18 +435,8 @@
                                 <TextBox x:Name="EditDateTextBox" Grid.Row="2" Grid.Column="1" IsReadOnly="True"/>
                                 <TextBlock Grid.Row="3" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_Type}"/>
                                 <TextBox x:Name="EditTypeTextBox" Grid.Row="3" Grid.Column="1"/>
-                                <TextBlock Grid.Row="4" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_Host}"/>
-                                <TextBox x:Name="EditHostTextBox" Grid.Row="4" Grid.Column="1"/>
-                                <TextBlock Grid.Row="5" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_URL}"/>
-                                <TextBox x:Name="EditUrlTextBox" Grid.Row="5" Grid.Column="1"/>
-                                <TextBlock Grid.Row="6" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_Thumbnail_URL}"/>
-                                <TextBox x:Name="EditThumbnailUrlTextBox" Grid.Row="6" Grid.Column="1"/>
-                                <TextBlock Grid.Row="7" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_Deletion_URL}"/>
-                                <TextBox x:Name="EditDeletionUrlTextBox" Grid.Row="7" Grid.Column="1"/>
-                                <TextBlock Grid.Row="8" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_Shortened_URL}"/>
-                                <TextBox x:Name="EditShortUrlTextBox" Grid.Row="8" Grid.Column="1"/>
-                                <TextBlock Grid.Row="9" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_Tags}" VerticalAlignment="Top" Margin="0,8,0,0"/>
-                                <TextBox x:Name="EditTagsTextBox" Grid.Row="9" Grid.Column="1" Classes="dialog-multiline"
+                                <TextBlock Grid.Row="4" Classes="row-label" Text="{x:Static localization:Strings.HistoryWindows_Tags}" VerticalAlignment="Top" Margin="0,8,0,0"/>
+                                <TextBox x:Name="EditTagsTextBox" Grid.Row="4" Grid.Column="1" Classes="dialog-multiline"
                                          Height="110" AcceptsReturn="True" TextWrapping="NoWrap" PlaceholderText="{x:Static localization:Strings.HistoryWindows_One_key_value_pair_per_line}"/>
                             </Grid>
                         </ScrollViewer>

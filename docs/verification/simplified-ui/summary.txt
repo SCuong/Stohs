@@ -1,0 +1,48 @@
+﻿Stohs simplified UI smoke test
+==============================
+Started:  2026-11-07 13:28:20
+Finished: 2026-11-07 13:28:49
+Overall:  PASS
+Exe:      V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe
+Language: Vietnamese
+
+Checks
+------
+[PASS] 0. Launch Stohs: Started PID 19184.
+[PASS] 0a. Main window screenshot: V:\repos\Stohs\artifacts\simplified-ui-smoke\01-main.png
+[PASS] 1. Main navigation contains simplified entries: Found: Capture -> 'Chụp'; Tools -> 'Công cụ'; History -> 'Lịch sử'; Screenshots folder -> 'Thư mục ảnh chụp màn hình...'; Application settings -> 'Cài đặt ứng dụng...'; Task settings -> 'Thiết lập tác vụ'; Hotkey settings -> 'Cài đặt phím tắt...'; About -> 'Giới thiệu...'
+[PASS] 2. Main navigation hides removed entries: No removed labels found.
+[PASS] 3a. Quick capture buttons: Found: Region -> 'Vùng...'; Window -> 'Cửa sổ'; Monitor -> 'Màn hình'; Screen recording -> 'Ghi màn hình...'; GIF -> 'Ghi màn hình (GIF)...'
+[PASS] 3b. Region quick capture opens: Region window: Chụp theo vùng
+[PASS] 3c. Escape closes without a new PNG: Region window closed and no new PNG was created.
+[PASS] 4. Capture menu required labels: Found: Region -> 'Vùng...'; Window -> 'Cửa sổ'; Monitor -> 'Màn hình'; Screen recording -> 'Ghi màn hình...'; GIF -> 'Ghi màn hình (GIF)...'
+[PASS] 4. Capture menu removed labels: No removed labels found.
+[PASS] 5. Task Settings navigation required labels: Found: Image -> 'Ảnh'; Capture -> 'Chụp'; Region capture -> 'Chụp vùng'; Screen recorder -> 'Trình quay màn hình'; Image editor -> 'Trình chỉnh sửa ảnh'
+[PASS] 5. Task Settings navigation removed labels: No removed labels found.
+[PASS] 6. Application Settings navigation required labels: Found: General -> 'Tổng quan'; Theme -> 'Chủ đề'; Paths -> 'Đường dẫn'; Main window -> 'Cửa sổ chính'; History -> 'Lịch sử'; Advanced -> 'Nâng cao'
+[PASS] 6. Application Settings navigation removed labels: No removed labels found.
+[PASS] 7a. Region capture saves a 300x200 PNG: Capture PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_3XDoDTKhJa.png (301x201)
+[PASS] 7b. Clipboard contains a captured image: Clipboard contains an image and the sequence number changed.
+[PASS] 8. After-capture/editor handling: No editor/after-capture window appeared.
+[PASS] 9. Exit Stohs: Stohs exited gracefully with -ExitStohs.
+
+Artifacts
+---------
+V:\repos\Stohs\artifacts\simplified-ui-smoke\01-main.png
+V:\repos\Stohs\artifacts\simplified-ui-smoke\02-capture-menu.png
+V:\repos\Stohs\artifacts\simplified-ui-smoke\03-task-settings.png
+V:\repos\Stohs\artifacts\simplified-ui-smoke\04-application-settings.png
+V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_3XDoDTKhJa.png
+
+Notes
+-----
+ApplicationConfig Language: Vietnamese
+Default AfterCaptureJob: CopyImageToClipboard, SaveImageToFile
+RegionCapture QuickCapture: True
+Region drag: 384,240 -> 684,440
+
+Assumptions
+-----------
+The portable screenshots folder is <exe>\Stohs\Screenshots.
+The default after-capture job includes SaveImageToFile and CopyImageToClipboard.
+RegionCapture QuickCapture is expected true; if false, the test presses Enter.

@@ -39,12 +39,9 @@ using Stohs.ImageEditor.Integration;
 using Stohs.Localization;
 using Stohs.ScreenCaptureLib;
 using Stohs.ScreenRecordingLib;
-using Stohs.Tools;
-using Stohs.UploadersLib;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
@@ -56,11 +53,28 @@ namespace Stohs;
 
 internal sealed class TaskSettingsPageBuilder
 {
-    private static readonly string[] UploadInfoTokens =
-    [
-        "$result", "$url", "$shorturl", "$thumbnailurl", "$deletionurl", "$filepath", "$filename",
-        "$filenamenoext", "$thumbnailfilename", "$thumbnailfilenamenoext", "$folderpath", "$foldername", "$uploadtime"
-    ];
+    private static readonly HashSet<string> HiddenAdvancedSettingProperties = new(StringComparer.Ordinal)
+    {
+        "ProcessImagesDuringFileUpload",
+        "ProcessImagesDuringClipboardUpload",
+        "ProcessImagesDuringExtensionUpload",
+        "UseAfterCaptureTasksDuringFileUpload",
+        "TextTaskSaveAsFile",
+        "AutoClearClipboard",
+        "ImageExtensions",
+        "TextExtensions",
+        "EarlyCopyURL",
+        "TextFileExtension",
+        "TextFormat",
+        "TextCustom",
+        "TextCustomEncodeInput",
+        "ResultForceHTTPS",
+        "ClipboardContentFormat",
+        "BalloonTipContentFormat",
+        "OpenURLFormat",
+        "AutoShortenURLLength",
+        "AutoCloseAfterUploadForm"
+    };
 
     private readonly TaskSettingsWindow _window;
     private readonly TaskSettings _settings;
@@ -68,17 +82,13 @@ internal sealed class TaskSettingsPageBuilder
     private readonly TaskSettingsGeneral _generalSettings;
     private readonly TaskSettingsImage _imageSettings;
     private readonly TaskSettingsCapture _captureSettings;
-    private readonly TaskSettingsUpload _uploadSettings;
     private readonly TaskSettingsTools _toolsSettings;
     private readonly TaskSettingsAdvanced _advancedSettings;
-    private readonly List<ExternalProgram> _externalPrograms;
 
     private readonly BoundValue<bool> _generalOverride;
     private readonly BoundValue<bool> _imageOverride;
     private readonly BoundValue<bool> _captureOverride;
-    private readonly BoundValue<bool> _uploadOverride;
     private readonly BoundValue<bool> _toolsOverride;
-    private readonly BoundValue<bool> _actionsOverride;
     private readonly BoundValue<bool> _advancedOverride;
     private ContextMenu? _activeCodeMenu;
 
@@ -91,10 +101,8 @@ internal sealed class TaskSettingsPageBuilder
         _generalSettings = settings.GeneralSettings ?? new TaskSettingsGeneral();
         _imageSettings = settings.ImageSettings ?? new TaskSettingsImage();
         _captureSettings = settings.CaptureSettings ?? new TaskSettingsCapture();
-        _uploadSettings = settings.UploadSettings ?? new TaskSettingsUpload();
         _toolsSettings = settings.ToolsSettings ?? new TaskSettingsTools();
         _advancedSettings = settings.AdvancedSettings ?? new TaskSettingsAdvanced();
-        _externalPrograms = settings.ExternalPrograms ?? [];
 
         _generalOverride = OverrideValue(() => !_settings.UseDefaultGeneralSettings, value =>
         {
@@ -111,20 +119,10 @@ internal sealed class TaskSettingsPageBuilder
             _settings.UseDefaultCaptureSettings = !value;
             if (value) _settings.CaptureSettings = _captureSettings;
         });
-        _uploadOverride = OverrideValue(() => !_settings.UseDefaultUploadSettings, value =>
-        {
-            _settings.UseDefaultUploadSettings = !value;
-            if (value) _settings.UploadSettings = _uploadSettings;
-        });
         _toolsOverride = OverrideValue(() => !_settings.UseDefaultToolsSettings, value =>
         {
             _settings.UseDefaultToolsSettings = !value;
             if (value) _settings.ToolsSettings = _toolsSettings;
-        });
-        _actionsOverride = OverrideValue(() => !_settings.UseDefaultActions, value =>
-        {
-            _settings.UseDefaultActions = !value;
-            if (value) _settings.ExternalPrograms = _externalPrograms;
         });
         _advancedOverride = OverrideValue(() => !_settings.UseDefaultAdvancedSettings, value =>
         {
@@ -150,16 +148,8 @@ internal sealed class TaskSettingsPageBuilder
         pages.Add("capture", BuildCapturePage());
         pages.Add("capture-region", BuildRegionCapturePage());
         pages.Add("capture-screen-recorder", BuildScreenRecorderPage());
-        pages.Add("capture-ocr", BuildOcrPage());
-        pages.Add("upload", ParentPage("upload", Strings.TaskSettingsWindow_Upload, AppIcons.Upload, _uploadOverride, Strings.TaskSettingsWindow_OverrideUploadSettings));
-        pages.Add("upload-file-naming", BuildFileNamingPage());
-        pages.Add("upload-clipboard", BuildClipboardUploadPage());
-        pages.Add("upload-filters", BuildUploaderFiltersPage());
         pages.Add("tools", BuildToolsPage());
         pages.Add("tools-image-editor", BuildImageEditorPage());
-        pages.Add("tools-mouse-highlighter", BuildMouseHighlighterPage());
-        pages.Add("actions", BuildActionsPage());
-        pages.Add("watch-folders", BuildWatchFoldersPage());
         pages.Add("advanced", BuildAdvancedPage());
 
         return pages;
@@ -170,55 +160,19 @@ internal sealed class TaskSettingsPageBuilder
         BoundValue<bool> afterCaptureOverride = OverrideValue(
             () => !_settings.UseDefaultAfterCaptureJob,
             value => _settings.UseDefaultAfterCaptureJob = !value);
-        BoundValue<bool> afterUploadOverride = OverrideValue(
-            () => !_settings.UseDefaultAfterUploadJob,
-            value => _settings.UseDefaultAfterUploadJob = !value);
-        BoundValue<bool> destinationsOverride = OverrideValue(
-            () => !_settings.UseDefaultDestinations,
-            value => _settings.UseDefaultDestinations = !value);
+
+        HashSet<AfterCaptureTasks> selectableAfterCaptureTasks = AfterCaptureTaskHelper.GetSelectableTasks().ToHashSet();
+        IReadOnlyList<(AfterCaptureTasks Task, string Header, string Icon)> afterCaptureOptions =
+            MainMenuBuilder.GetAfterCaptureTaskMenuOptions()
+                .Where(option => selectableAfterCaptureTasks.Contains(option.Task))
+                .ToArray();
 
         Control afterCapture = TaskFlagsMenu(
             () => _settings.AfterCaptureJob,
             value => _settings.AfterCaptureJob = value,
-            MainMenuBuilder.GetAfterCaptureTaskMenuOptions(),
-            AppIcons.ImageUpload);
+            afterCaptureOptions,
+            AppIcons.Camera);
         BindEnabled(afterCapture, afterCaptureOverride);
-
-        Control afterUpload = TaskFlagsMenu(
-            () => _settings.AfterUploadJob,
-            value => _settings.AfterUploadJob = value,
-            MainMenuBuilder.GetAfterUploadTaskMenuOptions(),
-            AppIcons.CloudUpload);
-        BindEnabled(afterUpload, afterUploadOverride);
-
-        Control destinations = DestinationMenu(_settings);
-        BindEnabled(destinations, destinationsOverride);
-
-        List<Control> accountControls = [];
-
-        if (ApplicationState.UploadersConfigOrNull?.FTPAccountList.Count > 0)
-        {
-            BoundValue<bool> ftpOverride = new(_settings.OverrideFTP, value => _settings.OverrideFTP = value);
-            ComboBox ftp = ObjectCombo(
-                ApplicationState.UploadersConfig.FTPAccountList,
-                () => ApplicationState.UploadersConfig.FTPAccountList[_settings.FTPIndex.BetweenOrDefault(0, ApplicationState.UploadersConfig.FTPAccountList.Count - 1)],
-                value => _settings.FTPIndex = ApplicationState.UploadersConfig.FTPAccountList.IndexOf(value));
-            BindEnabled(ftp, ftpOverride);
-            accountControls.Add(Check(Strings.TaskSettingsWindow_OverrideDefaultFTPAccount, ftpOverride));
-            accountControls.Add(Row(Strings.TaskSettingsWindow_FTPAccount, ftp));
-        }
-
-        if (ApplicationState.UploadersConfigOrNull?.CustomUploadersList.Count > 0)
-        {
-            BoundValue<bool> customOverride = new(_settings.OverrideCustomUploader, value => _settings.OverrideCustomUploader = value);
-            ComboBox custom = ObjectCombo(
-                ApplicationState.UploadersConfig.CustomUploadersList,
-                () => ApplicationState.UploadersConfig.CustomUploadersList[_settings.CustomUploaderIndex.BetweenOrDefault(0, ApplicationState.UploadersConfig.CustomUploadersList.Count - 1)],
-                value => _settings.CustomUploaderIndex = ApplicationState.UploadersConfig.CustomUploadersList.IndexOf(value));
-            BindEnabled(custom, customOverride);
-            accountControls.Add(Check(Strings.TaskSettingsWindow_OverrideDefaultCustomUploader, customOverride));
-            accountControls.Add(Row(Strings.TaskSettingsWindow_CustomUploader, custom));
-        }
 
         BoundValue<bool> folderOverride = new(_settings.OverrideScreenshotsFolder, value => _settings.OverrideScreenshotsFolder = value);
         TextBox folderText = Text(() => _settings.ScreenshotsFolder, value => _settings.ScreenshotsFolder = value);
@@ -238,9 +192,6 @@ internal sealed class TaskSettingsPageBuilder
             Card(Strings.TaskSettingsWindow_Task, Row(Strings.TaskSettingsWindow_TaskLabel, TaskMenu(() => _settings.Job, value => _settings.Job = value)),
                 Row(Strings.TaskSettingsWindow_Description, Text(() => _settings.Description, value => _settings.Description = value))),
             Card(Strings.TaskSettingsWindow_AfterCaptureTasks, Check(Strings.TaskSettingsWindow_OverrideAfterCaptureTasks, afterCaptureOverride), afterCapture),
-            Card(Strings.TaskSettingsWindow_AfterUploadTasks, Check(Strings.TaskSettingsWindow_OverrideAfterUploadTasks, afterUploadOverride), afterUpload),
-            Card(Strings.TaskSettingsWindow_Destinations, Check(Strings.TaskSettingsWindow_OverrideDestinations, destinationsOverride), destinations),
-            Card(Strings.TaskSettingsWindow_UploaderAccounts, accountControls.ToArray()),
             Card(Strings.TaskSettingsWindow_ScreenshotsFolder, Check(Strings.TaskSettingsWindow_OverrideScreenshotsFolder, folderOverride), folderRow));
     }
 
@@ -255,9 +206,9 @@ internal sealed class TaskSettingsPageBuilder
         toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_Placement, EnumCombo(() => general.ToastWindowPlacement, value => general.ToastWindowPlacement = value)));
         toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_Width, Number(() => general.ToastWindowSize.Width, value => general.ToastWindowSize = new DrawingSize((int)value, general.ToastWindowSize.Height), 100, 2000)));
         toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_Height, Number(() => general.ToastWindowSize.Height, value => general.ToastWindowSize = new DrawingSize(general.ToastWindowSize.Width, (int)value), 50, 2000)));
-        toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_LeftClickAction, EnumCombo(() => general.ToastWindowLeftClickAction, value => general.ToastWindowLeftClickAction = value)));
-        toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_RightClickAction, EnumCombo(() => general.ToastWindowRightClickAction, value => general.ToastWindowRightClickAction = value)));
-        toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_MiddleClickAction, EnumCombo(() => general.ToastWindowMiddleClickAction, value => general.ToastWindowMiddleClickAction = value)));
+        toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_LeftClickAction, ToastClickCombo(() => general.ToastWindowLeftClickAction, value => general.ToastWindowLeftClickAction = value)));
+        toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_RightClickAction, ToastClickCombo(() => general.ToastWindowRightClickAction, value => general.ToastWindowRightClickAction = value)));
+        toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_MiddleClickAction, ToastClickCombo(() => general.ToastWindowMiddleClickAction, value => general.ToastWindowMiddleClickAction = value)));
         toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_NotificationButtonSize, Number(() => general.ToastWindowButtonSize,
             value => general.ToastWindowButtonSize = (int)value, 16, 128)));
         toastOptions.Children.Add(Row(Strings.TaskSettingsWindow_NotificationButtonsLabel, Button(Strings.TaskSettingsWindow_ConfigureWithEllipsis, () =>
@@ -633,7 +584,6 @@ internal sealed class TaskSettingsPageBuilder
                 Row(Strings.TaskSettingsWindow_GIFFPS, Number(() => capture.GIFFPS, value => capture.GIFFPS = (int)value, 1, HelpersOptions.DevMode ? 60 : 30)),
                 Check(Strings.TaskSettingsWindow_ShowCursorInRecording, () => capture.ScreenRecordShowCursor, value => capture.ScreenRecordShowCursor = value),
                 Check(Strings.TaskSettingsWindow_HighlightMouseWhileRecording, () => capture.ScreenRecordMouseHighlighter, value => capture.ScreenRecordMouseHighlighter = value),
-                Button(Strings.TaskSettingsWindow_MouseHighlighterOptions, () => _window.NavigateToPage("tools-mouse-highlighter")),
                 Check(Strings.TaskSettingsWindow_ShowRecordingTimer, () => capture.ScreenRecordShowTimer, value => capture.ScreenRecordShowTimer = value),
                 Check(Strings.TaskSettingsWindow_ShowRecordingButtonLabels, () => capture.ScreenRecordShowButtonLabels, value => capture.ScreenRecordShowButtonLabels = value),
                 Check(Strings.TaskSettingsWindow_UseStartDelay, startDelayEnabled), Row(Strings.TaskSettingsWindow_StartDelaySeconds, startDelay),
@@ -716,199 +666,6 @@ internal sealed class TaskSettingsPageBuilder
         return combo;
     }
 
-    private Control BuildOcrPage()
-    {
-        OCROptions options = _settings.CaptureSettings.OCROptions;
-        ComboBox language;
-
-        try
-        {
-            OCRLanguageOption[] languages = OCRHelper.AvailableLanguages.OrderBy(x => x.DisplayName).ToArray();
-            OCRLanguageOption selected = languages.FirstOrDefault(x => x.LanguageTag.Equals(options.Language, StringComparison.OrdinalIgnoreCase)) ?? languages.First();
-            options.Language = selected.LanguageTag;
-            language = ObjectCombo(languages, () => selected, value => options.Language = value.LanguageTag, value => value.DisplayName);
-        }
-        catch
-        {
-            language = new ComboBox { IsEnabled = false, PlaceholderText = Strings.TaskSettingsWindow_OCRLanguagesAreUnavailable };
-            language.Classes.Add("form-control");
-        }
-
-        BoundValue<bool> silent = new(options.Silent, value => options.Silent = value);
-        CheckBox autoCopy = Check(Strings.TaskSettingsWindow_AutomaticallyCopyResultsToClipboard, () => options.AutoCopy, value => options.AutoCopy = value);
-        BindEnabled(autoCopy, silent, invert: true);
-
-        return Page("capture-ocr", Strings.TaskSettingsWindow_OCR, AppIcons.TextRecognition,
-            EnabledCard(_captureOverride, Strings.TaskSettingsWindow_OpticalCharacterRecognition,
-                Row(Strings.TaskSettingsWindow_DefaultLanguage, language),
-                Check(Strings.TaskSettingsWindow_ProcessOCRSilently, silent), autoCopy,
-                Check(Strings.TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink, () => options.CloseWindowAfterOpeningServiceLink, value => options.CloseWindowAfterOpeningServiceLink = value),
-                Button(Strings.TaskSettingsWindow_OCRHelp, () => URLHelpers.OpenURL(Links.DocsOCR))));
-    }
-
-    private Control BuildFileNamingPage()
-    {
-        TaskSettingsUpload upload = _settings.UploadSettings;
-        TextBlock capturePreview = Hint(string.Empty);
-        TextBlock windowPreview = Hint(string.Empty);
-
-        void UpdatePreviews()
-        {
-            NameParser parser = new(NameParserType.FileName)
-            {
-                AutoIncrementNumber = ApplicationState.Settings.NameParserAutoIncrementNumber,
-                ImageWidth = 1920,
-                ImageHeight = 1080,
-                MaxNameLength = _settings.AdvancedSettings.NamePatternMaxLength,
-                MaxTitleLength = _settings.AdvancedSettings.NamePatternMaxTitleLength,
-                CustomTimeZone = upload.UseCustomTimeZone ? upload.CustomTimeZone : null,
-                IsPreviewMode = true
-            };
-
-            capturePreview.Text = parser.Parse(upload.NameFormatPattern);
-            parser.WindowText = _window.Title;
-            parser.ProcessName = "Stohs";
-            windowPreview.Text = parser.Parse(upload.NameFormatPatternActiveWindow);
-        }
-
-        BoundValue<string> capturePattern = new(upload.NameFormatPattern, value => { upload.NameFormatPattern = value; UpdatePreviews(); });
-        BoundValue<string> windowPattern = new(upload.NameFormatPatternActiveWindow, value => { upload.NameFormatPatternActiveWindow = value; UpdatePreviews(); });
-        TextBox capturePatternTextBox = NamePatternText(capturePattern, CodeMenuEntryFilename.n, CodeMenuEntryFilename.t, CodeMenuEntryFilename.pn);
-        TextBox windowPatternTextBox = NamePatternText(windowPattern, CodeMenuEntryFilename.n);
-        BoundValue<bool> customTimeZone = new(upload.UseCustomTimeZone, value => { upload.UseCustomTimeZone = value; UpdatePreviews(); });
-        TimeZoneInfo[] timeZones = TimeZoneInfo.GetSystemTimeZones().ToArray();
-        ComboBox timeZone = ObjectCombo(timeZones, () => upload.CustomTimeZone, value => { upload.CustomTimeZone = value; UpdatePreviews(); }, value => value.DisplayName);
-        BindEnabled(timeZone, customTimeZone);
-
-        BoundValue<bool> regexReplace = new(upload.URLRegexReplace, value => upload.URLRegexReplace = value);
-        TextBox regexPattern = Text(() => upload.URLRegexReplacePattern, value => upload.URLRegexReplacePattern = value);
-        TextBox regexReplacement = Text(() => upload.URLRegexReplaceReplacement, value => upload.URLRegexReplaceReplacement = value);
-        BindEnabled(regexPattern, regexReplace);
-        BindEnabled(regexReplacement, regexReplace);
-
-        NumericUpDown autoIncrement = Number(() => ApplicationState.Settings.NameParserAutoIncrementNumber, value => ApplicationState.Settings.NameParserAutoIncrementNumber = (int)value, 0, int.MaxValue);
-        if (autoIncrement.DataContext is BoundValue<decimal?> autoIncrementValue)
-        {
-            autoIncrementValue.PropertyChanged += (_, _) => UpdatePreviews();
-        }
-
-        UpdatePreviews();
-
-        return Page("upload-file-naming", Strings.TaskSettingsWindow_FileNaming, AppIcons.FileEdit,
-            EnabledCard(_uploadOverride, Strings.TaskSettingsWindow_NamePatterns,
-                Row(Strings.TaskSettingsWindow_CaptureOrClipboardUpload, capturePatternTextBox), Row(Strings.TaskSettingsWindow_Preview, capturePreview),
-                Row(Strings.TaskSettingsWindow_WindowCapture, windowPatternTextBox), Row(Strings.TaskSettingsWindow_Preview, windowPreview),
-                Check(Strings.TaskSettingsWindow_UseNamePatternForFileUploads, () => upload.FileUploadUseNamePattern, value => upload.FileUploadUseNamePattern = value),
-                Check(Strings.TaskSettingsWindow_ReplaceURLProblematicCharactersWithUnderscores, () => upload.FileUploadReplaceProblematicCharacters, value => upload.FileUploadReplaceProblematicCharacters = value),
-                Row(Strings.TaskSettingsWindow_AutoIncrementNumber, autoIncrement)),
-            EnabledCard(_uploadOverride, Strings.TaskSettingsWindow_TimeZone,
-                Check(Strings.TaskSettingsWindow_UseCustomTimeZone, customTimeZone), Row(Strings.TaskSettingsWindow_TimeZoneLabel, timeZone)),
-            EnabledCard(_uploadOverride, Strings.TaskSettingsWindow_URLReplacement,
-                Check(Strings.TaskSettingsWindow_ReplaceResultURLUsingARegularExpression, regexReplace),
-                Row(Strings.TaskSettingsWindow_Pattern, regexPattern), Row(Strings.TaskSettingsWindow_Replacement, regexReplacement)));
-    }
-
-    private Control BuildClipboardUploadPage()
-    {
-        TaskSettingsUpload upload = _settings.UploadSettings;
-        return Page("upload-clipboard", Strings.TaskSettingsWindow_ClipboardUpload, AppIcons.Clipboard,
-            EnabledCard(_uploadOverride, Strings.TaskSettingsWindow_ClipboardContent,
-                Check(Strings.TaskSettingsWindow_IfClipboardContainsAFileURLDownloadAndUploadIt, () => upload.ClipboardUploadURLContents, value => upload.ClipboardUploadURLContents = value),
-                Check(Strings.TaskSettingsWindow_IfClipboardContainsAURLUseURLShortener, () => upload.ClipboardUploadShortenURL, value => upload.ClipboardUploadShortenURL = value),
-                Check(Strings.TaskSettingsWindow_IfClipboardContainsAURLShareItUsingURLSharingService, () => upload.ClipboardUploadShareURL, value => upload.ClipboardUploadShareURL = value),
-                Check(Strings.TaskSettingsWindow_IfClipboardContainsAFolderPathIndexAndUploadIt, () => upload.ClipboardUploadAutoIndexFolder, value => upload.ClipboardUploadAutoIndexFolder = value)));
-    }
-
-    private Control BuildUploaderFiltersPage()
-    {
-        TaskSettingsUpload upload = _settings.UploadSettings;
-        upload.UploaderFilters ??= [];
-
-        ObservableCollection<string> rows = new(upload.UploaderFilters.Select(FilterTitle));
-        ListBox list = new() { ItemsSource = rows, MinHeight = 180 };
-        list.Classes.Add("settings-list");
-
-        IGenericUploaderService[] services = UploaderFactory.AllGenericUploaderServices.OrderBy(x => x.ServiceName).ToArray();
-        IGenericUploaderService initialService = services.FirstOrDefault()!;
-        ComboBox uploader = services.Length > 0
-            ? ObjectCombo(services, () => initialService, _ => { }, value => value.ServiceName)
-            : new ComboBox { IsEnabled = false };
-        TextBox extensions = Text(() => string.Empty, _ => { });
-
-        void LoadSelection()
-        {
-            int index = list.SelectedIndex;
-            if (index < 0 || index >= upload.UploaderFilters.Count)
-            {
-                return;
-            }
-
-            UploaderFilter filter = upload.UploaderFilters[index];
-            if (uploader.DataContext is BoundValue<ChoiceOption<IGenericUploaderService>> uploaderValue)
-            {
-                ChoiceOption<IGenericUploaderService>? match = ((IEnumerable<ChoiceOption<IGenericUploaderService>>)uploader.ItemsSource!)
-                    .FirstOrDefault(x => x.Value.ServiceIdentifier.Equals(filter.Uploader, StringComparison.OrdinalIgnoreCase));
-                if (match != null)
-                {
-                    uploaderValue.Value = match;
-                }
-            }
-
-            ((BoundValue<string>)extensions.DataContext!).Value = filter.GetExtensions();
-        }
-
-        list.SelectionChanged += (_, _) => LoadSelection();
-
-        UploaderFilter? CreateFilter()
-        {
-            if (uploader.DataContext is not BoundValue<ChoiceOption<IGenericUploaderService>> selected)
-            {
-                return null;
-            }
-
-            UploaderFilter filter = new() { Uploader = selected.Value.Value.ServiceIdentifier };
-            filter.SetExtensions(((BoundValue<string>)extensions.DataContext!).Value);
-            return filter;
-        }
-
-        Button add = Button(Strings.TaskSettingsWindow_Add, () =>
-        {
-            if (CreateFilter() is { } filter)
-            {
-                upload.UploaderFilters.Add(filter);
-                rows.Add(FilterTitle(filter));
-                list.SelectedIndex = rows.Count - 1;
-            }
-        });
-        Button update = Button(Strings.TaskSettingsWindow_Update, () =>
-        {
-            int index = list.SelectedIndex;
-            if (index >= 0 && CreateFilter() is { } filter)
-            {
-                upload.UploaderFilters[index] = filter;
-                rows[index] = FilterTitle(filter);
-            }
-        });
-        Button remove = Button(Strings.TaskSettingsWindow_Remove, () =>
-        {
-            int index = list.SelectedIndex;
-            if (index >= 0)
-            {
-                upload.UploaderFilters.RemoveAt(index);
-                rows.RemoveAt(index);
-            }
-        });
-
-        return Page("upload-filters", Strings.TaskSettingsWindow_UploaderFilters, AppIcons.Filter,
-            EnabledCard(_uploadOverride, Strings.TaskSettingsWindow_Filters, list,
-                Row(Strings.TaskSettingsWindow_Uploader, uploader),
-                Row(Strings.TaskSettingsWindow_Extensions, extensions),
-                Hint(Strings.TaskSettingsWindow_SeparateExtensionsWithCommasForExamplePngJpgJpeg),
-                ButtonRow(add, update, remove)));
-    }
-
-    private static string FilterTitle(UploaderFilter filter) => $"{filter.Uploader} — {filter.GetExtensions()}";
-
     private Control BuildToolsPage()
     {
         TaskSettingsTools tools = _toolsSettings;
@@ -920,13 +677,6 @@ internal sealed class TaskSettingsPageBuilder
                 Row(Strings.TaskSettingsWindow_FormatCtrlPlusClick, PixelInfoText(new(picker.FormatCtrl, value => picker.FormatCtrl = value))),
                 Row(Strings.TaskSettingsWindow_InfoText, PixelInfoText(new(picker.InfoText, value => picker.InfoText = value))),
                 Check(Strings.TaskSettingsWindow_ShowMagnifier, () => picker.ShowMagnifier, value => picker.ShowMagnifier = value)));
-    }
-
-    private Control BuildMouseHighlighterPage()
-    {
-        return Page("tools-mouse-highlighter", Strings.MouseHighlighter, AppIcons.PointerClick,
-            EnabledCard(_toolsOverride, Strings.MouseHighlighter,
-                new MouseHighlighterSettingsControl(_toolsSettings.MouseHighlighterOptions)));
     }
 
     private Control BuildImageEditorPage()
@@ -946,184 +696,6 @@ internal sealed class TaskSettingsPageBuilder
                 Button(Strings.TaskSettingsWindow_CustomizeToolbarWithEllipsis, () => _window.ShowImageEditorToolbarEditor(options))));
     }
 
-    private Control BuildActionsPage()
-    {
-        _settings.ExternalPrograms = _externalPrograms;
-        TaskHelpers.AddDefaultExternalPrograms(_settings);
-
-        ListBox list = new() { MinHeight = 230 };
-        list.Classes.Add("settings-list");
-        list.Classes.Add("action-list");
-        Dictionary<Control, ExternalProgram> entries = [];
-
-        void Refresh(ExternalProgram? selected = null)
-        {
-            list.Items.Clear();
-            entries.Clear();
-            foreach (ExternalProgram action in _externalPrograms)
-            {
-                CheckBox enabled = Check(string.Empty, () => action.IsActive, value => action.IsActive = value);
-                enabled.Content = null;
-                enabled.Classes.Remove("setting");
-                enabled.Classes.Add("action-list-toggle");
-                ToolTip.SetTip(enabled, Strings.TaskSettingsWindow_EnableAction);
-
-                Grid item = new()
-                {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
-                    ColumnSpacing = 6
-                };
-                item.Classes.Add("action-list-item");
-                item.Children.Add(enabled);
-
-                TextBlock name = new()
-                {
-                    Text = action.Name,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                Grid.SetColumn(name, 1);
-                item.Children.Add(name);
-
-                TextBlock path = new()
-                {
-                    Text = $"— {action.Path}",
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                path.Classes.Add("action-list-path");
-                Grid.SetColumn(path, 2);
-                item.Children.Add(path);
-
-                item.PointerPressed += (_, _) => list.SelectedItem = item;
-                enabled.Click += (_, _) => list.SelectedItem = item;
-                entries.Add(item, action);
-                list.Items.Add(item);
-                if (ReferenceEquals(action, selected))
-                {
-                    list.SelectedItem = item;
-                }
-            }
-        }
-
-        ExternalProgram? Selected() => list.SelectedItem is Control item && entries.TryGetValue(item, out ExternalProgram? action) ? action : null;
-        Refresh();
-
-        Button add = Button(Strings.TaskSettingsWindow_AddWithEllipsis, () =>
-        {
-            _window.ShowActionEditor(null, action =>
-            {
-                _externalPrograms.Add(action);
-                Refresh(action);
-            });
-        });
-        Button edit = Button(Strings.TaskSettingsWindow_EditWithEllipsis, () =>
-        {
-            if (Selected() is { } action)
-            {
-                _window.ShowActionEditor(action, editedAction =>
-                {
-                    Refresh(editedAction);
-                });
-            }
-        });
-        Button duplicate = Button(Strings.TaskSettingsWindow_Duplicate, () =>
-        {
-            if (Selected() is { } action)
-            {
-                ExternalProgram copy = action.Copy();
-                _externalPrograms.Add(copy);
-                Refresh(copy);
-            }
-        });
-        Button remove = Button(Strings.TaskSettingsWindow_Remove, () =>
-        {
-            if (Selected() is { } action)
-            {
-                _externalPrograms.Remove(action);
-                Refresh();
-            }
-        });
-
-        return Page("actions", Strings.TaskSettingsWindow_Actions, AppIcons.Zap,
-            OverrideCard(_actionsOverride, Strings.TaskSettingsWindow_OverrideActions),
-            EnabledCard(_actionsOverride, Strings.TaskSettingsWindow_Actions, list, ButtonRow(add, edit, duplicate, remove),
-                Hint(Strings.TaskSettingsWindow_YouCanEnableOrDisableActionsFromAfterCaptureTasksPerformActions)));
-    }
-
-    private Control BuildWatchFoldersPage()
-    {
-        _settings.WatchFolderList ??= [];
-
-        foreach (WatchFolderSettings folder in _settings.WatchFolderList)
-        {
-            ApplicationState.WatchFolderManager?.AddWatchFolder(folder, _settings);
-        }
-
-        ObservableCollection<string> rows = new(_settings.WatchFolderList.Select(WatchFolderTitle));
-        ListBox list = new() { ItemsSource = rows, MinHeight = 230 };
-        list.Classes.Add("settings-list");
-
-        void UpdateState(WatchFolderSettings folder) => ApplicationState.WatchFolderManager?.UpdateWatchFolderState(folder);
-
-        Button add = Button(Strings.TaskSettingsWindow_AddWithEllipsis, () =>
-        {
-            _window.ShowWatchFolderEditor(null, folder =>
-            {
-                ApplicationState.WatchFolderManager?.AddWatchFolder(folder, _settings);
-                if (!_settings.WatchFolderList.Contains(folder))
-                {
-                    _settings.WatchFolderList.Add(folder);
-                }
-                rows.Add(WatchFolderTitle(folder));
-                list.SelectedIndex = rows.Count - 1;
-            });
-        });
-        Button edit = Button(Strings.TaskSettingsWindow_EditWithEllipsis, () =>
-        {
-            int index = list.SelectedIndex;
-            if (index >= 0)
-            {
-                WatchFolderSettings folder = _settings.WatchFolderList[index];
-                _window.ShowWatchFolderEditor(folder, editedFolder =>
-                {
-                    rows[index] = WatchFolderTitle(editedFolder);
-                    UpdateState(editedFolder);
-                });
-            }
-        });
-        Button remove = Button(Strings.TaskSettingsWindow_Remove, () =>
-        {
-            int index = list.SelectedIndex;
-            if (index >= 0)
-            {
-                WatchFolderSettings folder = _settings.WatchFolderList[index];
-                ApplicationState.WatchFolderManager?.RemoveWatchFolder(folder);
-                _settings.WatchFolderList.Remove(folder);
-                rows.RemoveAt(index);
-            }
-        });
-
-        BoundValue<bool> enabled = new(_settings.WatchFolderEnabled, value =>
-        {
-            _settings.WatchFolderEnabled = value;
-            foreach (WatchFolderSettings folder in _settings.WatchFolderList)
-            {
-                UpdateState(folder);
-            }
-        });
-
-        return Page("watch-folders", Strings.TaskSettingsWindow_WatchFolders, AppIcons.FolderSearch,
-            Card(Strings.TaskSettingsWindow_WatchFolders,
-                Check(Strings.TaskSettingsWindow_WatchFoldersAndUploadNewlyCreatedFiles, enabled),
-                list, ButtonRow(add, edit, remove)));
-    }
-
-    private static string WatchFolderTitle(WatchFolderSettings folder) => string.Format(
-        Strings.TaskSettingsWindow_WatchFolderSummary,
-        folder.FolderPath,
-        folder.Filter,
-        folder.IncludeSubdirectories ? Strings.TaskSettingsWindow_Yes : Strings.TaskSettingsWindow_No);
-
     private Control BuildAdvancedPage()
     {
         List<Control> controls = [];
@@ -1135,6 +707,7 @@ internal sealed class TaskSettingsPageBuilder
         IEnumerable<IGrouping<string, PropertyInfo>> categories = typeof(TaskSettingsAdvanced)
             .GetProperties(BindingFlags.Instance | BindingFlags.Public)
             .Where(x => x.CanRead && x.CanWrite && x.GetCustomAttribute<BrowsableAttribute>()?.Browsable != false)
+            .Where(x => !HiddenAdvancedSettingProperties.Contains(x.Name))
             .GroupBy(x => x.GetCustomAttribute<CategoryAttribute>()?.Category ?? "General");
 
         foreach (IGrouping<string, PropertyInfo> category in categories)
@@ -1176,21 +749,7 @@ internal sealed class TaskSettingsPageBuilder
                 (string?)property.GetValue(_settings.AdvancedSettings) ?? string.Empty,
                 value => property.SetValue(_settings.AdvancedSettings, value));
 
-            if (property.Name is nameof(TaskSettingsAdvanced.ClipboardContentFormat)
-                or nameof(TaskSettingsAdvanced.BalloonTipContentFormat)
-                or nameof(TaskSettingsAdvanced.OpenURLFormat))
-            {
-                return UploadInfoText(value);
-            }
-
-            TextBox text = Text(value);
-            if (property.Name == nameof(TaskSettingsAdvanced.TextCustom))
-            {
-                text.AcceptsReturn = true;
-                text.TextWrapping = TextWrapping.Wrap;
-                text.MinHeight = 80;
-            }
-            return text;
+            return Text(value);
         }
 
         if (property.PropertyType == typeof(List<string>))
@@ -1207,35 +766,13 @@ internal sealed class TaskSettingsPageBuilder
     {
         "General" => Strings.TaskSettingsWindow_General,
         "Capture" => Strings.TaskSettingsWindow_Capture,
-        "Upload" => Strings.TaskSettingsWindow_Upload,
-        "Upload text" => Strings.TaskSettingsWindow_UploadText,
-        "After upload" => Strings.TaskSettingsWindow_AfterUpload,
         "Name pattern" => Strings.TaskSettingsWindow_NamePattern,
         _ => category
     };
 
     private static string GetAdvancedSettingTitle(PropertyInfo property) => property.Name switch
     {
-        nameof(TaskSettingsAdvanced.ProcessImagesDuringFileUpload) => Strings.TaskSettingsWindow_ProcessImagesDuringFileUpload,
-        nameof(TaskSettingsAdvanced.ProcessImagesDuringClipboardUpload) => Strings.TaskSettingsWindow_ProcessImagesDuringClipboardUpload,
-        nameof(TaskSettingsAdvanced.ProcessImagesDuringExtensionUpload) => Strings.TaskSettingsWindow_ProcessImagesDuringExtensionUpload,
-        nameof(TaskSettingsAdvanced.UseAfterCaptureTasksDuringFileUpload) => Strings.TaskSettingsWindow_UseAfterCaptureTasksDuringFileUpload,
-        nameof(TaskSettingsAdvanced.TextTaskSaveAsFile) => Strings.TaskSettingsWindow_TextTaskSaveAsFile,
-        nameof(TaskSettingsAdvanced.AutoClearClipboard) => Strings.TaskSettingsWindow_AutoClearClipboard,
         nameof(TaskSettingsAdvanced.RegionCaptureDisableAnnotation) => Strings.TaskSettingsWindow_RegionCaptureDisableAnnotation,
-        nameof(TaskSettingsAdvanced.ImageExtensions) => Strings.TaskSettingsWindow_ImageExtensions,
-        nameof(TaskSettingsAdvanced.TextExtensions) => Strings.TaskSettingsWindow_TextExtensions,
-        nameof(TaskSettingsAdvanced.EarlyCopyURL) => Strings.TaskSettingsWindow_EarlyCopyURL,
-        nameof(TaskSettingsAdvanced.TextFileExtension) => Strings.TaskSettingsWindow_TextFileExtension,
-        nameof(TaskSettingsAdvanced.TextFormat) => Strings.TaskSettingsWindow_TextFormat,
-        nameof(TaskSettingsAdvanced.TextCustom) => Strings.TaskSettingsWindow_TextCustom,
-        nameof(TaskSettingsAdvanced.TextCustomEncodeInput) => Strings.TaskSettingsWindow_TextCustomEncodeInput,
-        nameof(TaskSettingsAdvanced.ResultForceHTTPS) => Strings.TaskSettingsWindow_ResultForceHTTPS,
-        nameof(TaskSettingsAdvanced.ClipboardContentFormat) => Strings.TaskSettingsWindow_ClipboardContentFormat,
-        nameof(TaskSettingsAdvanced.BalloonTipContentFormat) => Strings.TaskSettingsWindow_BalloonTipContentFormat,
-        nameof(TaskSettingsAdvanced.OpenURLFormat) => Strings.TaskSettingsWindow_OpenURLFormat,
-        nameof(TaskSettingsAdvanced.AutoShortenURLLength) => Strings.TaskSettingsWindow_AutoShortenURLLength,
-        nameof(TaskSettingsAdvanced.AutoCloseAfterUploadForm) => Strings.TaskSettingsWindow_AutoCloseAfterUploadForm,
         nameof(TaskSettingsAdvanced.NamePatternMaxLength) => Strings.TaskSettingsWindow_NamePatternMaxLength,
         nameof(TaskSettingsAdvanced.NamePatternMaxTitleLength) => Strings.TaskSettingsWindow_NamePatternMaxTitleLength,
         _ => property.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? SplitPascalCase(property.Name)
@@ -1398,36 +935,8 @@ internal sealed class TaskSettingsPageBuilder
         return textBox;
     }
 
-    private TextBox NamePatternText(BoundValue<string> value, params CodeMenuEntryFilename[] ignoredEntries)
-        => CodeMenuText(value, true, ignoredEntries);
-
     private TextBox PixelInfoText(BoundValue<string> value)
         => CodeMenuText<CodeMenuEntryPixelInfo>(value, false);
-
-    private TextBox UploadInfoText(BoundValue<string> value)
-    {
-        TextBox textBox = NamePatternText(value);
-        List<MenuItem> uploadItems = UploadInfoTokens.Select(token =>
-        {
-            MenuItem item = new() { Header = token, Focusable = false };
-            item.Click += (_, _) => InsertText(textBox, token);
-            return item;
-        }).ToList();
-
-        List<MenuItem> rootItems =
-        [
-            new MenuItem
-            {
-                Header = Strings.ApplicationSettingsWindow_UploadResult,
-                ItemsSource = uploadItems,
-                Focusable = false
-            }
-        ];
-        rootItems.AddRange((IEnumerable<MenuItem>)textBox.ContextMenu!.ItemsSource!);
-        textBox.ContextMenu.ItemsSource = rootItems;
-
-        return textBox;
-    }
 
     private TextBox CodeMenuText<T>(BoundValue<string> value, bool useCategories, params T[] ignoredEntries) where T : CodeMenuEntry
     {
@@ -1549,6 +1058,13 @@ internal sealed class TaskSettingsPageBuilder
 
     private static ComboBox EnumCombo<T>(Func<T> getter, Action<T> setter) where T : struct, Enum =>
         ObjectCombo(Enum.GetValues<T>(), getter, setter, value => ((Enum)(object)value).GetLocalizedDescription());
+
+    private static ComboBox ToastClickCombo(Func<ToastClickAction> getter, Action<ToastClickAction> setter) =>
+        ObjectCombo(
+            Helpers.GetEnums<ToastClickAction>().Where(action => action != ToastClickAction.Upload),
+            getter,
+            setter,
+            action => action.GetLocalizedDescription());
 
     private static Button TaskMenu(Func<HotkeyType> getter, Action<HotkeyType> setter)
     {
@@ -1736,92 +1252,6 @@ internal sealed class TaskSettingsPageBuilder
         };
 
         return button;
-    }
-
-    private static Button DestinationMenu(TaskSettings settings)
-    {
-        IconPresenter icon = CreateAccentMenuIcon(AppIcons.Destinations);
-        TextBlock title = new()
-        {
-            Text = Strings.TaskSettingsWindow_Destinations + "...",
-            FontWeight = FontWeight.Normal,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        IconPresenter chevron = new()
-        {
-            Icon = AppIcons.ChevronDown,
-            FontSize = 14,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        Grid content = new()
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            ColumnSpacing = 7
-        };
-        Grid.SetColumn(title, 1);
-        Grid.SetColumn(chevron, 2);
-        content.Children.Add(icon);
-        content.Children.Add(title);
-        content.Children.Add(chevron);
-
-        Button button = new()
-        {
-            Content = content,
-            MinWidth = 300,
-            MinHeight = 32,
-            Padding = new Thickness(8, 4),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch
-        };
-
-        button.Click += (_, _) =>
-        {
-            ContextMenu menu = new()
-            {
-                Placement = PlacementMode.BottomEdgeAlignedLeft,
-                PlacementTarget = button,
-                ItemsSource = MainMenuBuilder.BuildDestinationsMenu(settings)
-                    .Select(CreateDestinationMenuItem)
-                    .ToList()
-            };
-            menu.Open(button);
-        };
-
-        return button;
-    }
-
-    private static MenuItem CreateDestinationMenuItem(MainMenuEntry entry)
-    {
-        MenuItem item = new()
-        {
-            Header = entry.Header,
-            IsChecked = entry.IsChecked,
-            ToggleType = entry.ToggleType switch
-            {
-                MainMenuToggleType.CheckBox => MenuItemToggleType.CheckBox,
-                MainMenuToggleType.Radio => MenuItemToggleType.Radio,
-                _ => MenuItemToggleType.None
-            }
-        };
-        item.Classes.Add("compact-menu-item");
-
-        if (!string.IsNullOrEmpty(entry.Icon))
-        {
-            item.Icon = CreateAccentMenuIcon(entry.Icon);
-        }
-
-        if (entry.CreateChildren != null)
-        {
-            item.ItemsSource = entry.CreateChildren().Select(CreateDestinationMenuItem).ToList();
-        }
-
-        if (entry.ExecuteAsync != null)
-        {
-            item.Click += async (_, _) => await entry.ExecuteAsync();
-        }
-
-        return item;
     }
 
     private static bool HasFlag<T>(T value, T flag) where T : struct, Enum =>

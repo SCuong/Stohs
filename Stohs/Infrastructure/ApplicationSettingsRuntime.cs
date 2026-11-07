@@ -108,9 +108,8 @@ internal static class ApplicationSettingsRuntime
             ApplyCore(refreshMenus: false);
             await hotkeyHost.UpdateHotkeysAsync();
 
-            ApplicationState.WatchFolderManager ??= new WatchFolderManager();
-            ApplicationState.WatchFolderManager.UpdateWatchFolders();
-            DebugHelper.WriteLine("WatchFolderManager started.");
+            // Watch folders are an upload workflow and are intentionally not
+            // started in the simplified screenshot app.
 
             MainWindowIntegration.RefreshMenus();
         }

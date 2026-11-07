@@ -112,12 +112,8 @@
                                     <TextBlock Grid.Column="1" Text="{Binding CaptureFeature}" Foreground="White" FontWeight="Normal"/>
                                 </Grid>
                                 <Grid ColumnDefinitions="28,*" ColumnSpacing="8">
-                                    <controls:IconPresenter Icon="{x:Static icons:AppIcons.MagicWand}" FontSize="18" Foreground="White"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding AutomateFeature}" Foreground="White" FontWeight="Normal"/>
-                                </Grid>
-                                <Grid ColumnDefinitions="28,*" ColumnSpacing="8">
-                                    <controls:IconPresenter Icon="{x:Static icons:AppIcons.Zap}" FontSize="18" Foreground="White"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding ShareFeature}" Foreground="White" FontWeight="Normal"/>
+                                    <controls:IconPresenter Icon="{x:Static icons:AppIcons.ImageEditor}" FontSize="18" Foreground="White"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding EditFeature}" Foreground="White" FontWeight="Normal"/>
                                 </Grid>
                             </StackPanel>
                         </StackPanel>

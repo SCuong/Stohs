@@ -186,7 +186,7 @@ public static partial class EditorCommands
                 C("file.close"), C("file.closeAll"), C("file.save"), C("file.saveAs"), C("file.saveCopy"), C("file.revert"), S,
                 MenuNode.Sub(Strings.EditorCommands_Export, C("file.quickExport"), C("file.exportAs"), S, C("file.exportSlices"), C("file.exportLayers")),
                 C("file.place"), S,
-                MenuNode.Sub(Strings.EditorCommands_ShareWithStohs, C("file.runTasks"), C("file.upload"), C("file.pin")),
+                MenuNode.Sub(Strings.EditorCommands_SendToStohs, C("file.runTasks"), C("file.pin")),
                 C("file.print"), S, C("file.exit")),
             MenuNode.Sub(Strings.EditorCommands_MenuEdit,
                 C("edit.undo"), C("edit.redo"), C("edit.stepBackward"), C("edit.stepForward"), S, C("edit.fade"), S,

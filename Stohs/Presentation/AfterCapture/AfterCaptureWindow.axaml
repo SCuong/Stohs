@@ -22,7 +22,7 @@
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="6"/>
         </Style>
-        <Style Selector="CheckBox.task-option, RadioButton.destination-option">
+        <Style Selector="CheckBox.task-option">
             <Setter Property="FontWeight" Value="Normal"/>
             <Setter Property="MinHeight" Value="28"/>
             <Setter Property="Margin" Value="2,0"/>
@@ -44,29 +44,6 @@
             <Setter Property="MinWidth" Value="32"/>
             <Setter Property="MinHeight" Value="32"/>
             <Setter Property="Padding" Value="0"/>
-        </Style>
-        <Style Selector="ListBox.section-navigation">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-        </Style>
-        <Style Selector="ListBox.section-navigation > ListBoxItem">
-            <Setter Property="Padding" Value="11,6"/>
-            <Setter Property="Margin" Value="0,0,3,0"/>
-            <Setter Property="MinHeight" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="CornerRadius" Value="4"/>
-        </Style>
-        <Style Selector="ListBox.section-navigation > ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource Stohs.Brush.Control.Background.Hover}"/>
-            <Setter Property="CornerRadius" Value="4"/>
-        </Style>
-        <Style Selector="ListBox.section-navigation > ListBoxItem:selected">
-            <Setter Property="Foreground" Value="{DynamicResource Stohs.Brush.Accent.Foreground}"/>
-        </Style>
-        <Style Selector="ListBox.section-navigation > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource Stohs.Brush.Accent}"/>
-            <Setter Property="CornerRadius" Value="4"/>
         </Style>
         <Style Selector="ListBox.option-list">
             <Setter Property="Background" Value="Transparent"/>
@@ -118,88 +95,25 @@
             <Grid RowDefinitions="*,Auto,Auto" RowSpacing="10">
                 <Border Classes="panel-card" Padding="8">
                     <Grid RowDefinitions="Auto,*" RowSpacing="6">
-                        <Border Background="{DynamicResource Stohs.Brush.Background.Toolbar}"
-                                CornerRadius="6"
-                                Padding="4">
-                            <ListBox x:Name="SectionNavigation"
-                                     Classes="section-navigation"
-                                     SelectedIndex="0"
-                                     SelectionChanged="OnSectionSelectionChanged">
-                                <ListBox.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal"/>
-                                    </ItemsPanelTemplate>
-                                </ListBox.ItemsPanel>
-                                <ListBoxItem>
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <controls:IconPresenter Icon="{x:Static icons:AppIcons.Image}" FontSize="15"/>
-                                        <TextBlock Text="{x:Static res:Strings.AfterCaptureWindow_Heading}"/>
-                                    </StackPanel>
-                                </ListBoxItem>
-                                <ListBoxItem>
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <controls:IconPresenter Icon="{x:Static icons:AppIcons.Upload}" FontSize="15"/>
-                                        <TextBlock Text="{x:Static res:Strings.AfterCaptureWindow_Destinations}"/>
-                                    </StackPanel>
-                                </ListBoxItem>
-                                <ListBoxItem>
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <controls:IconPresenter Icon="{x:Static icons:AppIcons.ClipboardList}" FontSize="15"/>
-                                        <TextBlock Text="{x:Static res:Strings.AfterCaptureWindow_AfterUpload}"/>
-                                    </StackPanel>
-                                </ListBoxItem>
-                            </ListBox>
-                        </Border>
+                        <TextBlock Text="{x:Static res:Strings.AfterCaptureWindow_Heading}"
+                                   FontWeight="SemiBold"
+                                   Margin="4,2,4,0"/>
 
-                        <Grid Grid.Row="1">
-                            <ListBox x:Name="AfterCaptureOptionsPanel"
-                                     Classes="option-list"
-                                     ItemsSource="{Binding AfterCaptureOptions}"
-                                     Padding="4,2,4,8"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate DataType="local:AfterCaptureTaskOption">
-                                        <CheckBox Classes="task-option"
-                                                  Content="{Binding Label}"
-                                                  IsChecked="{Binding IsChecked, Mode=TwoWay}"/>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-
-                            <ListBox x:Name="DestinationOptionsPanel"
-                                     Classes="option-list"
-                                     IsVisible="False"
-                                     ItemsSource="{Binding DestinationOptions}"
-                                     Padding="4,2,4,8"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate DataType="local:AfterCaptureDestinationOption">
-                                        <RadioButton Classes="destination-option"
-                                                     GroupName="CaptureDestination"
-                                                     Content="{Binding Label}"
-                                                     IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-
-                            <ListBox x:Name="AfterUploadOptionsPanel"
-                                     Classes="option-list"
-                                     IsVisible="False"
-                                     ItemsSource="{Binding AfterUploadOptions}"
-                                     Padding="4,2,4,8"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate DataType="local:AfterCaptureTaskOption">
-                                        <CheckBox Classes="task-option"
-                                                  Content="{Binding Label}"
-                                                  IsChecked="{Binding IsChecked, Mode=TwoWay}"/>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </Grid>
+                        <ListBox x:Name="AfterCaptureOptionsPanel"
+                                 Grid.Row="1"
+                                 Classes="option-list"
+                                 ItemsSource="{Binding AfterCaptureOptions}"
+                                 Padding="4,2,4,8"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="local:AfterCaptureTaskOption">
+                                    <CheckBox Classes="task-option"
+                                              Content="{Binding Label}"
+                                              IsChecked="{Binding IsChecked, Mode=TwoWay}"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </Grid>
                 </Border>
 

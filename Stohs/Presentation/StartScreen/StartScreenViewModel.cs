@@ -51,10 +51,11 @@ public sealed class StartScreenViewModel : INotifyPropertyChanged, IDisposable
 
     public string WindowTitle => Strings.StartScreen_Welcome;
     public string WelcomeTitle => Strings.StartScreen_Welcome;
-    public string WelcomeSubtitle => Strings.StartScreen_WelcomeSubtitle;
+    // Keep the welcome copy focused on capture and editing; the localized
+    // Keep the subtitle localized without the old share/upload wording.
+    public string WelcomeSubtitle => $"{Strings.MainMenuBuilder_Capture} · {Strings.MainMenuBuilder_ImageEditor}";
     public string CaptureFeature => Strings.MainMenuBuilder_Capture;
-    public string AutomateFeature => Strings.MainMenuBuilder_Workflows;
-    public string ShareFeature => Strings.MainMenuBuilder_Tools;
+    public string EditFeature => Strings.MainMenuBuilder_ImageEditor;
     public string PlatformNote => Strings.StartScreen_PlatformNote;
     public string PersonalizeTitle => Strings.StartScreen_PersonalizeTitle;
     public string PersonalizeSubtitle => Strings.StartScreen_PersonalizeSubtitle;

@@ -39,8 +39,7 @@ using Stohs.AvaloniaUI.Theming;
 using Stohs.HelpersLib;
 using Stohs.Icons;
 using Stohs.Localization;
-using Stohs.UploadersLib;
-using Stohs.UploadersLib.FileUploaders;
+using Stohs.ScreenCaptureLib;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -205,6 +204,44 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Close();
     }
 
+    private void OnRegionCaptureClick(object? sender, RoutedEventArgs e)
+    {
+        new CaptureRegion().Capture(true);
+    }
+
+    private void OnWindowCaptureClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control target)
+        {
+            OpenCaptureMenu(target, _navigationMenuBuilder.BuildWindowMenu());
+        }
+    }
+
+    private void OnMonitorCaptureClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control target)
+        {
+            OpenCaptureMenu(target, _navigationMenuBuilder.BuildMonitorMenu());
+        }
+    }
+
+    private void OnScreenRecordingClick(object? sender, RoutedEventArgs e)
+    {
+        TaskHelpers.StartScreenRecording(ScreenRecordOutput.FFmpeg, ScreenRecordStartMethod.Region);
+    }
+
+    private void OnGifRecordingClick(object? sender, RoutedEventArgs e)
+    {
+        TaskHelpers.StartScreenRecording(ScreenRecordOutput.GIF, ScreenRecordStartMethod.Region);
+    }
+
+    private void OpenCaptureMenu(Control target, IReadOnlyList<MainMenuEntry> entries)
+    {
+        CloseActiveContextMenu();
+        ContextMenu menu = BuildContextMenu(entries);
+        TryOpenContextMenu(menu, target, PlacementMode.BottomEdgeAlignedLeft);
+    }
+
     public void ShowTrayMenu()
     {
         if (_trayMenuAnchor != null)
@@ -335,13 +372,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void BuildNavigation()
     {
         NavigationPanel.Children.Clear();
-        int index = 0;
 
         foreach (MainNavigationSection section in _navigationMenuBuilder.BuildNavigation().Where(x => x.IsVisible))
         {
-            if (index is 4 or 7 or 12 or 16)
+            if (ReferenceEquals(section, MainMenuBuilder.NavigationSeparator))
             {
                 NavigationPanel.Children.Add(new Separator { Margin = new Thickness(5, 2) });
+                continue;
             }
 
             MainNavigationSection current = section;
@@ -353,12 +390,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             };
             button.Click += OnNavigationClick;
             NavigationPanel.Children.Add(button);
-            index++;
         }
     }
 
     private void ConfigureWindowHeightFromNavigation()
     {
+        const double defaultWindowHeight = 640;
+        const double minimumWindowHeight = 560;
+
         Avalonia.Size availableSize = new(double.PositiveInfinity, double.PositiveInfinity);
         NavigationPanel.Measure(availableSize);
         TitleBar.Measure(availableSize);
@@ -366,7 +405,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         double navigationHeight = Math.Ceiling(NavigationPanel.DesiredSize.Height);
         double titleBarHeight = Math.Ceiling(TitleBar.DesiredSize.Height);
         double frameHeight = WindowFrame.BorderThickness.Top + WindowFrame.BorderThickness.Bottom;
-        double windowHeight = navigationHeight + titleBarHeight + frameHeight;
+        double windowHeight = Math.Max(minimumWindowHeight, navigationHeight + titleBarHeight + frameHeight);
 
         if (windowHeight <= 0 || double.IsNaN(windowHeight) || double.IsInfinity(windowHeight))
         {
@@ -378,7 +417,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         DrawingSize savedSize = ApplicationState.Settings.MainFormSize;
         if (!ApplicationState.Settings.RememberMainFormSize || savedSize.IsEmpty)
         {
-            Height = windowHeight;
+            Height = Math.Max(defaultWindowHeight, windowHeight);
         }
     }
 
@@ -1156,7 +1195,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (HotkeySettings hotkey in ApplicationState.HotkeysConfig.Hotkeys.Where(x =>
             x.HotkeyInfo.IsValidHotkey &&
             x.TaskSettings != null &&
-            !HotkeyTypeHelper.IsRemoved(x.TaskSettings.Job)))
+            !HotkeyTypeHelper.IsHidden(x.TaskSettings.Job)))
         {
             HotkeyTips.Add(new HotkeyTipViewModel(hotkey));
         }
@@ -1502,21 +1541,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         UploadInfoStatus[] statuses = _uploadInfoManager.SelectedItems ?? Array.Empty<UploadInfoStatus>();
         bool hasSelection = selected != null;
         bool isWorking = selectedTasks.Any(x => x.IsWorking);
-        bool canDeleteRemotely = selectedModels.Length == 1 && !isWorking && CanDeleteAmazonS3Object(selected);
 
         List<MainMenuEntry> entries = new()
         {
             Item(Strings.MainWindow_ShowErrors, AppIcons.Warning, _uploadInfoManager.ShowErrors,
                 hasSelection && !isWorking && selected!.Info.Result.IsError),
-            Item(Strings.MainWindow_StopUpload, AppIcons.CircleStop, _uploadInfoManager.StopUpload, isWorking),
-            Submenu(Strings.MainWindow_Open, AppIcons.ExternalLink, () => BuildOpenTaskMenu(selected, statuses), hasSelection),
+            Submenu(Strings.MainWindow_Open, AppIcons.ExternalLink, () => BuildOpenTaskMenu(selected), hasSelection),
             Submenu(Strings.MainWindow_Copy, AppIcons.Copy, () => BuildCopyTaskMenu(selected, statuses), hasSelection && !isWorking),
-            Item(Strings.MainWindow_UploadSelectedFile, AppIcons.FileUpload, _uploadInfoManager.Upload,
-                !SystemOptions.DisableUpload && hasSelection && !isWorking && selected!.IsFileExist,
-                new KeyGesture(Key.U, KeyModifiers.Control)),
-            Item(Strings.MainWindow_DownloadSelectedUrl, AppIcons.Download, _uploadInfoManager.Download,
-                hasSelection && !isWorking && selected!.IsFileURL,
-                new KeyGesture(Key.D, KeyModifiers.Control)),
             Item(Strings.MainWindow_EditImage, AppIcons.ImageEditor, _uploadInfoManager.EditImage,
                 hasSelection && !isWorking && selected!.IsImageFile,
                 new KeyGesture(Key.E, KeyModifiers.Control)),
@@ -1524,8 +1555,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 hasSelection && !isWorking && statuses.Any(x => x.IsImageFile)),
             Item(Strings.MainWindow_ResizeImage, AppIcons.Resize, _uploadInfoManager.ResizeImages,
                 hasSelection && !isWorking && statuses.Any(x => x.IsImageFile)),
-            Item(Strings.MainWindow_TrimVideo, AppIcons.Scissors, _uploadInfoManager.TrimVideo,
-                hasSelection && !isWorking && selected!.IsVideoFile),
             Item(Strings.MainWindow_TrimAnimatedGif, AppIcons.Scissors, _uploadInfoManager.TrimAnimatedGif,
                 hasSelection && !isWorking && selected!.IsFileExist &&
                 string.Equals(Path.GetExtension(selected.Info.FilePath), ".gif", StringComparison.OrdinalIgnoreCase)),
@@ -1536,33 +1565,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Item(Strings.MainWindow_PinToScreen, AppIcons.Pin, _uploadInfoManager.PinToScreen,
                 hasSelection && !isWorking && selected!.IsImageFile,
                 new KeyGesture(Key.P, KeyModifiers.Control)),
-            Submenu(Strings.MainWindow_RunAction, AppIcons.Play, () => BuildExternalActionsMenu(selected),
-                hasSelection && !isWorking && HasExternalActions(selected!.Info.FilePath)),
             Item(Strings.MainWindow_DeleteSelectedItem, AppIcons.Trash, RemoveSelectedTasks, hasSelection && !isWorking,
                 new KeyGesture(Key.Delete)),
             Item(Strings.MainWindow_DeleteSelectedFile, AppIcons.FileDelete, DeleteSelectedFiles,
                 hasSelection && !isWorking && selected!.IsFileExist,
                 new KeyGesture(Key.Delete, KeyModifiers.Shift)),
-            Item(Strings.MainWindow_DeleteItemRemotely, AppIcons.CloudOff, DeleteSelectedItemRemotelyAsync,
-                canDeleteRemotely),
-            Submenu(Strings.MainWindow_ShortenSelectedUrl, AppIcons.ShortLink, BuildUrlShortenerMenu,
-                !SystemOptions.DisableUpload && hasSelection && !isWorking && selected!.IsURLExist),
-            Submenu(Strings.MainWindow_ShareSelectedUrl, AppIcons.Share, BuildUrlSharingMenu,
-                !SystemOptions.DisableUpload && hasSelection && !isWorking && selected!.IsURLExist),
-            Item(Strings.MainWindow_AnalyzeImage, AppIcons.Robot, _uploadInfoManager.AnalyzeImage,
-                hasSelection && !isWorking && selected!.IsImageFile),
-            Item(Strings.MainWindow_SearchWithGoogleLens, AppIcons.Search, _uploadInfoManager.SearchImageUsingGoogleLens,
-                hasSelection && !isWorking && selected!.IsURLExist),
-            Item(Strings.MainWindow_SearchWithBingVisualSearch, AppIcons.InspectWindow, _uploadInfoManager.SearchImageUsingBing,
-                hasSelection && !isWorking && selected!.IsURLExist),
-            Item(Strings.MainWindow_ShowQRCode, AppIcons.QrCode, _uploadInfoManager.ShowQRCode,
-                hasSelection && !isWorking && selected!.IsURLExist),
-            Item(Strings.MainWindow_OCRImage, AppIcons.TextRecognition, async () => await _uploadInfoManager.OCRImage(),
-                hasSelection && !isWorking && selected!.IsImageFile),
             Submenu(Strings.MainWindow_CombineImagesDialog, AppIcons.Combine, BuildCombineImagesMenu,
                 hasSelection && !isWorking && statuses.Count(x => x.IsImageFile) > 1),
-            Item(Strings.MainWindow_ShowResponse, AppIcons.FileText, _uploadInfoManager.ShowResponse,
-                hasSelection && !isWorking && !string.IsNullOrEmpty(selected!.Info.Result.Response)),
             MainMenuEntry.Separator(),
             Item(Strings.MainWindow_ClearThumbnailView, AppIcons.ClearList, ClearTasks, ThumbnailItems.Count > 0)
         };
@@ -1570,52 +1579,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         return BuildContextMenu(entries);
     }
 
-    private IReadOnlyList<MainMenuEntry> BuildOpenTaskMenu(UploadInfoStatus? selected, UploadInfoStatus[] statuses)
+    private IReadOnlyList<MainMenuEntry> BuildOpenTaskMenu(UploadInfoStatus? selected)
     {
         return new List<MainMenuEntry>
         {
-            Item(Strings.MainWindow_Url, AppIcons.Link, _uploadInfoManager.OpenURL, selected?.IsURLExist == true,
-                new KeyGesture(Key.Enter)),
-            Item(Strings.MainWindow_ShortenedUrl, AppIcons.ShortLink, _uploadInfoManager.OpenShortenedURL, selected?.IsShortenedURLExist == true),
-            Item(Strings.MainWindow_ThumbnailUrl, AppIcons.Image, _uploadInfoManager.OpenThumbnailURL, selected?.IsThumbnailURLExist == true),
-            Item(Strings.MainWindow_DeletionUrl, AppIcons.Trash, _uploadInfoManager.OpenDeletionURL, selected?.IsDeletionURLExist == true),
-            MainMenuEntry.Separator(),
             Item(Strings.MainWindow_File, AppIcons.File, _uploadInfoManager.OpenFile, selected?.IsFileExist == true,
                 new KeyGesture(Key.Enter, KeyModifiers.Control)),
             Item(Strings.MainWindow_Folder, AppIcons.FolderOpen, _uploadInfoManager.OpenFolder, selected?.IsFileExist == true,
-                new KeyGesture(Key.Enter, KeyModifiers.Shift)),
-            Item(Strings.MainWindow_ThumbnailFile, AppIcons.FileImage, _uploadInfoManager.OpenThumbnailFile, selected?.IsThumbnailFileExist == true)
+                new KeyGesture(Key.Enter, KeyModifiers.Shift))
         };
     }
 
     private IReadOnlyList<MainMenuEntry> BuildCopyTaskMenu(UploadInfoStatus? selected, UploadInfoStatus[] statuses)
     {
-        List<MainMenuEntry> entries = new()
+        return new List<MainMenuEntry>
         {
-            Item(Strings.MainWindow_Url, AppIcons.Link, _uploadInfoManager.CopyURL, statuses.Any(x => x.IsURLExist),
-                new KeyGesture(Key.C, KeyModifiers.Control)),
-            Item(Strings.MainWindow_ShortenedUrl, AppIcons.ShortLink, _uploadInfoManager.CopyShortenedURL, statuses.Any(x => x.IsShortenedURLExist)),
-            Item(Strings.MainWindow_ThumbnailUrl, AppIcons.Image, _uploadInfoManager.CopyThumbnailURL, statuses.Any(x => x.IsThumbnailURLExist)),
-            Item(Strings.MainWindow_DeletionUrl, AppIcons.Trash, _uploadInfoManager.CopyDeletionURL, statuses.Any(x => x.IsDeletionURLExist)),
-            MainMenuEntry.Separator(),
             Item(Strings.MainWindow_File, AppIcons.File, _uploadInfoManager.CopyFile, selected?.IsFileExist == true,
                 new KeyGesture(Key.C, KeyModifiers.Shift)),
             Item(Strings.MainWindow_Image, AppIcons.Image, _uploadInfoManager.CopyImage, selected?.IsImageFile == true,
                 new KeyGesture(Key.C, KeyModifiers.Alt)),
             Item(Strings.MainWindow_ImageDimensions, AppIcons.Ruler, _uploadInfoManager.CopyImageDimensions, selected?.IsImageFile == true),
             Item(Strings.MainWindow_Text, AppIcons.FileText, _uploadInfoManager.CopyText, selected?.IsTextFile == true),
-            Item(Strings.MainWindow_ThumbnailFile, AppIcons.FileImage, _uploadInfoManager.CopyThumbnailFile, selected?.IsThumbnailFileExist == true),
-            Item(Strings.MainWindow_ThumbnailImage, AppIcons.Images, _uploadInfoManager.CopyThumbnailImage, selected?.IsThumbnailFileExist == true),
-            MainMenuEntry.Separator(),
-            Item(Strings.MainWindow_HtmlLink, AppIcons.Code, _uploadInfoManager.CopyHTMLLink, statuses.Any(x => x.IsURLExist)),
-            Item(Strings.MainWindow_HtmlImage, AppIcons.FileCode, _uploadInfoManager.CopyHTMLImage, statuses.Any(x => x.IsImageURL)),
-            Item(Strings.MainWindow_HtmlLinkedImage, AppIcons.Braces, _uploadInfoManager.CopyHTMLLinkedImage, statuses.Any(x => x.IsImageURL && x.IsThumbnailURLExist)),
-            Item(Strings.MainWindow_ForumLink, AppIcons.Message, _uploadInfoManager.CopyForumLink, statuses.Any(x => x.IsURLExist)),
-            Item(Strings.MainWindow_ForumImage, AppIcons.Messages, _uploadInfoManager.CopyForumImage, statuses.Any(x => x.IsImageURL && x.IsURLExist)),
-            Item(Strings.MainWindow_ForumLinkedImage, AppIcons.MessageShare, _uploadInfoManager.CopyForumLinkedImage, statuses.Any(x => x.IsImageURL && x.IsThumbnailURLExist)),
-            Item(Strings.MainWindow_MarkdownLink, AppIcons.Link, _uploadInfoManager.CopyMarkdownLink, statuses.Any(x => x.IsURLExist)),
-            Item(Strings.MainWindow_MarkdownImage, AppIcons.Image, _uploadInfoManager.CopyMarkdownImage, statuses.Any(x => x.IsImageURL)),
-            Item(Strings.MainWindow_MarkdownLinkedImage, AppIcons.Images, _uploadInfoManager.CopyMarkdownLinkedImage, statuses.Any(x => x.IsImageURL && x.IsThumbnailURLExist)),
             MainMenuEntry.Separator(),
             Item(Strings.MainWindow_FilePath, AppIcons.FilePath, _uploadInfoManager.CopyFilePath, statuses.Any(x => x.IsFilePathValid),
                 new KeyGesture(Key.C, KeyModifiers.Control | KeyModifiers.Shift)),
@@ -1623,41 +1607,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Item(Strings.MainWindow_FileNameWithExtension, AppIcons.Files, _uploadInfoManager.CopyFileNameWithExtension, statuses.Any(x => x.IsFilePathValid)),
             Item(Strings.MainWindow_Folder, AppIcons.Folder, _uploadInfoManager.CopyFolder, statuses.Any(x => x.IsFilePathValid))
         };
-
-        if (ApplicationState.Settings.ClipboardContentFormats?.Count > 0)
-        {
-            entries.Add(MainMenuEntry.Separator());
-            foreach (ClipboardFormat format in ApplicationState.Settings.ClipboardContentFormats)
-            {
-                ClipboardFormat selectedFormat = format;
-                entries.Add(Item(selectedFormat.Description, AppIcons.ClipboardCopy,
-                    () => _uploadInfoManager.CopyCustomFormat(selectedFormat.Format)));
-            }
-        }
-
-        return entries;
     }
-
-    private static bool HasExternalActions(string filePath) =>
-        !string.IsNullOrEmpty(filePath) && File.Exists(filePath) &&
-        ApplicationState.DefaultTaskSettings.ExternalPrograms.Any(x => !string.IsNullOrEmpty(x.Name) && x.CheckExtension(filePath));
-
-    private static IReadOnlyList<MainMenuEntry> BuildExternalActionsMenu(UploadInfoStatus? selected)
-    {
-        string filePath = selected?.Info.FilePath ?? string.Empty;
-        return ApplicationState.DefaultTaskSettings.ExternalPrograms
-            .Where(x => !string.IsNullOrEmpty(x.Name) && x.CheckExtension(filePath))
-            .Select(action => Item(action.Name.Truncate(50, "..."), AppIcons.Play,
-                async () => await action.RunAsync(filePath))).ToArray();
-    }
-
-    private IReadOnlyList<MainMenuEntry> BuildUrlShortenerMenu() =>
-        Helpers.GetEnums<UrlShortenerType>().Select(value => Item(value.GetLocalizedDescription(), AppIcons.ShortLink,
-            () => _uploadInfoManager.ShortenURL(value))).ToArray();
-
-    private IReadOnlyList<MainMenuEntry> BuildUrlSharingMenu() =>
-        Helpers.GetEnums<URLSharingServices>().Select(value => Item(value.GetLocalizedDescription(), AppIcons.Share,
-            () => _uploadInfoManager.ShareURL(value))).ToArray();
 
     private IReadOnlyList<MainMenuEntry> BuildCombineImagesMenu() => new List<MainMenuEntry>
     {
@@ -1682,58 +1632,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _uploadInfoManager.DeleteFiles();
             RemoveSelectedTasks();
         }
-    }
-
-    private static bool CanDeleteAmazonS3Object(UploadInfoStatus? selected)
-    {
-        if (selected?.Info is not TaskInfo info ||
-            string.IsNullOrEmpty(info.Result?.URL) ||
-            !info.IsUploadJob ||
-            info.UploadDestination != EDataType.File ||
-            info.TaskSettings.GetFileDestinationByDataType(info.DataType) != FileDestination.AmazonS3)
-        {
-            return false;
-        }
-
-        return ApplicationState.UploadersConfigOrNull != null &&
-            UploadersConfigValidator.Validate(FileDestination.AmazonS3, ApplicationState.UploadersConfig);
-    }
-
-    private async Task DeleteSelectedItemRemotelyAsync()
-    {
-        UploadInfoStatus? selected = _uploadInfoManager.SelectedItem;
-
-        if (!CanDeleteAmazonS3Object(selected))
-        {
-            return;
-        }
-
-        if (MessageBox.Show(Strings.MainWindow_DeleteItemRemotelyConfirmation,
-            "Stohs - " + Strings.MainWindow_RemoteDeletion,
-            MessageBoxButtons.YesNo) != MessageBoxResult.Yes)
-        {
-            return;
-        }
-
-        bool isSuccess = false;
-
-        try
-        {
-            AmazonS3 uploader = new AmazonS3(ApplicationState.UploadersConfig.AmazonS3Settings);
-
-            if (uploader.TryGetObjectKey(selected!.Info.Result.URL, out string objectKey))
-            {
-                isSuccess = await uploader.DeleteObjectAsync(objectKey);
-            }
-        }
-        catch (Exception ex)
-        {
-            DebugHelper.WriteException(ex);
-        }
-
-        TaskHelpers.ShowNotificationTip(
-            isSuccess ? Strings.MainWindow_RemoteDeleteSucceeded : Strings.MainWindow_RemoteDeleteFailed,
-            "Stohs - " + Strings.MainWindow_RemoteDeletion);
     }
 
     private void ClearTasks()
@@ -1812,82 +1710,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         else if (e.Key == Key.C && shift) _uploadInfoManager.CopyFile();
         else if (e.Key == Key.C && alt) _uploadInfoManager.CopyImage();
         else if (e.Key == Key.C && control) _uploadInfoManager.TryCopy();
-        else if (e.Key == Key.V && control) UploadManager.ClipboardUploadMainWindow();
-        else if (e.Key == Key.U && control) _uploadInfoManager.Upload();
-        else if (e.Key == Key.D && control) _uploadInfoManager.Download();
         else if (e.Key == Key.E && control) _uploadInfoManager.EditImage();
         else if (e.Key == Key.P && control) _uploadInfoManager.PinToScreen();
         else if (e.Key == Key.Delete && shift) DeleteSelectedFiles();
         else if (e.Key == Key.Delete) RemoveSelectedTasks();
         else return;
 
-        e.Handled = true;
-    }
-
-    private void OnDragEnter(object? sender, DragEventArgs e) => UpdateDropOverlay(e);
-
-    private void OnDragLeave(object? sender, DragEventArgs e)
-    {
-        Point position = e.GetPosition(this);
-        if (_thumbnailDragSource != null &&
-            (position.X < 0 || position.Y < 0 || position.X > ClientSize.Width || position.Y > ClientSize.Height))
-        {
-            ClearThumbnailCombineTarget();
-        }
-
-        DropOverlay.IsVisible = false;
-        e.Handled = true;
-    }
-
-    private void OnDragOver(object? sender, DragEventArgs e) => UpdateDropOverlay(e);
-
-    private void UpdateDropOverlay(DragEventArgs e)
-    {
-        if (_thumbnailDragSource != null)
-        {
-            ThumbnailItemViewModel? target = GetThumbnailItem(e.Source);
-            bool canCombine = CanCombineThumbnails(_thumbnailDragSource, target);
-            SetThumbnailCombineTarget(canCombine ? target : null);
-            DropOverlay.IsVisible = false;
-            e.DragEffects = canCombine ? DragDropEffects.Copy : DragDropEffects.None;
-            e.Handled = true;
-            return;
-        }
-
-        bool hasFiles = e.DataTransfer.TryGetFiles()?.Any() == true;
-        bool hasText = !string.IsNullOrEmpty(e.DataTransfer.TryGetText());
-        bool supported = hasFiles || hasText;
-
-        e.DragEffects = supported ? DragDropEffects.Copy : DragDropEffects.None;
-        DropOverlay.IsVisible = supported;
-
-        if (hasFiles)
-        {
-            DropOverlayTitle.Text = Strings.MainWindow_ReleaseToUploadFiles;
-            DropOverlayDescription.Text = Strings.MainWindow_FilesDroppedUploadDescription;
-        }
-        else if (hasText)
-        {
-            DropOverlayTitle.Text = Strings.MainWindow_ReleaseToUploadText;
-            DropOverlayDescription.Text = Strings.MainWindow_TextDroppedUploadDescription;
-        }
-
-        e.Handled = true;
-    }
-
-    private void OnDrop(object? sender, DragEventArgs e)
-    {
-        DropOverlay.IsVisible = false;
-
-        if (_thumbnailDragSource != null)
-        {
-            ClearThumbnailCombineTarget();
-            e.DragEffects = DragDropEffects.None;
-            e.Handled = true;
-            return;
-        }
-
-        UploadManager.DragDropUpload(e.DataTransfer);
         e.Handled = true;
     }
 

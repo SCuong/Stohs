@@ -107,7 +107,7 @@ namespace Stohs
 
         public void RegisterHotkey(HotkeySettings hotkeySetting)
         {
-            if (hotkeySetting?.TaskSettings != null && HotkeyTypeHelper.IsRemoved(hotkeySetting.TaskSettings.Job))
+            if (hotkeySetting?.TaskSettings != null && HotkeyTypeHelper.IsHidden(hotkeySetting.TaskSettings.Job))
             {
                 UnregisterHotkey(hotkeySetting, false);
                 return;
