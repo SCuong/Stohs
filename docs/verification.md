@@ -53,7 +53,7 @@ committed.
 | CAP-04 | Custom-region capture | **Pass** | Configured region `200,200,400,300`; `-CustomRegion`; output exactly 400x300 |
 | CAP-05 | Interactive region capture | **Pass** | Region selection + editor; output 501x301 for a 500x300 drag; saved after Enter/Continue |
 | CAP-06 | Native MP4 recording | **Pass** | 600x400, H.264 30 fps, AAC 48 kHz stereo, 77.6 s, 98,117,667 bytes; 2328 frames, 0 dropped, 0 audio discontinuities |
-| CAP-07 | Adaptive GIF recording | **Pass** | 63 frames, 15 fps, 117,763 bytes, `Stohs adaptive GIF encoder` |
+| CAP-07 | Adaptive GIF recording | **Pass** | 63 frames, 15 fps, 117,763 bytes, `Stohs adaptive GIF encoder`; re-verified after the notification fix with a 61-frame recording |
 | ACT-01 | After-capture window | **Pass** | `verification/after-capture.png`; tabs After capture/Destinations/After upload; Continue saved the image |
 | ACT-02 | After-upload window | **Pass** | `verification/after-upload.png`; upload URL, clipboard formats, preview and Close action |
 | ACT-03 | OCR | **Pass** | `-OCR <png>` opened `Stohs - Optical character recognition`; recognised the Stohs menu text in `verification/ocr.png` |
@@ -83,7 +83,7 @@ committed.
 | INT-01 | Single-instance routing | **Pass** | CLI arguments forwarded to the running portable instance |
 | INT-02 | Native messaging host build | **Pass** | `Stohs_NativeMessagingHost.exe` produced; manifests point to it |
 | LOG-01 | Startup log clean | **Pass after fix** | Initial run logged a null-path image load; `SkiaImageHelpers.LoadImage` now guards null/empty and ignores unsupported image data |
-| LOG-02 | Recording completion log | **Pass after fix** | Notification now uses a shell video thumbnail instead of trying to decode the MP4 as an image |
+| LOG-02 | Recording completion log | **Pass after fix** | Re-recorded a 61-frame adaptive GIF after the fix; log contains no `InvalidDataException`; the notification path now uses a shell video thumbnail for video/GIF files |
 
 ## Verified against ShareX behaviour
 
