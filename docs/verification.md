@@ -118,11 +118,29 @@ because they need credentials, external services or hardware:
 - Every non-English translation after the product-name replacement (the
   English and Vietnamese UIs were exercised; the resx catalogues were updated).
 
+## Release artifact
+
+The first portable release was built from this tree:
+
+| Item | Value |
+| --- | --- |
+| Release | https://github.com/SCuong/Stohs/releases/tag/v22.2.0 |
+| Asset | `Stohs-22.2.0-portable-x64.zip` |
+| Size | 49,670,862 bytes |
+| SHA-256 | `d0f64ba9099bc333042c4959ecfb15966640ab3d07d80fc40733826b5ae93232` |
+
+The archive was extracted to a clean folder and launched without arguments. The
+included `Portable` marker kept settings beside the executable, the start screen
+appeared, the main window reported `Stohs 22.2 Portable`, and `-ExitStohs`
+closed the app cleanly. See [`verification/release-asset.txt`](verification/release-asset.txt).
+
 ## Known limitations and follow-up work
 
-1. **Update check** returns `Update check failed` until the Stohs GitHub
-   repository has a release with a `v*` tag. Once a release exists, the existing
-   GitHub update checker will report `Stohs is up to date` or offer the asset.
+1. **Update check** currently returns `Update check failed` because the
+   `SCuong/Stohs` GitHub repository is **private**, so the app's unauthenticated
+   GitHub API request receives HTTP 404. The `v22.2.0` release and portable asset
+   exist. Making the repository public (or pointing the checker at a public
+   release repository) enables the update check without code changes.
 2. **Hotkey conflicts** with an installed ShareX are expected; Stohs uses a new
    mutex, settings folder and installer identity, so both can coexist, but they
    cannot own the same global hotkeys at the same time.

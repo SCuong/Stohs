@@ -1,0 +1,23 @@
+Stohs 22.2.0 release artifact verification
+==========================================
+
+Release: https://github.com/SCuong/Stohs/releases/tag/v22.2.0
+Asset:   Stohs-22.2.0-portable-x64.zip
+Size:    49,670,862 bytes
+SHA256:  d0f64ba9099bc333042c4959ecfb15966640ab3d07d80fc40733826b5ae93232
+
+Test:
+- Extracted the zip to a clean folder.
+- Ran Stohs.exe without command-line arguments; the included Portable marker
+  made the app use its own folder.
+- The first-run start screen appeared ("Welcome to Stohs").
+- Closing the start screen created <extract>\Stohs\ApplicationConfig.json.
+- The main window title was "Stohs 22.2 Portable".
+- The app exited cleanly with -ExitStohs.
+
+Update-check caveat:
+The GitHub repository SCuong/Stohs is currently private. The app's
+unauthenticated GitHub update check therefore receives HTTP 404 and the About
+window shows "Update check failed." The v22.2.0 release and portable asset
+exist; making the repository public (or pointing the checker at a public release
+repository) enables the update check without any code change.
