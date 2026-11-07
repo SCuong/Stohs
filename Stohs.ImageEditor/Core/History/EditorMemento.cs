@@ -54,6 +54,8 @@ internal class EditorMemento : IDisposable
     /// </summary>
     public Guid? SelectedAnnotationId { get; }
 
+    private bool _annotationsDetached;
+
     /// <summary>
     /// Create a new memento
     /// </summary>
@@ -69,10 +71,32 @@ internal class EditorMemento : IDisposable
         SelectedAnnotationId = selectedAnnotationId;
     }
 
+    /// <summary>
+    /// Marks this memento's annotations as transferred to the editor. Called by
+    /// EditorCore.RestoreState after it adopts the annotation references so disposing this
+    /// memento does not dispose annotations that are now live in the editor.
+    /// </summary>
+    public void DetachAnnotations()
+    {
+        _annotationsDetached = true;
+        Annotations.Clear();
+    }
+
     public void Dispose()
     {
-        // Restoring transfers the annotation references to the editor's own list.
-        // Clear this list without disposing annotations that may now be in use.
+        if (!_annotationsDetached)
+        {
+            // Discarded history entries own deep-cloned annotations (including image
+            // annotation bitmaps). Release them instead of waiting for finalizers.
+            foreach (Annotation annotation in Annotations)
+            {
+                if (annotation is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }
+        }
+
         Annotations.Clear();
 
         Canvas?.Dispose();

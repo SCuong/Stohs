@@ -575,6 +575,9 @@ public class EditorCore : IDisposable
             _history.CreateAnnotationsMemento(force: true);
         }
 
+        // Annotations own native image bitmaps. Dispose them rather than leaving those buffers
+        // to the finalizer when the workspace is cleared or a new image is loaded.
+        DisposeAnnotations(_annotations);
         _annotations.Clear();
 
         if (resetHistory)
@@ -1259,6 +1262,11 @@ public class EditorCore : IDisposable
         // Restore annotation list
         _annotations.AddRange(memento.Annotations);
 
+        // Ownership of the memento's annotations has transferred to the editor. Detach them
+        // before any event handlers run so an exception cannot cause the memento to dispose
+        // annotations that are now live.
+        memento.DetachAnnotations();
+
         // If memento has a canvas bitmap, restore it (for crop/cutout undo)
         if (memento.Canvas != null)
         {
@@ -1569,17 +1577,23 @@ public class EditorCore : IDisposable
     {
         _history?.Dispose();
 
-        foreach (Annotation annotation in _annotations)
+        DisposeAnnotations(_annotations);
+        _annotations.Clear();
+        _selectedAnnotation = null;
+        _currentAnnotation = null;
+        SourceImage?.Dispose();
+        SourceImage = null;
+    }
+
+    private static void DisposeAnnotations(IEnumerable<Annotation> annotations)
+    {
+        foreach (Annotation annotation in annotations)
         {
             if (annotation is IDisposable disposable)
             {
                 disposable.Dispose();
             }
         }
-
-        _annotations.Clear();
-        SourceImage?.Dispose();
-        SourceImage = null;
     }
 
     #endregion

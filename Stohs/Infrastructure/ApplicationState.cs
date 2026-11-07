@@ -34,8 +34,9 @@ namespace Stohs;
 internal static class ApplicationState
 {
     private static ApplicationConfig? _settings;
-    private static UploadersConfig? _uploadersConfig;
+    private static volatile UploadersConfig? _uploadersConfig;
     private static HotkeysConfig? _hotkeysConfig;
+    private static volatile HistoryManagerSQLite? _historyManager;
 
     internal static ApplicationConfig Settings
     {
@@ -48,11 +49,26 @@ internal static class ApplicationState
 
     internal static UploadersConfig UploadersConfig
     {
-        get => _uploadersConfig ?? throw new InvalidOperationException("Uploader settings have not been loaded.");
+        // Uploader settings are only required by upload flows. Loading them on
+        // first use keeps the potentially large JSON file and its DPAPI setup
+        // out of the startup path.
+        get => SettingManager.EnsureUploadersConfigLoaded();
         set => _uploadersConfig = value;
     }
 
-    internal static UploadersConfig? UploadersConfigOrNull => _uploadersConfig;
+    /// <summary>
+    /// Uploader settings when they have already been loaded. Shutdown and save
+    /// paths use this so they never force a lazy load just to write defaults.
+    /// </summary>
+    internal static UploadersConfig? UploadersConfigIfLoaded => _uploadersConfig;
+
+    /// <summary>
+    /// Uploader settings for callers that treat a missing config as "not ready".
+    /// Loads on first use once application settings are available so optional
+    /// flows such as custom uploader import keep working after startup.
+    /// </summary>
+    internal static UploadersConfig? UploadersConfigOrNull =>
+        _uploadersConfig ?? (SettingsOrNull != null ? SettingManager.EnsureUploadersConfigLoaded() : null);
 
     internal static HotkeysConfig HotkeysConfig
     {
@@ -61,7 +77,20 @@ internal static class ApplicationState
     }
 
     internal static HotkeysConfig? HotkeysConfigOrNull => _hotkeysConfig;
-    internal static HistoryManagerSQLite? HistoryManager { get; set; }
+
+    /// <summary>
+    /// History is only needed when a task result is recorded or a history
+    /// window is opened. The SQLite database is opened lazily on first use.
+    /// </summary>
+    internal static HistoryManagerSQLite HistoryManager
+    {
+        get => SettingManager.EnsureHistoryManager();
+        set => _historyManager = value;
+    }
+
+    /// <summary>History manager when it is already open, without opening SQLite.</summary>
+    internal static HistoryManagerSQLite? HistoryManagerIfLoaded => _historyManager;
+
     internal static HotkeyManager? HotkeyManager { get; set; }
     internal static WatchFolderManager? WatchFolderManager { get; set; }
     internal static StohsUpdateManager UpdateManager { get; set; } = null!;

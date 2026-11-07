@@ -49,6 +49,15 @@ namespace Stohs.ImageEditor.Integration
 
         public static void Initialize()
         {
+            // Avalonia styles are UI-thread objects. Callers such as the async
+            // annotation worker can reach this from a background thread, so
+            // marshal before touching Application.Styles.
+            if (!Dispatcher.UIThread.CheckAccess())
+            {
+                Dispatcher.UIThread.Invoke(Initialize);
+                return;
+            }
+
             Avalonia.Application application = Avalonia.Application.Current ??
                 throw new InvalidOperationException("Avalonia must be initialized before the image editor integration.");
 
@@ -90,12 +99,12 @@ namespace Stohs.ImageEditor.Integration
         private static SKBitmap? ShowEditorDialogCore(SKBitmap? imageBitmap, ImageEditorOptions options, ImageEditorCallbacks? events,
             bool taskMode, string? imageFilePath, bool openBackgroundPanel, bool suppressAutoCopyImageToClipboard)
         {
-            Initialize();
-
             TaskCompletionSource<SKBitmap?> tcs = new TaskCompletionSource<SKBitmap?>();
 
             Dispatcher.UIThread.Post(() =>
             {
+                Initialize();
+
                 EditorWindow window = new EditorWindow(options);
 
                 if (window.DataContext is MainViewModel vm)

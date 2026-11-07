@@ -45,6 +45,14 @@ internal sealed class ThumbnailItemViewModel : INotifyPropertyChanged, IDisposab
 {
     private int _refreshVersion;
     private Bitmap? _thumbnail;
+    private string? _thumbnailSourcePath;
+    private DateTime _thumbnailSourceWriteTimeUtc;
+    private long _thumbnailSourceLength;
+    private int _thumbnailWidth;
+    private int _thumbnailHeight;
+    private string? _pendingThumbnailSourcePath;
+    private int _pendingThumbnailWidth;
+    private int _pendingThumbnailHeight;
     private bool _isSelected;
     private string _title = string.Empty;
     private string _status = string.Empty;
@@ -194,6 +202,37 @@ internal sealed class ThumbnailItemViewModel : INotifyPropertyChanged, IDisposab
         StartThumbnailRefresh(null, image);
     }
 
+    /// <summary>
+    /// Creates the small Avalonia preview while the source bitmap is still owned by the
+    /// ImageReady event. This avoids a second full-resolution copy in the main window.
+    /// </summary>
+    public static Bitmap CreateThumbnailPreview(DrawingBitmap image)
+    {
+        return BitmapConversionHelpers.CreatePreview(image,
+            new Avalonia.PixelSize(Math.Max(96, ApplicationState.Settings.ThumbnailSize.Width),
+                Math.Max(72, ApplicationState.Settings.ThumbnailSize.Height)));
+    }
+
+    /// <summary>
+    /// Takes ownership of an already-created preview and invalidates any pending file decode.
+    /// </summary>
+    public void RefreshFromPreview(Bitmap preview)
+    {
+        RefreshMetadata();
+
+        _refreshVersion++;
+        _pendingThumbnailSourcePath = null;
+        _pendingThumbnailWidth = 0;
+        _pendingThumbnailHeight = 0;
+        _thumbnailSourcePath = null;
+        _thumbnailSourceWriteTimeUtc = default;
+        _thumbnailSourceLength = 0;
+        _thumbnailWidth = Width;
+        _thumbnailHeight = Height;
+
+        Thumbnail = preview;
+    }
+
     private void RefreshMetadata()
     {
         TaskInfo? info = Task.Info;
@@ -217,28 +256,132 @@ internal sealed class ThumbnailItemViewModel : INotifyPropertyChanged, IDisposab
         OnPropertyChanged(nameof(ShowTitle));
         OnPropertyChanged(nameof(ShowTitleAbove));
         OnPropertyChanged(nameof(ShowTitleBelow));
-        Refresh();
+        RefreshMetadata();
+
+        // Settings refreshes happen for theme/menu updates too. StartThumbnailRefresh only
+        // stats the file and reuses the existing preview when path, size and timestamp match.
+        string? filePath = Task.Info?.FilePath;
+        if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath) &&
+            (FileHelpers.IsImageFile(filePath) || FileHelpers.IsVideoFile(filePath)))
+        {
+            StartThumbnailRefresh(filePath, null);
+        }
     }
 
     private void StartThumbnailRefresh(string? filePath, DrawingBitmap? image)
     {
-        int version = ++_refreshVersion;
         int width = Width;
         int height = Height;
+
+        // TaskChanged fires repeatedly while a task runs. Keep the existing preview when the
+        // source file and thumbnail size have not changed instead of decoding it again, and
+        // coalesce requests while a decode for the same file/size is still in flight.
+        if (image == null && (HasCurrentFileThumbnail(filePath, width, height) ||
+            HasPendingFileThumbnail(filePath, width, height)))
+        {
+            return;
+        }
+
+        int version = ++_refreshVersion;
+        _thumbnailWidth = width;
+        _thumbnailHeight = height;
+
+        if (image == null)
+        {
+            _pendingThumbnailSourcePath = filePath;
+            _pendingThumbnailWidth = width;
+            _pendingThumbnailHeight = height;
+        }
+        else
+        {
+            _pendingThumbnailSourcePath = null;
+        }
+
         _ = RefreshThumbnailAsync(version, width, height, filePath, image);
     }
 
+    private bool HasCurrentFileThumbnail(string? filePath, int width, int height)
+    {
+        if (_thumbnail == null || string.IsNullOrEmpty(filePath) ||
+            _thumbnailWidth != width || _thumbnailHeight != height ||
+            !string.Equals(_thumbnailSourcePath, filePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            FileInfo fileInfo = new(filePath);
+            return fileInfo.LastWriteTimeUtc == _thumbnailSourceWriteTimeUtc &&
+                fileInfo.Length == _thumbnailSourceLength;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private bool HasPendingFileThumbnail(string? filePath, int width, int height) =>
+        !string.IsNullOrEmpty(filePath) &&
+        string.Equals(_pendingThumbnailSourcePath, filePath, StringComparison.OrdinalIgnoreCase) &&
+        _pendingThumbnailWidth == width &&
+        _pendingThumbnailHeight == height;
+
     private async Task RefreshThumbnailAsync(int version, int width, int height, string? filePath, DrawingBitmap? image)
     {
-        Bitmap? bitmap = await System.Threading.Tasks.Task.Run(() => CreateThumbnail(width, height, filePath, image));
+        DateTime sourceWriteTimeUtc = default;
+        long sourceLength = 0;
+
+        if (!string.IsNullOrEmpty(filePath))
+        {
+            try
+            {
+                FileInfo fileInfo = new(filePath);
+                sourceWriteTimeUtc = fileInfo.LastWriteTimeUtc;
+                sourceLength = fileInfo.Length;
+            }
+            catch
+            {
+                // The thumbnail decode below will handle missing/unreadable files.
+            }
+        }
+
+        Bitmap? bitmap = null;
+
+        try
+        {
+            bitmap = await System.Threading.Tasks.Task.Run(() => CreateThumbnail(width, height, filePath, image));
+        }
+        catch (Exception e)
+        {
+            // CreateThumbnail disposes the owned bitmap; keep the item retryable on the next
+            // TaskChanged instead of leaving a permanently pending request.
+            DebugHelper.WriteException(e);
+            image?.Dispose();
+        }
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version == _refreshVersion)
             {
+                _pendingThumbnailSourcePath = null;
+
                 if (bitmap != null)
                 {
                     Thumbnail = bitmap;
+
+                    if (string.IsNullOrEmpty(filePath))
+                    {
+                        _thumbnailSourcePath = null;
+                        _thumbnailSourceWriteTimeUtc = default;
+                        _thumbnailSourceLength = 0;
+                    }
+                    else
+                    {
+                        _thumbnailSourcePath = filePath;
+                        _thumbnailSourceWriteTimeUtc = sourceWriteTimeUtc;
+                        _thumbnailSourceLength = sourceLength;
+                    }
                 }
             }
             else
@@ -260,7 +403,18 @@ internal sealed class ThumbnailItemViewModel : INotifyPropertyChanged, IDisposab
             if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath) && FileHelpers.IsImageFile(filePath))
             {
                 using FileStream stream = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                return Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.HighQuality);
+                Bitmap decoded = Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.HighQuality);
+
+                // DecodeToWidth only bounds the width. Tall captures would otherwise retain a
+                // very large preview; fall back to height-bounded decoding for those.
+                if (decoded.PixelSize.Height <= height)
+                {
+                    return decoded;
+                }
+
+                decoded.Dispose();
+                stream.Position = 0;
+                return Bitmap.DecodeToHeight(stream, height, BitmapInterpolationMode.HighQuality);
             }
 
             if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath) && FileHelpers.IsVideoFile(filePath))
@@ -299,6 +453,17 @@ internal sealed class ThumbnailItemViewModel : INotifyPropertyChanged, IDisposab
         _refreshVersion++;
         Thumbnail?.Dispose();
         _thumbnail = null;
+        _thumbnailSourcePath = null;
+        _thumbnailSourceWriteTimeUtc = default;
+        _thumbnailSourceLength = 0;
+        _thumbnailWidth = 0;
+        _thumbnailHeight = 0;
+        _pendingThumbnailSourcePath = null;
+        _pendingThumbnailWidth = 0;
+        _pendingThumbnailHeight = 0;
+
+        // Drop binding/event subscribers so a removed item cannot be kept alive by its view.
+        PropertyChanged = null;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -36,6 +36,17 @@ namespace Stohs.ImageEditor.Presentation.ViewModels
             _disposed = true;
             (ToolbarAdapter as IDisposable)?.Dispose();
             _editorCore = null;
+
+            // Host callbacks (ImageEditorIntegration) capture the EditorWindow. Drop them so a
+            // retained view model can never keep a closed window alive.
+            _copyRequested = null;
+            _saveRequested = null;
+            _saveAsRequested = null;
+            _printRequested = null;
+            _pinRequested = null;
+            _uploadRequested = null;
+            CloseRequested = null;
+
             ModalContent = null;
             IsModalOpen = false;
             var resources = new HashSet<IDisposable>(ReferenceEqualityComparer.Instance);

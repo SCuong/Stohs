@@ -247,6 +247,22 @@ AfterCaptureWindow, editor auto-copy and hotkey inherit/override. The clipboard
 assertions use a sentinel image plus sequence number, dimensions and pixel hash
 so an old clipboard image cannot be mistaken for a new capture.
 
+## Performance optimization
+
+Startup, idle, capture and editor memory/CPU were measured before and after
+lazy-loading and lifecycle fixes. Startup improved from 1214 ms to 1099 ms;
+fresh idle WS dropped from 208.6 MB to 157.9 MB at 60 s, managed assemblies from
+97 to 85 and timers from 4 to 2. Idle CPU remains noise-level (0.013–0.043% of
+12 cores). Capture/editor working set improved, but heavy stress retention is
+not proven improved: after 10 captures + 3 editor cycles the app stabilizes
+around 382 MB WS / 464 MB private with only ~16.7 MB live managed heap, so most
+retained memory is native/allocator high-water. No retention target is claimed.
+
+Verification: [`perf-audit.md`](perf-audit.md), [`perf-baseline.md`](perf-baseline.md),
+[`perf-optimization.md`](perf-optimization.md) and `artifacts/perf/`.
+Regression: after-capture copy 192/192 PASS, simplified UI PASS, region capture
+10/10 PASS, UI smoke PASS, removed-capture features 8/8 PASS.
+
 ## Release artifact
 
 The first portable release was built from this tree:

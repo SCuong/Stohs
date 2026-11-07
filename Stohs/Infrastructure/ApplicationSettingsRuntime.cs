@@ -84,7 +84,10 @@ internal static class ApplicationSettingsRuntime
 
         ApplicationState.UpdateManager.AllowAutoUpdate = !SystemOptions.DisableUpdateCheck && settings.AutoCheckUpdate;
         ApplicationState.UpdateManager.UpdateChannel = settings.UpdateChannel;
-        ApplicationState.UpdateManager.ConfigureAutoUpdate();
+        // Do not start the update timer (and its immediate network request)
+        // while the main window is still being created. The first check runs
+        // shortly after startup, and later setting changes still apply here.
+        ApplicationState.UpdateManager.ConfigureAutoUpdateDeferred();
 
         MainWindowIntegration.SetTitle(ApplicationInfo.Title);
         MainWindowIntegration.SetTrayVisible(settings.ShowTray);

@@ -442,6 +442,19 @@ namespace Stohs.ImageEditor.Presentation.Views
             var canvas = this.FindControl<Canvas>("AnnotationCanvas");
             if (canvas == null) return;
 
+            // Keep the old tags long enough to dispose annotations that the core no longer
+            // owns (removed by undo/redo, crop or an image mutation). Image annotations hold
+            // native bitmaps, so dropping the controls alone leaks until finalization.
+            HashSet<Annotation> previousAnnotations = new(ReferenceEqualityComparer.Instance);
+            foreach (Control control in canvas.Children.OfType<Control>())
+            {
+                if (control.Tag is Annotation annotation)
+                {
+                    previousAnnotations.Add(annotation);
+                }
+            }
+
+            ReleaseAnnotationDisplayBitmaps();
             canvas.Children.Clear();
             _selectionController.ClearSelection();
 
@@ -454,6 +467,15 @@ namespace Stohs.ImageEditor.Presentation.Views
                 {
                     canvas.Children.Add(shape);
 
+                }
+            }
+
+            HashSet<Annotation> liveAnnotations = new(_editorCore.Annotations, ReferenceEqualityComparer.Instance);
+            foreach (Annotation annotation in previousAnnotations)
+            {
+                if (!liveAnnotations.Contains(annotation))
+                {
+                    (annotation as IDisposable)?.Dispose();
                 }
             }
 

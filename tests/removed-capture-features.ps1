@@ -207,6 +207,23 @@ try {
         if ($text.Current.Name) { $textNames += $text.Current.Name }
     }
 
+    # The hotkey panel is populated asynchronously during startup. Wait for the
+    # expected region hotkey instead of failing on a single early snapshot.
+    if ($textNames -notcontains 'Ctrl + Print Screen') {
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+            $texts = Get-Texts $mainWindow
+            $textNames = @()
+            foreach ($text in $texts) {
+                if ($text.Current.Name) { $textNames += $text.Current.Name }
+            }
+            if ($textNames -contains 'Ctrl + Print Screen') {
+                break
+            }
+        }
+    }
+
     $removedGesturePatterns = @(
         '^Print Screen$',
         '^Alt \+ Print Screen$'
@@ -292,7 +309,8 @@ try {
             $taskCombo = $null
             foreach ($button in $buttons) {
                 $buttonRect = $button.Current.BoundingRectangle
-                if ($buttonRect.Width -gt 400 -and $buttonRect.Height -gt 30 -and $buttonRect.Height -lt 60) {
+                if ($buttonRect.Width -gt 100 -and $buttonRect.Width -lt 500 -and
+                    $buttonRect.Height -ge 30 -and $buttonRect.Height -lt 60) {
                     $taskCombo = $button
                     break
                 }

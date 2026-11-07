@@ -25,9 +25,9 @@
 
 #nullable enable
 
+using Avalonia.Threading;
 using Stohs.AvaloniaUI.Integration;
 using Stohs.HelpersLib;
-using Stohs.ImageEditor.Integration;
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -100,7 +100,6 @@ internal static class Program
         StartupOptions.IgnoreHotkeyWarning = ApplicationCommandLine.IsCommandPresent("NoHotkeys");
 
         PersonalPathManager.CreateApplicationFolders();
-        FileTypeRegistration.RegisterMissingExtensions();
         ApplicationDiagnostics.WriteStartupFlags();
 
         DebugHelper.WriteLine("Avalonia application initializing.");
@@ -110,7 +109,8 @@ internal static class Program
         SettingManager.LoadInitialSettings();
         ApplicationState.UpdateManager = new StohsUpdateManager();
         LanguageHelper.ChangeLanguage(ApplicationState.Settings.Language);
-        CleanupManager.CleanupAsync();
+        // Registry association writes and temp/backup cleanup are deferred
+        // until after the main window is visible (see ScheduleDeferredStartupWork).
 
         DebugHelper.WriteLine("Avalonia application starting.");
         AvaloniaBootstrapper.Run();
@@ -120,7 +120,9 @@ internal static class Program
 
     private static async Task StartApplicationAsync()
     {
-        ImageEditorIntegration.Initialize();
+        // ImageEditorIntegration.Initialize is intentionally not called here.
+        // Region capture, the image editor and the toolbar customization UI call
+        // it on first use, so its styles do not have to load during startup.
 
         if (ApplicationState.Settings.ShowStartScreen)
         {
@@ -158,6 +160,33 @@ internal static class Program
             TaskHelpers.OpenActionsToolbar();
         }
 
+        ScheduleDeferredStartupWork();
         DebugHelper.WriteLine("Hotkey host init finished.");
+    }
+
+    private static void ScheduleDeferredStartupWork()
+    {
+        // File-association registry writes and temp/backup cleanup are not
+        // required to show the main window, capture, save, copy or register
+        // hotkeys. Run them on the thread pool once the UI is idle so they do
+        // not compete with startup I/O or assembly loading.
+        Dispatcher.UIThread.Post(() =>
+        {
+            _ = Task.Run(() =>
+            {
+                DebugHelper.WriteLine("Deferred startup work started.");
+
+                try
+                {
+                    FileTypeRegistration.RegisterMissingExtensions();
+                }
+                catch (Exception e)
+                {
+                    DebugHelper.WriteException(e);
+                }
+
+                CleanupManager.CleanupAsync();
+            });
+        }, DispatcherPriority.ApplicationIdle);
     }
 }

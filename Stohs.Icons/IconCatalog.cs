@@ -28,10 +28,20 @@ namespace Stohs.Icons;
 /// <summary>Finds a Stohs icon by its key, a constant of one of the icon sets, such as <see cref="AppIcons"/>.</summary>
 public static class IconCatalog
 {
+    private static readonly Lock IconsLock = new();
     private static readonly Lock LegacyLock = new();
-    private static Dictionary<string, VectorIcon>? _icons;
+    private static readonly Dictionary<string, VectorIcon> Icons = new(StringComparer.Ordinal);
+    private static readonly HashSet<IconSet> LoadedIconSets = [];
     private static readonly Dictionary<string, VectorIcon?> LegacyIconCache = new(StringComparer.Ordinal);
     private static IconPack _pack;
+
+    private enum IconSet
+    {
+        App,
+        ImageEditor,
+        PhotoEditor,
+        ImageEffect
+    }
 
     /// <summary>Raised on the thread that sets <see cref="Pack"/> when it changes, so shown icons can be found again.</summary>
     public static event EventHandler? PackChanged;
@@ -61,15 +71,82 @@ public static class IconCatalog
             return null;
         }
 
-        // Built on first use: geometries need the platform's render interface.
-        _icons ??= CreateIcons();
+        // Built on first use: geometries need the platform's render interface. The app
+        // icons are needed by the main window and tray; the editor, photo editor and
+        // effect sets are only built when one of their keys is first requested.
+        VectorIcon? icon = null;
 
-        if (!_icons.TryGetValue(key, out VectorIcon? icon))
+        lock (IconsLock)
+        {
+            EnsureIconSetLoaded(IconSet.App);
+
+            if (!Icons.TryGetValue(key, out icon))
+            {
+                IconSet? iconSet = GetIconSet(key);
+
+                if (iconSet != null)
+                {
+                    EnsureIconSetLoaded(iconSet.Value);
+                    Icons.TryGetValue(key, out icon);
+                }
+            }
+        }
+
+        if (icon == null)
         {
             return null;
         }
 
         return pack == IconPack.Legacy ? FindLegacy(key, icon) ?? icon : icon;
+    }
+
+    private static IconSet? GetIconSet(string key)
+    {
+        // The key prefixes are the ones defined by the icon set classes. They are disjoint,
+        // so a key only ever belongs to one set.
+        if (key.StartsWith("image-editor/", StringComparison.Ordinal))
+        {
+            return IconSet.ImageEditor;
+        }
+
+        if (key.StartsWith("photo-editor/", StringComparison.Ordinal))
+        {
+            return IconSet.PhotoEditor;
+        }
+
+        if (key.StartsWith("image-effect/", StringComparison.Ordinal))
+        {
+            return IconSet.ImageEffect;
+        }
+
+        return null;
+    }
+
+    private static void EnsureIconSetLoaded(IconSet set)
+    {
+        if (LoadedIconSets.Contains(set))
+        {
+            return;
+        }
+
+        IEnumerable<IconGroup> groups = set switch
+        {
+            IconSet.App => AppIconDefinitions.CreateGroups(),
+            IconSet.ImageEditor => ImageEditorIconDefinitions.CreateGroups(),
+            IconSet.PhotoEditor => PhotoEditorIconDefinitions.CreateGroups(),
+            IconSet.ImageEffect => ImageEffectIconDefinitions.CreateGroups(),
+            _ => []
+        };
+
+        foreach (IconGroup group in groups)
+        {
+            foreach ((string key, VectorIcon icon) in group)
+            {
+                Icons.Add(key, icon);
+            }
+        }
+
+        LoadedIconSets.Add(set);
     }
 
     private static VectorIcon? FindLegacy(string key, VectorIcon modern)
@@ -84,28 +161,5 @@ public static class IconCatalog
 
             return icon;
         }
-    }
-
-    private static Dictionary<string, VectorIcon> CreateIcons()
-    {
-        Dictionary<string, VectorIcon> icons = new(StringComparer.Ordinal);
-
-        IEnumerable<IconGroup> groups =
-        [
-            .. ImageEditorIconDefinitions.CreateGroups(),
-            .. PhotoEditorIconDefinitions.CreateGroups(),
-            .. AppIconDefinitions.CreateGroups(),
-            .. ImageEffectIconDefinitions.CreateGroups()
-        ];
-
-        foreach (IconGroup group in groups)
-        {
-            foreach ((string key, VectorIcon icon) in group)
-            {
-                icons.Add(key, icon);
-            }
-        }
-
-        return icons;
     }
 }

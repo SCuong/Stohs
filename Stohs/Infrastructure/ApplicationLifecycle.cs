@@ -86,6 +86,7 @@ internal static class ApplicationLifecycle
         DebugHelper.WriteLine("Stohs closing.");
         ApplicationState.WatchFolderManager?.Dispose();
         ApplicationState.WatchFolderManager = null;
+        ApplicationState.UpdateManager?.Dispose();
         SettingManager.HistoryClose();
         SettingManager.SaveAllSettings();
         DebugHelper.WriteLine("Stohs closed.");

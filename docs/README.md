@@ -18,6 +18,9 @@
 | [`removed-capture-features.md`](removed-capture-features.md) | Fullscreen, active-window, transparent-region and last-region capture removed from UI, menus, hotkeys and saved config |
 | [`simplified-ui.md`](simplified-ui.md) | Dedicated screenshot-app navigation, home screen and upload removal |
 | [`after-capture-copy-regression.md`](after-capture-copy-regression.md) | After-capture copy/save checkbox correctness, editor auto-copy and regression matrix |
+| [`perf-audit.md`](perf-audit.md) | Source audit of idle RAM/CPU, timers, caches, bitmaps and startup work |
+| [`perf-baseline.md`](perf-baseline.md) | Baseline startup/idle/capture/editor measurements and profiling |
+| [`perf-optimization.md`](perf-optimization.md) | Performance changes, before/after numbers, regression results and follow-ups |
 
 ## Related top-level files
 

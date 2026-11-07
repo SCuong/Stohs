@@ -1367,6 +1367,8 @@ namespace Stohs
 
                 Bitmap bmp = SkiaImageHelpers.LoadImage(filePath);
 
+                // AnnotateImageAsync takes ownership of the loaded bitmap and disposes it
+                // once the editor closes.
                 AnnotateImageAsync(bmp, filePath, taskSettings);
             }
             else
@@ -1381,7 +1383,25 @@ namespace Stohs
 
             worker.DoWork += () =>
             {
-                bmp = AnnotateImage(bmp, filePath, taskSettings);
+                Bitmap sourceImage = bmp;
+                bmp = null;
+                Bitmap editedImage = null;
+
+                try
+                {
+                    editedImage = AnnotateImage(sourceImage, filePath, taskSettings);
+                }
+                finally
+                {
+                    // AnnotateImage returns a new bitmap; the source bitmap was loaded by the
+                    // caller and is no longer needed after the editor closes.
+                    if (!ReferenceEquals(sourceImage, editedImage))
+                    {
+                        sourceImage?.Dispose();
+                    }
+                }
+
+                bmp = editedImage;
             };
 
             worker.Completed += () =>
@@ -1467,7 +1487,10 @@ namespace Stohs
 
             if (bmp != null)
             {
-                using SKBitmap skBitmap = CopyBitmapForEditor(bmp);
+                // ShowEditorDialog takes ownership of this copy (MainViewModel.UpdatePreview) and
+                // disposes it when the editor window closes. Disposing it here as well would be a
+                // double dispose of the bitmap the view model still owns.
+                SKBitmap skBitmap = CopyBitmapForEditor(bmp);
                 skBitmapResult = ImageEditorIntegration.ShowEditorDialog(skBitmap, taskSettings.ToolsSettingsReference.ImageEditorOptions,
                     events, taskMode, filePath, openBackgroundPanel, suppressAutoCopyImageToClipboard);
             }
@@ -1479,10 +1502,9 @@ namespace Stohs
 
             if (skBitmapResult != null)
             {
-                using (skBitmapResult)
-                {
-                    bmpResult = skBitmapResult.Copy();
-                }
+                // ShowEditorDialog returns an independent bitmap owned by the caller.
+                // Transfer it directly instead of making another full-size copy.
+                bmpResult = skBitmapResult;
             }
 
             return bmpResult;

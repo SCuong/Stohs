@@ -86,6 +86,9 @@ namespace Stohs.ImageEditor.Presentation.Views
             base.OnClosed(e);
             this.FindControl<EditorView>("EditorViewControl")?.DisposeWorkspace();
             _viewModel.Dispose();
+
+            // Release the view model and its bitmap references from the closed visual tree.
+            DataContext = null;
         }
 
         private void InitializeComponent()

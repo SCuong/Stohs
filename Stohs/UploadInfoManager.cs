@@ -77,6 +77,15 @@ namespace Stohs
             }
         }
 
+        /// <summary>
+        /// Releases the snapshot of selected tasks. Each UploadInfoStatus keeps its WorkerTask
+        /// alive, so it must be dropped when that task is removed from the task list.
+        /// </summary>
+        public void ClearSelectedItems()
+        {
+            SelectedItems = null;
+        }
+
         private void CopyTexts(IEnumerable<string> texts)
         {
             if (texts != null && texts.Count() > 0)

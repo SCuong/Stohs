@@ -62,7 +62,6 @@ public partial class NotificationWindow : Window
 
     private readonly DispatcherTimer _durationTimer;
     private readonly DispatcherTimer _fadeTimer;
-    private readonly DispatcherTimer _hoverTimer;
     private readonly Stopwatch _fadeStopwatch = new();
     private NotificationWindowConfig? _config;
     private Bitmap? _previewBitmap;
@@ -86,8 +85,9 @@ public partial class NotificationWindow : Window
         _durationTimer.Tick += OnDurationElapsed;
         _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _fadeTimer.Tick += OnFadeTick;
-        _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-        _hoverTimer.Tick += OnHoverTick;
+
+        NotificationCard.PointerEntered += OnCardPointerEntered;
+        NotificationCard.PointerExited += OnCardPointerExited;
 
         Opened += OnOpened;
         Closed += OnClosed;
@@ -165,6 +165,7 @@ public partial class NotificationWindow : Window
         if (IsVisible)
         {
             Dispatcher.UIThread.Post(PositionWindow, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(UpdatePointerInside, DispatcherPriority.Loaded);
         }
 
         if (config.Duration <= 0)
@@ -328,8 +329,8 @@ public partial class NotificationWindow : Window
 
     private void OnOpened(object? sender, EventArgs e)
     {
-        _hoverTimer.Start();
         Dispatcher.UIThread.Post(PositionWindow, DispatcherPriority.Loaded);
+        // One-shot sync for the case where the toast appears under a stationary pointer.
         Dispatcher.UIThread.Post(UpdatePointerInside, DispatcherPriority.Loaded);
     }
 
@@ -418,22 +419,12 @@ public partial class NotificationWindow : Window
         }
     }
 
-    private void OnHoverTick(object? sender, EventArgs e) => UpdatePointerInside();
+    private void OnCardPointerEntered(object? sender, PointerEventArgs e) => SetPointerInside(true);
 
-    private void UpdatePointerInside()
+    private void OnCardPointerExited(object? sender, PointerEventArgs e) => SetPointerInside(false);
+
+    private void SetPointerInside(bool isInside)
     {
-        if (!IsVisible || NotificationCard.Bounds.Width <= 0 || NotificationCard.Bounds.Height <= 0)
-        {
-            return;
-        }
-
-        PixelPoint topLeft = NotificationCard.PointToScreen(default);
-        PixelPoint bottomRight = NotificationCard.PointToScreen(
-            new Point(NotificationCard.Bounds.Width, NotificationCard.Bounds.Height));
-        System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
-        bool isInside = cursor.X >= topLeft.X && cursor.X < bottomRight.X &&
-            cursor.Y >= topLeft.Y && cursor.Y < bottomRight.Y;
-
         if (isInside == _pointerInside)
         {
             return;
@@ -457,6 +448,25 @@ public partial class NotificationWindow : Window
                 StartFade();
             }
         }
+    }
+
+    // Used once when the toast opens or after a file drag ends, when no pointer event
+    // may have been raised. Normal hover tracking is event-driven.
+    private void UpdatePointerInside()
+    {
+        if (!IsVisible || NotificationCard.Bounds.Width <= 0 || NotificationCard.Bounds.Height <= 0)
+        {
+            return;
+        }
+
+        PixelPoint topLeft = NotificationCard.PointToScreen(default);
+        PixelPoint bottomRight = NotificationCard.PointToScreen(
+            new Point(NotificationCard.Bounds.Width, NotificationCard.Bounds.Height));
+        System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
+        bool isInside = cursor.X >= topLeft.X && cursor.X < bottomRight.X &&
+            cursor.Y >= topLeft.Y && cursor.Y < bottomRight.Y;
+
+        SetPointerInside(isInside);
     }
 
     private void UpdateHoverState(bool isHovered)
@@ -684,7 +694,6 @@ public partial class NotificationWindow : Window
     {
         _durationTimer.Stop();
         _fadeTimer.Stop();
-        _hoverTimer.Stop();
         _previewBitmap?.Dispose();
         _previewBitmap = null;
         _config?.Dispose();

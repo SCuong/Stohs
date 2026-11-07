@@ -31,6 +31,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Bitmap = SkiaSharp.SKBitmap;
 
@@ -48,7 +49,14 @@ namespace Stohs
         public static RecentTaskManager RecentManager { get; } = new RecentTaskManager();
         public static bool IsBusy => Tasks.Count > 0 && Tasks.Any(task => task.IsBusy);
 
+        private const int ProgressUiIntervalMs = 100;
+
+        private static readonly object progressUiLock = new object();
+        private static readonly HashSet<WorkerTask> pendingProgressTasks = new HashSet<WorkerTask>();
+        private static Timer progressUiTimer;
+        private static bool progressUiTimerArmed;
         private static int lastIconStatus = -1;
+        private static int lastProgressValue = -1;
 
         public static void Start(WorkerTask task)
         {
@@ -134,7 +142,8 @@ namespace Stohs
 
         private static void Task_ImageReady(WorkerTask task, Bitmap image)
         {
-            TaskChanged?.Invoke(task);
+            // The image-ready handler in MainWindow refreshes the thumbnail item itself,
+            // so firing TaskChanged here only duplicates the refresh.
             TaskImageReady?.Invoke(task, image);
         }
 
@@ -153,8 +162,68 @@ namespace Stohs
         {
             if (task.Status == TaskStatus.Working)
             {
-                UpdateProgressUI();
-                TaskChanged?.Invoke(task);
+                QueueProgressUiUpdate(task);
+            }
+        }
+
+        /// <summary>
+        /// Coalesces progress events to about 10 updates per second. Uploaders can report
+        /// progress hundreds of times per second; each update rebuilds the tray icon and
+        /// posts a thumbnail refresh to the UI thread.
+        /// </summary>
+        private static void QueueProgressUiUpdate(WorkerTask task)
+        {
+            lock (progressUiLock)
+            {
+                pendingProgressTasks.Add(task);
+
+                if (!progressUiTimerArmed)
+                {
+                    progressUiTimerArmed = true;
+                    progressUiTimer ??= new Timer(_ => FlushProgressUi(), null, Timeout.Infinite, Timeout.Infinite);
+                    progressUiTimer.Change(ProgressUiIntervalMs, Timeout.Infinite);
+                }
+            }
+        }
+
+        private static void FlushProgressUi()
+        {
+            WorkerTask[] tasks;
+
+            lock (progressUiLock)
+            {
+                tasks = pendingProgressTasks.ToArray();
+                pendingProgressTasks.Clear();
+            }
+
+            try
+            {
+                if (tasks.Length > 0)
+                {
+                    UpdateProgressUI();
+
+                    foreach (WorkerTask task in tasks)
+                    {
+                        TaskChanged?.Invoke(task);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                DebugHelper.WriteException(e);
+            }
+            finally
+            {
+                lock (progressUiLock)
+                {
+                    progressUiTimerArmed = false;
+
+                    if (pendingProgressTasks.Count > 0)
+                    {
+                        progressUiTimerArmed = true;
+                        progressUiTimer.Change(ProgressUiIntervalMs, Timeout.Infinite);
+                    }
+                }
             }
         }
 
@@ -320,18 +389,19 @@ namespace Stohs
 
         public static void UpdateProgressUI()
         {
+            WorkerTask[] tasks = Tasks.ToArray();
             bool isTasksWorking = false;
             double averageProgress = 0;
 
-            IEnumerable<WorkerTask> workingTasks = Tasks.Where(x => x != null && x.Status == TaskStatus.Working && x.Info != null);
+            IEnumerable<WorkerTask> workingTasks = tasks.Where(x => x != null && x.Status == TaskStatus.Working && x.Info != null);
 
-            if (workingTasks.Count() > 0)
+            if (workingTasks.Any())
             {
                 isTasksWorking = true;
 
                 workingTasks = workingTasks.Where(x => x.Info.Progress != null);
 
-                if (workingTasks.Count() > 0)
+                if (workingTasks.Any())
                 {
                     averageProgress = workingTasks.Average(x => x.Info.Progress.Percentage);
                 }
@@ -339,13 +409,24 @@ namespace Stohs
 
             if (isTasksWorking)
             {
+                int progress = (int)averageProgress;
+
+                // Title, tray icon and taskbar only change when the whole percentage changes.
+                if (progress == lastProgressValue)
+                {
+                    return;
+                }
+
+                lastProgressValue = progress;
+
                 string title = string.Format("{0} - {1:0.0}%", ApplicationInfo.Title, averageProgress);
                 MainWindowIntegration.SetTitle(title);
-                UpdateTrayIcon((int)averageProgress);
-                TaskbarManager.SetProgressValue((int)averageProgress);
+                UpdateTrayIcon(progress);
+                TaskbarManager.SetProgressValue(progress);
             }
-            else
+            else if (lastProgressValue != -1)
             {
+                lastProgressValue = -1;
                 MainWindowIntegration.SetTitle(ApplicationInfo.Title);
                 UpdateTrayIcon();
                 TaskbarManager.SetProgressState(TaskbarProgressBarStatus.NoProgress);

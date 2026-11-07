@@ -109,10 +109,11 @@ namespace Stohs
 
         private static ApplicationConfig Settings { get => ApplicationState.SettingsOrNull; set => ApplicationState.Settings = value; }
         private static TaskSettings DefaultTaskSettings { get => ApplicationState.DefaultTaskSettings; set => ApplicationState.DefaultTaskSettings = value; }
-        private static UploadersConfig UploadersConfig { get => ApplicationState.UploadersConfigOrNull; set => ApplicationState.UploadersConfig = value; }
+        private static UploadersConfig UploadersConfigIfLoaded => ApplicationState.UploadersConfigIfLoaded;
         private static HotkeysConfig HotkeysConfig { get => ApplicationState.HotkeysConfigOrNull; set => ApplicationState.HotkeysConfig = value; }
 
-        private static ManualResetEvent uploadersConfigResetEvent = new ManualResetEvent(false);
+        private static readonly object uploadersConfigLock = new object();
+        private static readonly object historyLock = new object();
         private static ManualResetEvent hotkeysConfigResetEvent = new ManualResetEvent(false);
 
         public static void LoadInitialSettings()
@@ -121,9 +122,9 @@ namespace Stohs
 
             Task.Run(() =>
             {
-                LoadUploadersConfig();
-                uploadersConfigResetEvent.Set();
-
+                // Uploader settings are intentionally not loaded here. They are
+                // only needed by upload flows and are loaded lazily by
+                // EnsureUploadersConfigLoaded/WaitUploadersConfig.
                 LoadHotkeysConfig();
                 hotkeysConfigResetEvent.Set();
             });
@@ -131,9 +132,36 @@ namespace Stohs
 
         public static void WaitUploadersConfig()
         {
-            if (UploadersConfig == null)
+            EnsureUploadersConfigLoaded();
+        }
+
+        internal static UploadersConfig EnsureUploadersConfigLoaded()
+        {
+            UploadersConfig uploadersConfig = ApplicationState.UploadersConfigIfLoaded;
+
+            if (uploadersConfig != null)
             {
-                uploadersConfigResetEvent.WaitOne();
+                return uploadersConfig;
+            }
+
+            lock (uploadersConfigLock)
+            {
+                uploadersConfig = ApplicationState.UploadersConfigIfLoaded;
+
+                if (uploadersConfig != null)
+                {
+                    return uploadersConfig;
+                }
+
+                if (ApplicationState.SettingsOrNull == null)
+                {
+                    throw new InvalidOperationException("Application settings must be loaded before uploader settings.");
+                }
+
+                LoadUploadersConfigCore(true);
+                DebugHelper.WriteLine("Uploader settings loaded on first use.");
+                return ApplicationState.UploadersConfigIfLoaded ??
+                    throw new InvalidOperationException("Uploader settings could not be loaded.");
             }
         }
 
@@ -155,8 +183,10 @@ namespace Stohs
             ApplicationConfigBackwardCompatibilityTasks();
             Settings.ThemeOptions ??= new ApplicationThemeOptions();
             ThemeManager.Configure(Settings.ThemeOptions);
-            MigrateHistoryFile();
-            HistoryConnect();
+
+            // History is opened lazily on first use (recording a task result,
+            // opening History/Stats, exporting, or importing). This keeps the
+            // SQLite database open and its schema checks out of startup.
         }
 
         private static void Settings_SettingsSaveFailed(Exception e)
@@ -177,11 +207,20 @@ namespace Stohs
 
         public static void LoadUploadersConfig(bool fallbackSupport = true)
         {
-            UploadersConfig = UploadersConfig.Load(UploadersConfigFilePath, BackupFolder, fallbackSupport);
-            UploadersConfig.CreateBackup = true;
-            UploadersConfig.CreateWeeklyBackup = true;
-            UploadersConfig.SupportDPAPIEncryption = true;
-            UploadersConfigBackwardCompatibilityTasks();
+            lock (uploadersConfigLock)
+            {
+                LoadUploadersConfigCore(fallbackSupport);
+            }
+        }
+
+        private static void LoadUploadersConfigCore(bool fallbackSupport)
+        {
+            UploadersConfig uploadersConfig = UploadersConfig.Load(UploadersConfigFilePath, BackupFolder, fallbackSupport);
+            uploadersConfig.CreateBackup = true;
+            uploadersConfig.CreateWeeklyBackup = true;
+            uploadersConfig.SupportDPAPIEncryption = true;
+            UploadersConfigBackwardCompatibilityTasks(uploadersConfig);
+            ApplicationState.UploadersConfig = uploadersConfig;
         }
 
         public static void LoadHotkeysConfig(bool fallbackSupport = true)
@@ -315,15 +354,60 @@ namespace Stohs
 
         public static void HistoryConnect()
         {
-            HistoryClose();
-            ApplicationState.HistoryManager = new HistoryManagerSQLite(AppPaths.HistoryFilePath);
+            lock (historyLock)
+            {
+                HistoryCloseCore();
+                MigrateHistoryFile();
+                ApplicationState.HistoryManager = new HistoryManagerSQLite(AppPaths.HistoryFilePath);
+            }
+        }
+
+        /// <summary>
+        /// Returns the history manager, opening the SQLite database on first
+        /// use. Called from the lazy <see cref="ApplicationState.HistoryManager"/>
+        /// property so history keeps working without being opened at startup.
+        /// </summary>
+        internal static HistoryManagerSQLite EnsureHistoryManager()
+        {
+            HistoryManagerSQLite historyManager = ApplicationState.HistoryManagerIfLoaded;
+
+            if (historyManager != null)
+            {
+                return historyManager;
+            }
+
+            lock (historyLock)
+            {
+                historyManager = ApplicationState.HistoryManagerIfLoaded;
+
+                if (historyManager != null)
+                {
+                    return historyManager;
+                }
+
+                MigrateHistoryFile();
+                historyManager = new HistoryManagerSQLite(AppPaths.HistoryFilePath);
+                ApplicationState.HistoryManager = historyManager;
+                DebugHelper.WriteLine("History database opened on first use.");
+                return historyManager;
+            }
         }
 
         public static void HistoryClose()
         {
-            if (ApplicationState.HistoryManager != null)
+            lock (historyLock)
             {
-                ApplicationState.HistoryManager.Dispose();
+                HistoryCloseCore();
+            }
+        }
+
+        private static void HistoryCloseCore()
+        {
+            HistoryManagerSQLite historyManager = ApplicationState.HistoryManagerIfLoaded;
+
+            if (historyManager != null)
+            {
+                historyManager.Dispose();
                 ApplicationState.HistoryManager = null;
             }
         }
@@ -354,11 +438,11 @@ namespace Stohs
             }
         }
 
-        private static void UploadersConfigBackwardCompatibilityTasks()
+        private static void UploadersConfigBackwardCompatibilityTasks(UploadersConfig uploadersConfig)
         {
-            if (UploadersConfig.CustomUploadersList != null)
+            if (uploadersConfig.CustomUploadersList != null)
             {
-                foreach (CustomUploaderItem cui in UploadersConfig.CustomUploadersList)
+                foreach (CustomUploaderItem cui in uploadersConfig.CustomUploadersList)
                 {
                     try
                     {
@@ -442,9 +526,10 @@ namespace Stohs
                 Settings.Save(ApplicationConfigFilePath);
             }
 
-            if (UploadersConfig != null)
+            UploadersConfig uploadersConfig = UploadersConfigIfLoaded;
+            if (uploadersConfig != null)
             {
-                UploadersConfig.Save(UploadersConfigFilePath);
+                uploadersConfig.Save(UploadersConfigFilePath);
             }
 
             if (HotkeysConfig != null)
@@ -464,9 +549,10 @@ namespace Stohs
 
         public static void SaveUploadersConfigAsync()
         {
-            if (UploadersConfig != null)
+            UploadersConfig uploadersConfig = UploadersConfigIfLoaded;
+            if (uploadersConfig != null)
             {
-                UploadersConfig.SaveAsync(UploadersConfigFilePath);
+                uploadersConfig.SaveAsync(UploadersConfigFilePath);
             }
         }
 
@@ -511,7 +597,7 @@ namespace Stohs
                     msApplicationConfig = Settings.SaveToMemoryStream(false);
                     entries.Add(new ZipEntryInfo(msApplicationConfig, ApplicationConfigFileName));
 
-                    msUploadersConfig = UploadersConfig.SaveToMemoryStream(false);
+                    msUploadersConfig = EnsureUploadersConfigLoaded().SaveToMemoryStream(false);
                     entries.Add(new ZipEntryInfo(msUploadersConfig, UploadersConfigFileName));
 
                     msHotkeysConfig = HotkeysConfig.SaveToMemoryStream(false);
@@ -520,6 +606,9 @@ namespace Stohs
 
                 if (history)
                 {
+                    // Make sure a legacy JSON history has been migrated and the
+                    // SQLite file exists before archiving it.
+                    EnsureHistoryManager();
                     entries.Add(new ZipEntryInfo(AppPaths.HistoryFilePath));
                     HistoryClose();
                 }

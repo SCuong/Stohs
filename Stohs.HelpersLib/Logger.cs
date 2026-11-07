@@ -28,7 +28,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using System.Threading.Tasks;
+using System.Threading;
 
 namespace Stohs.HelpersLib
 {
@@ -45,9 +45,17 @@ namespace Stohs.HelpersLib
         public bool FileWrite { get; set; } = false;
         public string LogFilePath { get; private set; }
 
+        // Keep at most 256 KB of UTF-16 text in memory for the debug log window.
+        private const int MaxBufferedCharacters = 128 * 1024;
+
+        // Batches async writes; each tick appends every queued line with one file open.
+        private const int FlushDelayMilliseconds = 200;
+
         private readonly object loggerLock = new object();
         private ConcurrentQueue<string> messageQueue = new ConcurrentQueue<string>();
         private StringBuilder sbMessages = new StringBuilder();
+        private Timer flushTimer;
+        private int flushScheduled;
 
         public Logger()
         {
@@ -70,35 +78,98 @@ namespace Stohs.HelpersLib
 
         public void ProcessMessageQueue()
         {
-            lock (loggerLock)
+            try
             {
-                while (messageQueue.TryDequeue(out string message))
+                lock (loggerLock)
                 {
-                    if (DebugWrite)
+                    StringBuilder fileBatch = null;
+
+                    while (messageQueue.TryDequeue(out string message))
                     {
-                        Debug.Write(message);
+                        if (DebugWrite)
+                        {
+                            Debug.Write(message);
+                        }
+
+                        if (StringWrite && sbMessages != null)
+                        {
+                            AppendToMessageBuffer(message);
+                        }
+
+                        if (FileWrite && !string.IsNullOrEmpty(LogFilePath))
+                        {
+                            fileBatch ??= new StringBuilder();
+                            fileBatch.Append(message);
+                        }
+
+                        OnMessageAdded(message);
                     }
 
-                    if (StringWrite && sbMessages != null)
-                    {
-                        sbMessages.Append(message);
-                    }
-
-                    if (FileWrite && !string.IsNullOrEmpty(LogFilePath))
+                    if (fileBatch != null && fileBatch.Length > 0)
                     {
                         try
                         {
-                            File.AppendAllText(LogFilePath, message, Encoding.UTF8);
+                            File.AppendAllText(LogFilePath, fileBatch.ToString(), Encoding.UTF8);
                         }
                         catch (Exception e)
                         {
                             Debug.WriteLine(e);
                         }
                     }
-
-                    OnMessageAdded(message);
                 }
             }
+            finally
+            {
+                Interlocked.Exchange(ref flushScheduled, 0);
+
+                if (AsyncWrite && !messageQueue.IsEmpty)
+                {
+                    ScheduleFlush();
+                }
+            }
+        }
+
+        private void AppendToMessageBuffer(string message)
+        {
+            sbMessages.Append(message);
+
+            int excess = sbMessages.Length - MaxBufferedCharacters;
+
+            if (excess <= 0)
+            {
+                return;
+            }
+
+            // Drop whole lines from the start when possible so the buffer starts cleanly.
+            int remove = excess;
+
+            while (remove < sbMessages.Length && sbMessages[remove] != '\n')
+            {
+                remove++;
+            }
+
+            if (remove < sbMessages.Length)
+            {
+                remove++;
+            }
+            else
+            {
+                // A single line larger than the cap: keep its tail.
+                remove = excess;
+            }
+
+            sbMessages.Remove(0, remove);
+        }
+
+        private void ScheduleFlush()
+        {
+            if (Interlocked.CompareExchange(ref flushScheduled, 1, 0) != 0)
+            {
+                return;
+            }
+
+            flushTimer ??= new Timer(_ => ProcessMessageQueue(), null, Timeout.Infinite, Timeout.Infinite);
+            flushTimer.Change(FlushDelayMilliseconds, Timeout.Infinite);
         }
 
         public void Write(string message)
@@ -110,7 +181,7 @@ namespace Stohs.HelpersLib
 
                 if (AsyncWrite)
                 {
-                    Task.Run(() => ProcessMessageQueue());
+                    ScheduleFlush();
                 }
                 else
                 {

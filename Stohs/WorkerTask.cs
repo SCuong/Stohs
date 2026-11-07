@@ -595,7 +595,15 @@ namespace Stohs
                     DebugHelper.WriteLine("Image copied to clipboard before opening the image editor.");
                 }
 
-                Image = TaskHelpers.AnnotateImage(Image, null, Info.TaskSettings, true);
+                Bitmap sourceImage = Image;
+                Image = TaskHelpers.AnnotateImage(sourceImage, null, Info.TaskSettings, true);
+
+                // AnnotateImage returns a new bitmap. The editor's input copy is no longer
+                // needed once it closes, so release the full-size capture immediately.
+                if (!ReferenceEquals(sourceImage, Image))
+                {
+                    sourceImage?.Dispose();
+                }
 
                 if (Image == null)
                 {
@@ -1119,7 +1127,8 @@ namespace Stohs
 
         private void uploader_ProgressChanged(ProgressManager progress)
         {
-            if (progress != null)
+            // Ignore late callbacks from an uploader that finished while this event was queued.
+            if (progress != null && IsWorking)
             {
                 Info.Progress = progress;
 
@@ -1200,9 +1209,43 @@ namespace Stohs
                 Info.Status = Strings.UploadTask_OnUploadCompleted_Done;
             }
 
-            TaskCompleted?.Invoke(this);
+            try
+            {
+                TaskCompleted?.Invoke(this);
+            }
+            finally
+            {
+                // Cleanup must run even if a host event handler throws; otherwise the
+                // completed task keeps its uploader and streams alive indefinitely.
+                ReleaseCompletedTaskResources();
+                Dispose();
+            }
+        }
 
-            Dispose();
+        /// <summary>
+        /// Drops state that is only needed while a task is running. TaskManager keeps completed
+        /// WorkerTask instances for the thumbnail list, so retaining the uploader or worker thread
+        /// here would keep their buffers and delegates alive for the whole session.
+        /// </summary>
+        private void ReleaseCompletedTaskResources()
+        {
+            if (Info != null)
+            {
+                // Progress is only meaningful while the task is running. Metadata.Image is
+                // intentionally left alone: the after-upload window may still read it from a
+                // queued UI callback, and WorkerTask.Dispose already releases the pixels.
+                Info.Progress = null;
+            }
+
+            if (uploader != null)
+            {
+                uploader.ProgressChanged -= uploader_ProgressChanged;
+                uploader = null;
+            }
+
+            taskReferenceHelper = null;
+            threadWorker = null;
+            Text = null;
         }
 
         private void OnUploadersConfigWindowRequested(IUploaderService uploaderService)

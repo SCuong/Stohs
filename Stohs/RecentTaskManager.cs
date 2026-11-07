@@ -41,10 +41,17 @@ namespace Stohs
             }
             set
             {
-                maxCount = value.Clamp(1, 100);
+                int clamped = value.Clamp(1, 100);
 
                 lock (itemsLock)
                 {
+                    if (clamped == maxCount)
+                    {
+                        return;
+                    }
+
+                    maxCount = clamped;
+
                     while (Tasks.Count > maxCount)
                     {
                         Tasks.Dequeue();
@@ -137,7 +144,9 @@ namespace Stohs
 
         private void UpdateTrayMenu()
         {
-            MainWindowIntegration.RefreshMenus();
+            // The tray menu is rebuilt on demand each time it opens (see TrayIconService
+            // and MainWindow.ShowTrayMenu), so recent-task changes do not need to rebuild
+            // the whole navigation and thumbnail menus here.
         }
 
         private void UpdateMainWindowList()

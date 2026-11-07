@@ -956,6 +956,12 @@ namespace Stohs.ImageEditor.Presentation.Views
                 throw new InvalidOperationException("The editor workspace must be initialized before loading an image.");
             }
 
+            // LoadImage disposes the previous annotations, so remove their visuals first.
+            ReleaseAnnotationDisplayBitmaps();
+            this.FindControl<Canvas>("AnnotationCanvas")?.Children.Clear();
+            RefreshSpotlightOverlay();
+            _selectionController.ClearSelection();
+
             _suppressNextHistoryDirtyMark = true;
             _canvasControl.Initialize(bitmap.Width, bitmap.Height);
             _editorCore.LoadImage(bitmap);
@@ -1616,6 +1622,7 @@ namespace Stohs.ImageEditor.Presentation.Views
             var canvas = this.FindControl<Canvas>("AnnotationCanvas");
             if (canvas != null)
             {
+                ReleaseAnnotationDisplayBitmaps();
                 canvas.Children.Clear();
                 RefreshSpotlightOverlay();
                 _selectionController.ClearSelection();
@@ -1871,6 +1878,7 @@ namespace Stohs.ImageEditor.Presentation.Views
                     canvas.Clear(color);
 
                     // Clear annotation visuals
+                    ReleaseAnnotationDisplayBitmaps();
                     var annotationCanvas = this.FindControl<Canvas>("AnnotationCanvas");
                     annotationCanvas?.Children.Clear();
                     RefreshSpotlightOverlay();
@@ -2200,6 +2208,7 @@ namespace Stohs.ImageEditor.Presentation.Views
         private void LoadBitmapIntoEditor(MainViewModel vm, SKBitmap skBitmap, string? filePath)
         {
             // Clear annotation visuals
+            ReleaseAnnotationDisplayBitmaps();
             var annotationCanvas = this.FindControl<Canvas>("AnnotationCanvas");
             annotationCanvas?.Children.Clear();
             RefreshSpotlightOverlay();
@@ -2358,20 +2367,31 @@ namespace Stohs.ImageEditor.Presentation.Views
             var snapshot = GetSnapshot();
             if (snapshot == null) return;
 
-            if (_editorCore.FlattenImage(snapshot))
+            if (!_editorCore.FlattenImage(snapshot))
             {
-                // Clear annotation visuals from the UI canvas
-                var canvas = this.FindControl<Canvas>("AnnotationCanvas");
-                if (canvas != null)
+                // FlattenImage did not take ownership (for example when there are no annotations).
+                snapshot.Dispose();
+                return;
+            }
+
+            // Clear annotation visuals from the UI canvas. FlattenImage already dropped the
+            // core annotations, so release the matching visual sources and owned bitmaps.
+            var canvas = this.FindControl<Canvas>("AnnotationCanvas");
+            if (canvas != null)
+            {
+                ReleaseAnnotationDisplayBitmaps();
+                foreach (Control control in canvas.Children.OfType<Control>())
                 {
-                    canvas.Children.Clear();
-                    _selectionController.ClearSelection();
+                    (control.Tag as IDisposable)?.Dispose();
                 }
 
-                if (DataContext is MainViewModel vm)
-                {
-                    vm.HasAnnotations = false;
-                }
+                canvas.Children.Clear();
+                _selectionController.ClearSelection();
+            }
+
+            if (DataContext is MainViewModel vm)
+            {
+                vm.HasAnnotations = false;
             }
         }
 

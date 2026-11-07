@@ -346,6 +346,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     public void RefreshMenus()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         BuildNavigation();
         RefreshHotkeyTips();
@@ -1109,7 +1114,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         };
     }
 
-    private void OnTaskAdded(WorkerTask task) => Dispatcher.UIThread.Post(() => AddTask(task));
+    private void OnTaskAdded(WorkerTask task) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_disposed)
+        {
+            AddTask(task);
+        }
+    });
 
     private void AddTask(WorkerTask task)
     {
@@ -1126,6 +1137,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnTaskRemoved(WorkerTask task) => Dispatcher.UIThread.Post(() =>
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         ThumbnailItemViewModel? item = ThumbnailItems.FirstOrDefault(x => ReferenceEquals(x.Task, task));
         if (item != null)
         {
@@ -1135,65 +1151,111 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 _selectionAnchor = null;
             }
 
+            if (ReferenceEquals(_thumbnailDragSource, item) || ReferenceEquals(_thumbnailCombineTarget, item))
+            {
+                ResetThumbnailDrag();
+            }
+
             ThumbnailItems.Remove(item);
             item.Dispose();
         }
+
+        // The selection snapshot references WorkerTask instances; do not keep a removed
+        // task (and its TaskInfo) alive through the upload-info manager.
+        _uploadInfoManager.ClearSelectedItems();
 
         NotifyTaskCollectionChanged();
     });
 
     private void OnTaskChanged(WorkerTask task) => Dispatcher.UIThread.Post(() =>
     {
-        ThumbnailItems.FirstOrDefault(x => ReferenceEquals(x.Task, task))?.Refresh();
+        if (!_disposed)
+        {
+            ThumbnailItems.FirstOrDefault(x => ReferenceEquals(x.Task, task))?.Refresh();
+        }
     });
 
     private void OnTaskImageReady(WorkerTask task, DrawingBitmap image)
     {
-        if (image == null)
+        if (image == null || _disposed)
         {
             return;
         }
 
-        DrawingBitmap imageCopy;
+        AvaloniaBitmap? preview = null;
+        DrawingBitmap? imageCopy = null;
 
-        try
+        if (Dispatcher.UIThread.CheckAccess())
         {
-            // WorkerTask owns and disposes the ImageReady bitmap as soon as the event returns.
-            // Give the asynchronous Avalonia decoder its own image to avoid sharing mutable bitmap pixels.
-            imageCopy = (DrawingBitmap)image.Copy();
+            // WorkerTask owns this bitmap only until the event returns. Build the small preview
+            // now so the main window does not need a second full-resolution copy.
+            try
+            {
+                preview = ThumbnailItemViewModel.CreateThumbnailPreview(image);
+            }
+            catch (Exception e)
+            {
+                DebugHelper.WriteException(e);
+                return;
+            }
         }
-        catch (Exception e)
+        else
         {
-            DebugHelper.WriteException(e);
-            return;
+            // Non-UI callers: keep an owned snapshot for the asynchronous preview decode.
+            try
+            {
+                imageCopy = (DrawingBitmap)image.Copy();
+            }
+            catch (Exception e)
+            {
+                DebugHelper.WriteException(e);
+                return;
+            }
         }
 
         Dispatcher.UIThread.Post(() =>
         {
             if (_disposed)
             {
-                imageCopy.Dispose();
+                preview?.Dispose();
+                imageCopy?.Dispose();
                 return;
             }
 
             ThumbnailItemViewModel? item = ThumbnailItems.FirstOrDefault(x => ReferenceEquals(x.Task, task));
 
-            if (item != null)
+            if (item == null)
+            {
+                preview?.Dispose();
+                imageCopy?.Dispose();
+            }
+            else if (preview != null)
+            {
+                item.RefreshFromPreview(preview);
+            }
+            else if (imageCopy != null)
             {
                 item.RefreshFromOwnedImage(imageCopy);
-            }
-            else
-            {
-                imageCopy.Dispose();
             }
         });
     }
 
-    private void OnTaskCollectionChanged() => Dispatcher.UIThread.Post(NotifyTaskCollectionChanged);
+    private void OnTaskCollectionChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_disposed)
+        {
+            NotifyTaskCollectionChanged();
+        }
+    });
 
     private void OnThemeChanged(object? sender, Avalonia.Styling.ThemeVariant theme) =>
         Dispatcher.UIThread.Post(() =>
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             RequestedThemeVariant = theme;
             OnPropertyChanged(nameof(IsDarkTheme));
             OnPropertyChanged(nameof(ThemeToggleText));
@@ -1943,12 +2005,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _trayIconService.RightButtonUp -= OnTrayIconRightButtonUp;
         _trayIconService.Visible = false;
         TitleBarIcon?.Dispose();
+        TitleBarIcon = null;
 
         foreach (ThumbnailItemViewModel item in ThumbnailItems)
         {
             item.Dispose();
         }
 
+        // Do not leave the closed window's decoded previews reachable through its collection.
+        ThumbnailItems.Clear();
+        _uploadInfoManager.ClearSelectedItems();
         _selectionOrder.Clear();
         _selectionAnchor = null;
     }
@@ -1983,6 +2049,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void UpdateTitleBarIcon()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         using DrawingBitmap bitmap = SkiaImageHelpers.ByteArrayToBitmap(StohsResources.IconBytes);
         using MemoryStream stream = new();
         bitmap.Save(stream, SkiaSharp.SKEncodedImageFormat.Png);
