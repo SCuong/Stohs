@@ -77,6 +77,13 @@ files are unchanged.
 
 Environment: Windows 11 build 10.0.26300, 1920×1200 at 125%, .NET 10, Release x64.
 
+Comparison method: ShareX v21.0.0 was cloned at `V:\repos\ShareX-v21` and
+compared at source level (`RegionCaptureForm`, `ShapeManager`,
+`WindowsRectangleList`, `RegionCaptureOptions`). The v21 WinForms app itself was
+not launched in this environment because it targets `net9.0-windows` and only the
+.NET 10 SDK/runtime is installed; the Stohs behavior was validated against the
+v21 algorithm and the dedicated smoke test below.
+
 | Test | Result | Evidence |
 | --- | --- | --- |
 | Build `Stohs.sln` Release x64 | **Pass** — 0 warnings, 0 errors | build log |
