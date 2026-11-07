@@ -1,142 +1,137 @@
-# Region Capture v21 hover/click restoration
+# Region Capture v21 experience restoration
 
 ## Scope
 
-This change is limited to Region Capture hover and selection. It does not change
-the modern Avalonia window, capture toolbar, annotation toolbar, annotation
+This change is limited to Region Capture interaction and rendering. It does not
+change the modern Avalonia window, capture toolbar, annotation toolbar, annotation
 tools, image/photo editors, upload/task/settings modules, or any other feature.
 
-Changed files:
+Changed source files:
 
 | File | Change |
 | --- | --- |
-| `Stohs.ScreenCaptureLib/Presentation/RegionCapture/RegionCaptureWindow.axaml.cs` | Native candidate + async UI Automation refinement, press-time click query, fallbacks, lifecycle cleanup |
-| `Stohs.ScreenCaptureLib/Helpers/UiAutomationControlDetector.cs` | New helper: finds the deepest UIA control under the cursor |
-| `Stohs.ScreenCaptureLib/Stohs.ScreenCaptureLib.csproj` | Adds `FrameworkReference Microsoft.WindowsDesktop.App` for UIAutomationClient |
+| `Stohs.ScreenCaptureLib/Presentation/RegionCapture/RegionSelectionOverlay.cs` | Black/white marching ants, 200 ms linear hover morph, static selection underlay, timer lifecycle |
+| `Stohs.ScreenCaptureLib/Presentation/RegionCapture/RegionCaptureWindow.axaml.cs` | Per-window UIA control-list cache, press-time query, title-bar/client-area guard, hover area label, magnifier offset/wheel |
+| `Stohs.ScreenCaptureLib/Helpers/UiAutomationControlDetector.cs` | UIA tree enumeration, per-window control list, cached hit-testing |
+| `Stohs.ScreenCaptureLib/Presentation/RegionCapture/MagnifierPixelGrid.cs` | ShareX v21 light-blue crosshair, black grid, center-cell outline |
+| `Stohs.ScreenCaptureLib/Stohs.ScreenCaptureLib.csproj` | `FrameworkReference Microsoft.WindowsDesktop.App` for UIAutomationClient |
 
-`RegionCaptureOptions`, `TaskSettingsPageBuilder`, the XAML, and all other source
-files are unchanged.
+`RegionCaptureOptions`, `TaskSettingsPageBuilder`, the XAML layout and all other
+source files are unchanged.
 
-## What ShareX v21 did
+## ShareX v21 reference
 
-- `RegionCaptureForm.Prepare` built a `WindowsRectangleList` once in the
-  background with `IncludeChildWindows = DetectControls` and ignored its own
-  overlay handle.
-- `ShapeManager.FindSelectedWindow` returned the first rectangle containing the
-  cursor, so the priority was native child control → client area → full window.
-- `CheckHover` created a region rectangle from that window/control and drew the
-  animated dashed hover outline.
-- A click created an invalid 1×1 shape; on release, `EndRegionSelection` replaced
-  it with the hovered rectangle, and `QuickCrop` closed the capture immediately.
-- A real drag (≥5 px) beat the hover fallback and created the manual selection.
+The full evidence-based specification is in
+[`region-capture-v21-rendering.md`](region-capture-v21-rendering.md). The parts
+restored here are:
 
-## What current Stohs did
+- **Border:** opaque black 1 px underlay plus white `DashPattern [5,5]` dashes,
+  `DashOffset = elapsed * -15` (15 px/s, 10 px period, clockwise).
+- **Hover morph:** `RectangleAnimation` with a 200 ms linear interpolation of
+  x/y/width/height. The first hover is instant; leaving the window clears the
+  outline instantly.
+- **Selection:** the current selection is drawn with a static dash underlay plus
+  the animated dash, exactly like v21's `ValidRegions` + `DrawRegionArea` pass.
+- **Area label:** `X: n Y: n W: n H: n`, above-left of the hover/selection, and
+  inside the top-left when there is no room above.
+- **Magnifier:** light-blue `rgba(173,216,230,125)` arms, `rgba(0,0,0,75)` grid,
+  black/white center cell, 10 px cursor offset, 10 px gap to the info text.
+- **Wheel:** wheel up shows more source pixels, wheel down shows fewer and hides
+  the magnifier at the minimum.
+- **Input:** click without drag selects the hovered control; a real drag wins;
+  title bar/non-client hover keeps the whole-window rectangle.
 
-- The native `WindowsRectangleList` is still built asynchronously and still
-  provides the native child/client-area/top-level rectangles.
-- Avalonia, WPF, WinUI and other non-HWND frameworks expose only one native
-  window; `EnumChildWindows` cannot see their individual controls. The old
-  control-level hover therefore collapsed to the whole window (or its client
-  area).
-- Click-to-select, `PendingHover`, the 4 px drag threshold and `QuickCapture`
-  already existed, but without control-level candidates the click selected the
-  window.
+The v21 WinForms app was also downloaded and run locally (`ShareX 21.0.0`
+portable, .NET 9 self-contained) to compare the visual result and the feel of the
+hover, magnifier and click-to-select flow.
 
 ## Implementation
 
 1. **Native fast path unchanged.** `_windows` is still built from
    `WindowsRectangleList` with the same z-order/child/client/top-level rules.
    Native child HWNDs win immediately, exactly as in v21.
-2. **UIA refinement for non-HWND controls.** When `DetectControls` is true and
-   the native candidate is a top-level window or its client area, a UI
-   Automation tree walk finds the deepest visible control containing the cursor.
-   It prefers the nearest interactive ancestor (button, menu item, list item,
-   tab, tree item, data item, etc.), picks the smallest containing sibling, and
-   rejects window-sized or title-bar/caption elements. The result is clipped to
-   the native window rectangle.
-3. **Immediate native hover, async refinement.** The native rectangle is shown
-   immediately. The UIA query is debounced by 40 ms and runs on a background
-   task; results are marshaled back to the UI thread and validated against the
-   current pointer position, top-level window and interaction state. A version
-   counter and cancellation token discard stale results. The CTS is disposed by
-   the task itself to avoid disposal races.
-4. **Click-to-select.** Pressing starts a best-effort UIA query for the press
-   point without blocking the drag. On release without movement, the overlay
-   waits up to 300 ms for that result; if it finds a control, the control
-   rectangle is selected, otherwise the native client-area/top-level fallback is
-   used. A movement of 4 px or more cancels the press query and starts a normal
-   manual drag.
-5. **Title bar guard.** If the cursor is outside the native client area (title
-   bar/non-client chrome), UIA is skipped and the whole-window hover is kept, as
-   in v21.
+2. **Per-window UIA control list.** For Avalonia/WPF/WinUI windows that do not
+   expose child HWNDs, a background task enumerates the UI Automation tree once
+   per top-level window and caches `(bounds, target, depth)` entries. Hit-testing
+   on every pointer move is then local and instant. Lists are built lazily, up to
+   four concurrently, with a 2 s watchdog, offscreen filtering, client-area
+   clipping and smallest-target ranking. Failed providers are remembered and fall
+   back to the native rectangle instead of being queried on every move.
+3. **Immediate native hover, instant cache hit.** The native client/window
+   rectangle is shown immediately. When the cached list is ready, the control
+   rectangle replaces it; later moves within the same window are instant. The
+   window under the cursor is pre-warmed as soon as the native list is ready.
+4. **Click-to-select.** Pressing uses the cached list when possible; otherwise it
+   starts one short point query. On release without movement, the overlay waits up
+   to 300 ms for that result. A movement of 4 px or more cancels the press query
+   and starts a normal manual drag. Title-bar/non-client points are rejected by
+   the client-area guard, so a caption button can never be selected.
+5. **Rendering.** `RegionSelectionOverlay` now owns a 16 ms `DispatcherTimer` for
+   the marching ants and the hover morph. The timer only runs while a hover,
+   selection, multi-region outline or screen crosshair is visible.
 6. **Settings respected.** `DetectControls = false` disables UIA entirely;
    `DetectWindows = false` leaves `_windows` empty and disables hover. Existing
-   `QuickCapture`, multi-region and mouse-action behavior is untouched.
+   `QuickCapture`, multi-region and mouse-action behavior is untouched. The
+   existing `DimAllExceptSelection` setting still controls whether the hovered
+   area is undimmed; enabling it gives the exact v21 dimmed-hover look.
 
 ## Verification
 
 Environment: Windows 11 build 10.0.26300, 1920×1200 at 125%, .NET 10, Release x64.
-
-Comparison method: ShareX v21.0.0 was cloned at `V:\repos\ShareX-v21` and
-compared at source level (`RegionCaptureForm`, `ShapeManager`,
-`WindowsRectangleList`, `RegionCaptureOptions`). The v21 WinForms app itself was
-not launched in this environment because it targets `net9.0-windows` and only the
-.NET 10 SDK/runtime is installed; the Stohs behavior was validated against the
-v21 algorithm and the dedicated smoke test below.
+The portable UI was configured in Vietnamese for part of the run; the smoke test
+resolves the main/overlay windows structurally instead of relying on English
+titles.
 
 | Test | Result | Evidence |
 | --- | --- | --- |
 | Build `Stohs.sln` Release x64 | **Pass** — 0 warnings, 0 errors | build log |
-| Hover over Stohs `Capture` nav button | **Pass** — 249×39 button outlined, not the 1125×878 window | `verification/region-capture/hover-control.png` |
-| Fast click (50 ms after moving) on the button | **Pass** — saved PNG 249×39 | smoke summary |
-| Normal click after hover | **Pass** — saved PNG 249×39 | smoke summary |
-| Manual drag 300×200 | **Pass** — saved PNG 300×200 (also 301×201 in a manual run) | smoke summary |
-| Hover over title bar | **Pass** — whole-window outline, no caption-button highlight | `verification/region-capture/hover-titlebar.png` |
-| `DetectControls = false` | **Pass** — whole-window hover, no UIA query | manual run |
+| Hover over the first left-nav button | **Pass** — 272×39 button outlined, not the 1125×878 window | `verification/region-capture-v21/stohs-hover-control.png` |
+| Marching-ants animation | **Pass** — black/white dash phase changes between frames ~180 ms apart | `stohs-ants-frame1.png`, `stohs-ants-frame2.png` |
+| 200 ms hover morph | **Pass** — manual frames and the smoke-test frame at 156 ms show the border between the old and new rectangles | `stohs-hover-animation-000/050/100.png`, `stohs-hover-animation-intermediate.png` |
+| Fast click before the cache is ready | **Pass** — press-time query selects the 272×39 button | manual run |
+| Normal click after hover | **Pass** — 272×39 | smoke summary |
+| Manual drag 300×200 | **Pass** — 301×201 (300×200 + pixel rounding) | smoke summary |
+| Hover over title bar | **Pass** — whole-window outline, no caption-button highlight | `stohs-hover-titlebar.png` |
+| Click title bar with a cold cache | **Pass** — whole window 1125×878, not a caption button | manual run |
+| `DetectControls = false` | **Pass** — whole-window hover, no UIA build | `artifacts/v22-controls-off.png` |
+| Magnifier crosshair/grid | **Pass** — light-blue arms, black grid, black/white center cell | `stohs-hover-control.png` |
 | Escape during selection | **Pass** — overlay closed, no new PNG | smoke summary |
 | Switch to annotation tool and back | **Pass** — annotation toolbar active; region hover returns | manual run |
-| UI smoke / other features | **Pass** — existing `tests/ui-smoke.ps1` still passes | `verification/ui-smoke-log-tail.txt` |
-| End-to-end smoke script | **Pass** — 10/10 steps | `verification/region-capture/smoke-summary.txt` |
+| End-to-end smoke script | **Pass** — see `verification/region-capture-v21/smoke-summary.txt` | smoke summary |
 
-The dedicated `tests/region-capture-smoke.ps1` summary:
-
-```text
-[PASS] 1. Launch or reuse Stohs
-[PASS] 2. Find main window and dismiss start screen
-[PASS] 3. Resolve Capture nav target
-[PASS] 4. Trigger region capture (CLI forwarding)
-[PASS] 5. Wait for Region capture window and move over Capture nav item
-[PASS] 6. Click Capture nav item and verify control-sized PNG (249x39)
-[PASS] 7. Drag 300x200 region and verify dimensions (300x200)
-[PASS] 8. Press Escape and verify no new PNG
-[PASS] 9. Exit Stohs gracefully
-[PASS] 10. Write summary
-```
+The dedicated `tests/region-capture-smoke.ps1` covers the click-to-select,
+300×200 drag, Escape cancel, marching-ants animation, hover morph and magnifier
+follow checks. The final run passed all 10 steps, including the two WARN-only
+visual checks. The captured frame at ~150 ms
+(`stohs-hover-animation-intermediate.png`) visibly shows the border halfway
+between the old and new rectangles, and the manual frame series confirms the
+same 200 ms linear motion. The core capture checks are hard PASS/FAIL.
 
 ## Comparison with v21
 
 - v21's native child-window hover is preserved for classic Win32 apps; native
   child HWNDs still win over UIA.
 - v21's client-area-before-full-window priority is preserved as the fallback
-  when UIA returns no control.
+  when the cache has no control under the cursor.
 - v21's click-without-drag selection and QuickCrop behavior are preserved.
 - v21's manual drag remains the override for any movement ≥4 px.
-- The new UIA layer is the Avalonia-era equivalent of v21's `EnumChildWindows`
-  child controls: it restores component-level hover for frameworks that do not
-  create child HWNDs.
+- The UIA cache is the Avalonia-era equivalent of v21's `EnumChildWindows` list:
+  it restores component-level hover for frameworks that do not create child
+  HWNDs.
 - Chromium/Electron/WebView2 child content HWNDs still select the native content
   rectangle, matching v21. Individual web elements are not detected unless the
-  browser exposes them through UI Automation (Chrome's default UIA tree exposes
-  a content pane, not the tab strip).
+  browser exposes them through UI Automation.
 
 ## Known limitations
 
-- A hung accessibility provider can leave a background UIA query running; the
-  UI thread is not blocked and stale results are discarded, but there is no hard
-  kill for a COM call already inside a provider.
-- UIA is best-effort; apps without a UIA provider fall back to the native
+- A hung accessibility provider cannot be killed inside a COM call. The build
+  runs off the UI thread, has a 2 s watchdog, is limited to four concurrent
+  windows, and the capture window is not retained by the background task.
+- UIA is best-effort; apps without a provider fall back to the native
   client-area/top-level hover.
+- Multi-region mode still shows one area label (selection or hover), not one per
+  region as v21 did.
+- The magnifier remains 150 DIP with a fixed modern size; v21 used 150 physical
+  pixels and a fixed 10 px cell.
 - `QuickCapture = false` keeps the selected control editable instead of closing
   immediately, matching the existing setting semantics.
-- Multi-region mode was not part of this change; its existing behavior is
-  preserved.

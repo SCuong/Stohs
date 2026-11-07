@@ -32,6 +32,13 @@ No build or runtime test was performed for this document. Statements about compi
 > child content rectangle matches v21 for Chromium/Electron/WebView2. See
 > [`region-capture-verification.md`](region-capture-verification.md) for the
 > final behavior and test evidence.
+>
+> **Rendering follow-up:** the final implementation also restores v21's black
+> solid + white 5/5 animated border, the 200 ms linear hover morph, the
+> light-blue magnifier crosshair and the `X/Y/W/H` hover label. The per-pointer
+> UIA query was replaced by a per-window control-list cache. See
+> [`region-capture-v21-rendering.md`](region-capture-v21-rendering.md) and
+> [`region-capture-uia-cache-review.md`](region-capture-uia-cache-review.md).
 
 ---
 

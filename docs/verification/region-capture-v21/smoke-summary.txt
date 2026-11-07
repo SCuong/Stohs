@@ -1,0 +1,128 @@
+﻿Stohs region capture smoke test
+================================
+Started:  2026-11-07 11:15:40
+Finished: 2026-11-07 11:16:10
+Overall:  PASS
+
+Environment
+-----------
+Exe: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe
+Exe last write: 2026-11-07 11:14:42
+Mode: launched new process
+Process ID: 21116
+Process start: 2026-11-07 11:15:40
+Main window title: Stohs 22.2 Portable
+Main window rect: 388,126 1143x888
+Main window UIA rect: 397,127 1125x878
+Main monitor: 0,0 1920x1200
+Screenshots folder: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots
+Render scaling: 1.25
+Magnifier: show=True size=150 square=False info=True
+
+Steps
+-----
+[PASS] 1. Launch or reuse Stohs
+    launched new process; PID 21116; exe V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe
+[PASS] 2. Find main window and dismiss start screen
+     window 'Stohs 22.2 Portable' at 388,126 1143x888.
+[PASS] 3. Resolve Capture nav target
+    Chosen rectangle: 272x39 at 406,183; click point (542, 202); source: geometry: left-nav button ControlType.Button 'Avalonia.Controls.Grid'. Animation target: 272x38 at 406,221 (geometry: left-nav button ControlType.Button 'Avalonia.Controls.Grid').
+[PASS] 4. Trigger region capture (CLI forwarding)
+    Ran 'V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe -portable -NoHotkeys -RectangleRegion' through single-instance forwarding.
+[PASS] 5. Wait for Region capture window and move over Capture nav item
+    Region capture window 'Chụp theo vùng' at 0,0 1920x1200; moved cursor to (542, 202) over geometry: left-nav button ControlType.Button 'Avalonia.Controls.Grid'.
+[PASS] 5c. Verify marching-ants border animation
+    Border changed 463/5634 samples across 4 edges in 229 ms (UIA border at 406,183 272x39). Frames: V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-frame-1.png, V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-frame-2.png.
+[PASS] 5d. Verify hover-frame animation (WARN-only)
+    Hover frame was intermediate at 28 ms (L=416 T=183 R=677 B=183); old 406,183 272x39, new 406,221 272x38. Frames: V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-1.png, V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-2.png, V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-3.png, V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-4.png, V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-5.png.
+[PASS] 5e. Verify magnifier follows cursor (WARN-only)
+    Magnifier moved 200,0 for a cursor delta of 200,0 (tolerance 40 px, method: ring detection). Frames: V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-1.png, V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-2.png.
+[PASS] 6. Click Capture nav item and verify control-sized PNG
+    New PNG V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_0w19aedgiW.png is 272x39 (control-sized). Chosen target: geometry: left-nav button ControlType.Button 'Avalonia.Controls.Grid' at (542,202).
+[PASS] 7. Drag 300x200 region and verify dimensions
+    New PNG V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_tSgZqghbDP.png is 300x200 (expected ~300x200). Drag: (288,399) to (587,598).
+[PASS] 8. Press Escape and verify no new PNG
+    Escape closed 'Chụp theo vùng'; no new PNG appeared (checked 36 PNG files).
+[PASS] 9. Exit Stohs gracefully
+    Stohs exited gracefully after -ExitStohs (PID 21116).
+
+Region capture windows
+----------------------
+Run 1: 'Chụp theo vùng' at 0,0 1920x1200
+Run 2: 'Chụp theo vùng' at 0,0 1920x1200
+Run 3: 'Chụp theo vùng' at 0,0 1920x1200
+
+Chosen Capture nav target
+-------------------------
+Source: geometry: left-nav button ControlType.Button 'Avalonia.Controls.Grid'
+Rectangle: 406,183 272x39
+Click point: 542,202
+
+Animation target
+----------------
+Source: geometry: left-nav button ControlType.Button 'Avalonia.Controls.Grid'
+Rectangle: 406,221 272x38
+Point: 542,240
+
+Visual checks
+-------------
+Marching ants: UIA 406,183 272x39; frames 229 ms apart; changed 463/5634 samples across 4 edges (L=38 R=31 T=225 B=169, max delta 765).
+    Frames: V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-frame-1.png, V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-frame-2.png
+    Crops:  V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-border-1.png, V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-border-2.png
+Hover animation: intermediate at 28 ms (V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-1.png); old 406,183 272x39; new 406,221 272x38; corridor 46 px.
+    05d-hover-frame-1.png @28 ms: L=416 T=183 R=677 B=183 complete=True intermediate=True
+    05d-hover-frame-2.png @67 ms: L=446 T=241 R=677 B=241 complete=True intermediate=True
+    05d-hover-frame-3.png @117 ms: L=446 T=241 R=669 B=241 complete=True intermediate=True
+    05d-hover-frame-4.png @163 ms: L=406 T=148 R=677 B=195 complete=True intermediate=True
+    05d-hover-frame-5.png @184 ms: L=406 T=241 R=677 B=241 complete=True intermediate=True
+    Settled: V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-settled.png (L=446 T=221 R=677 B=221)
+Magnifier: method=ring detection; cursor 1131,614 -> 1331,614; expected delta 200,0; detected center 1238,720 radius 92 score 72/72 -> center 1438,720 radius 92 score 72/72.
+    Actual delta: 200,0 (tolerance 40 px).
+    Frames: V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-1.png, V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-2.png
+    Crops:  V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-crop-1.png, V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-crop-2.png
+
+Captured PNGs
+-------------
+Control click: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_0w19aedgiW.png (272x39, 1619 bytes)
+Drag region:   V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_tSgZqghbDP.png (300x200, 10984 bytes)
+Escape cancel: no new PNG
+
+Artifacts
+---------
+V:\repos\Stohs\artifacts\region-capture-smoke\01-main-window.png (1143x888, 56777 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\02-region-overlay.png (1920x1200, 158344 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\03-region-hover.png (1920x1200, 156508 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-frame-1.png (1920x1200, 156492 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-frame-2.png (1920x1200, 156489 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-border-1.png (876x177, 5064 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05c-ant-border-2.png (876x177, 5196 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-1.png (1920x1200, 156451 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-2.png (1920x1200, 158539 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-3.png (1920x1200, 158604 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-4.png (1920x1200, 158811 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-frame-5.png (1920x1200, 158824 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05d-hover-settled.png (1920x1200, 158286 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-1.png (1920x1200, 158680 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-2.png (1920x1200, 160245 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-crop-1.png (424x514, 21507 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05e-magnifier-crop-2.png (424x514, 22334 bytes)
+V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_0w19aedgiW.png (272x39, 1619 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\04-region-drag.png (1920x1200, 142089 bytes)
+V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_tSgZqghbDP.png (300x200, 10984 bytes)
+V:\repos\Stohs\artifacts\region-capture-smoke\05-region-before-escape.png (1920x1200, 163891 bytes)
+
+Assumptions and notes
+---------------------
+- Windows PowerShell 5.1, interactive desktop, same integrity level as Stohs.
+- The default task settings must save PNGs (AfterCaptureJob includes SaveImageToFile).
+- QuickCapture is expected to be true; the script sends Enter as a fallback if a selection remains open.
+- The region capture window is found by its full-monitor bounds and Avalonia class, not by its English title; localized UIs (for example Vietnamese) are supported.
+- The first left-nav button is resolved by geometry (below the title bar, left of the window midpoint). The English Name=Capture lookup is only a bonus.
+- Steps 5d and 5e are WARN-only because frame timing and magnifier detection depend on the desktop compositor and theme.
+- Step 5c samples a band around the UIA target rectangle and falls back to detecting the border line within 40 px. A failure means no marching-ants movement was visible.
+- The control-sized thresholds assume a display scale of 200% or less (at 125% the nav button is about 249x39 physical pixels).
+- The portable screenshots folder is <exe dir>\Stohs\Screenshots (searched recursively).
+- If Stohs was already running it was reused; the summary above says whether it may be stale.
+- CLI commands are used instead of hotkeys, so ShareX may keep running and was not modified.
+- The script moves the real mouse; do not use the mouse or keyboard while it runs.
+- Nothing is uploaded. Overlay screenshots stay under the output directory; captured PNGs stay in the portable Stohs\Screenshots folder.

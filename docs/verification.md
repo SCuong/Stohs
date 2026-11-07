@@ -184,10 +184,12 @@ HWNDs, while native child HWNDs keep the v21 fast path.
 
 Dedicated verification: [`region-capture-verification.md`](region-capture-verification.md),
 [`region-capture-v21-analysis.md`](region-capture-v21-analysis.md),
+[`region-capture-v21-rendering.md`](region-capture-v21-rendering.md),
 [`tests/region-capture-smoke.ps1`](../tests/region-capture-smoke.ps1), and
-[`verification/region-capture/`](verification/region-capture/). The end-to-end
-smoke test passes all 10 steps: hover/click a 249×39 nav button, drag a 300×200
-region, cancel with Escape and exit gracefully.
+[`verification/region-capture-v21/`](verification/region-capture-v21/). The
+end-to-end smoke test covers hover/click on a control-sized nav button, a
+300×200 drag, Escape cancel, marching-ants animation, the 200 ms hover morph and
+the cursor-following magnifier.
 
 ## Release artifact
 

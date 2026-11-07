@@ -41,6 +41,10 @@ public sealed class MagnifierPixelGrid : Control
 
     private static readonly IBrush GridBrush = new SolidColorBrush(Color.FromArgb(75, 0, 0, 0));
 
+    // ShareX 21 used a fixed translucent light-blue crosshair, not the theme
+    // accent, so the magnifier matches the legacy capture experience.
+    private static readonly IBrush CrosshairBrush = new SolidColorBrush(Color.FromArgb(125, 173, 216, 230));
+
     static MagnifierPixelGrid()
     {
         AffectsRender<MagnifierPixelGrid>(AccentBrushProperty, PixelCountProperty);
@@ -88,13 +92,10 @@ public sealed class MagnifierPixelGrid : Control
         int centerRight = SnapPhysical(originPhysicalX + (centerIndex + 1) * Bounds.Width * scale / count);
         int centerBottom = SnapPhysical(originPhysicalY + (centerIndex + 1) * Bounds.Height * scale / count);
 
-        using (context.PushOpacity(75d / byte.MaxValue))
-        {
-            DrawPhysicalRectangle(context, AccentBrush, left, centerTop, centerLeft, centerBottom - 1, originPhysicalX, originPhysicalY, scale);
-            DrawPhysicalRectangle(context, AccentBrush, centerRight, centerTop, right, centerBottom - 1, originPhysicalX, originPhysicalY, scale);
-            DrawPhysicalRectangle(context, AccentBrush, centerLeft, top, centerRight - 1, centerTop, originPhysicalX, originPhysicalY, scale);
-            DrawPhysicalRectangle(context, AccentBrush, centerLeft, centerBottom, centerRight - 1, bottom, originPhysicalX, originPhysicalY, scale);
-        }
+        DrawPhysicalRectangle(context, CrosshairBrush, left, centerTop, centerLeft, centerBottom - 1, originPhysicalX, originPhysicalY, scale);
+        DrawPhysicalRectangle(context, CrosshairBrush, centerRight, centerTop, right, centerBottom - 1, originPhysicalX, originPhysicalY, scale);
+        DrawPhysicalRectangle(context, CrosshairBrush, centerLeft, top, centerRight - 1, centerTop, originPhysicalX, originPhysicalY, scale);
+        DrawPhysicalRectangle(context, CrosshairBrush, centerLeft, centerBottom, centerRight - 1, bottom, originPhysicalX, originPhysicalY, scale);
 
         for (int index = 1; index < count; index++)
         {
@@ -121,16 +122,23 @@ public sealed class MagnifierPixelGrid : Control
             originPhysicalY,
             scale);
 
-        DrawPhysicalOutline(
-            context,
-            Brushes.White,
-            centerLeft + 1,
-            centerTop + 1,
-            centerRight - 1,
-            centerBottom - 1,
-            originPhysicalX,
-            originPhysicalY,
-            scale);
+        // ShareX 21 only draws the white inner outline when the magnified
+        // pixel is at least 6 px wide.
+        double pixelSize = Bounds.Width * scale / count;
+
+        if (pixelSize >= 6)
+        {
+            DrawPhysicalOutline(
+                context,
+                Brushes.White,
+                centerLeft + 1,
+                centerTop + 1,
+                centerRight - 1,
+                centerBottom - 1,
+                originPhysicalX,
+                originPhysicalY,
+                scale);
+        }
     }
 
     private static int SnapPhysical(double value) =>

@@ -87,15 +87,11 @@ public partial class RegionCaptureWindow : Window
     private readonly List<Rect> _regions = [];
     private SimpleWindowInfo? _hoverCandidate;
     private SimpleWindowInfo? _selectedCandidate;
-    private IntPtr _uiaHoverWindowHandle;
-    private DrawingRectangle _uiaHoverControlRectangle;
-    private DrawingPoint _uiaHoverQueryPoint;
-    private long _uiaHoverQueryTicks;
-    private CancellationTokenSource? _uiaHoverCts;
-    private int _uiaHoverVersion;
-    private bool _uiaHoverPending;
-    private IntPtr _uiaHoverPendingHandle;
-    private DrawingPoint _uiaHoverPendingPoint;
+    private readonly Dictionary<IntPtr, UiAutomationControlList> _uiaControlLists = [];
+    private readonly Dictionary<IntPtr, UiaCacheBuildState> _uiaCacheBuilds = [];
+    private readonly HashSet<IntPtr> _uiaCacheFailed = [];
+    private const int MaxConcurrentUiaCacheBuilds = 4;
+    private static readonly TimeSpan UiaCacheBuildTimeout = TimeSpan.FromSeconds(2);
     private Task<SimpleWindowInfo?>? _pressUiaTask;
     private CancellationTokenSource? _pressUiaCts;
     private SimpleWindowInfo? _pressUiaFallback;
@@ -168,7 +164,10 @@ public partial class RegionCaptureWindow : Window
 
         try
         {
-            CancelUiaHover();
+            _closing = true;
+            CancelAllUiaCacheBuilds();
+            _uiaControlLists.Clear();
+            _uiaCacheFailed.Clear();
             CancelPressUia();
             _magnifierBitmap?.Dispose();
             _magnifierBitmap = null;
@@ -566,6 +565,7 @@ public partial class RegionCaptureWindow : Window
             if (!_closing)
             {
                 _windows = result;
+                PrebuildUiaForCursorWindow();
                 UpdateHover(_lastPointerPoint);
             }
         }
@@ -573,6 +573,46 @@ public partial class RegionCaptureWindow : Window
         {
             DebugHelper.WriteException(ex);
         }
+    }
+
+    /// <summary>
+    /// Starts the UIA control-list build for the window under the cursor as soon
+    /// as the native window list is ready, so the first hover can already use
+    /// control-level hit-testing instead of showing a window-sized fallback.
+    /// </summary>
+    private void PrebuildUiaForCursorWindow()
+    {
+        if (_request?.RegionCaptureOptions.DetectControls != true)
+        {
+            return;
+        }
+
+        DrawingPoint cursor = CaptureHelpers.GetCursorPosition();
+        SimpleWindowInfo? candidate = _windows.FirstOrDefault(window =>
+            ContainsPoint(window.Rectangle, cursor.X, cursor.Y));
+
+        if (candidate == null)
+        {
+            return;
+        }
+
+        SimpleWindowInfo? topLevel = candidate.IsWindow
+            ? candidate
+            : _windows.FirstOrDefault(window => window.IsWindow && window.Handle == candidate.Handle);
+
+        if (topLevel == null)
+        {
+            return;
+        }
+
+        // Keep the title bar as the classic whole-window hover; only prebuild
+        // when the cursor is inside the client area.
+        if (!IsPointInClientArea(topLevel, cursor.X, cursor.Y))
+        {
+            return;
+        }
+
+        RequestUiaControlList(topLevel);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -624,7 +664,7 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        CancelUiaHover();
+        CancelAllUiaCacheBuilds();
         CancelPressUia();
         _regionToolActive = false;
         SetInteraction(RegionInteraction.None);
@@ -699,12 +739,10 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        // A very fast click can happen before the debounced background UIA query
-        // has refined the top-level window into a control. Do one short,
-        // best-effort query at press time so the click still selects the
-        // component under the cursor.
+        // A very fast click can happen before the background UIA list is ready.
+        // Use the cache when possible, otherwise do one short best-effort query
+        // at press time so the click still selects the component under the cursor.
         StartPressUiaForHover(point);
-        CancelUiaHover();
 
         _pressPoint = point;
         _interactionStartRectangle = _regionOverlay.SelectionRectangle;
@@ -953,11 +991,32 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        int delta = e.Delta.Y > 0 ? -2 : 2;
-        int count = NormalizeMagnifierPixelCount(_request.RegionCaptureOptions.MagnifierPixelCount + delta);
+        // ShareX 21: wheel up shows more source pixels (larger magnifier),
+        // wheel down shows fewer, and the magnifier hides at the minimum.
+        if (e.Delta.Y > 0)
+        {
+            _request.RegionCaptureOptions.MagnifierPixelCount = NormalizeMagnifierPixelCount(
+                _request.RegionCaptureOptions.MagnifierPixelCount + 2);
+            _request.RegionCaptureOptions.ShowMagnifier = true;
+        }
+        else if (e.Delta.Y < 0)
+        {
+            int count = NormalizeMagnifierPixelCount(
+                _request.RegionCaptureOptions.MagnifierPixelCount - 2);
 
-        _request.RegionCaptureOptions.MagnifierPixelCount = count;
-        _request.RegionCaptureOptions.ShowMagnifier = true;
+            if (count <= RegionCaptureOptions.MagnifierPixelCountMinimum)
+            {
+                count = RegionCaptureOptions.MagnifierPixelCountMinimum;
+                _request.RegionCaptureOptions.ShowMagnifier = false;
+            }
+            else
+            {
+                _request.RegionCaptureOptions.ShowMagnifier = true;
+            }
+
+            _request.RegionCaptureOptions.MagnifierPixelCount = count;
+        }
+
         RecreateMagnifierBitmap();
         UpdateHud(_lastPointerPoint);
         e.Handled = true;
@@ -1294,19 +1353,11 @@ public partial class RegionCaptureWindow : Window
                 ? candidate
                 : _windows.FirstOrDefault(window => window.IsWindow && window.Handle == candidate.Handle);
 
-            if (topLevel != null)
+            // Do not let UIA highlight caption buttons or other non-client
+            // chrome. The title bar should keep the classic whole-window hover.
+            if (topLevel != null && !IsPointInClientArea(topLevel, screenX, screenY))
             {
-                // Do not let UIA highlight caption buttons or other non-client
-                // chrome. The title bar should keep the classic whole-window hover.
-                SimpleWindowInfo? clientArea = _windows.FirstOrDefault(window =>
-                    !window.IsWindow &&
-                    window.Handle == topLevel.Handle &&
-                    window.Rectangle != topLevel.Rectangle);
-
-                if (clientArea != null && !ContainsPoint(clientArea.Rectangle, screenX, screenY))
-                {
-                    topLevel = null;
-                }
+                topLevel = null;
             }
 
             if (topLevel != null)
@@ -1318,10 +1369,10 @@ public partial class RegionCaptureWindow : Window
                 else
                 {
                     // Keep the native client-area/child rectangle visible
-                    // immediately. The UIA query runs in the background so a slow
-                    // accessibility provider can never block the region input.
+                    // immediately. TryGetCachedHover already started the background
+                    // UIA list build, so a slow accessibility provider can never
+                    // block the region input.
                     candidate = nativeCandidate;
-                    RequestUiaHover(topLevel, nativeCandidate, (int)screenX, (int)screenY);
                 }
             }
         }
@@ -1350,81 +1401,66 @@ public partial class RegionCaptureWindow : Window
 
         _hoverCandidate = RegionSelectionOverlay.IsValid(hover) ? candidate : null;
         _regionOverlay.HoverRectangle = hover;
+        UpdateSelectionInfo();
     }
 
     private void ClearHover()
     {
         _hoverCandidate = null;
         _regionOverlay.HoverRectangle = default;
+        UpdateSelectionInfo();
     }
 
     private bool TryGetCachedHover(SimpleWindowInfo topLevel, SimpleWindowInfo fallback, int screenX, int screenY, out SimpleWindowInfo candidate)
     {
         candidate = fallback;
 
-        if (topLevel.Handle != _uiaHoverWindowHandle ||
-            Environment.TickCount64 - _uiaHoverQueryTicks > 500)
+        if (_uiaControlLists.TryGetValue(topLevel.Handle, out UiAutomationControlList? list))
         {
-            return false;
-        }
-
-        DrawingPoint point = new(screenX, screenY);
-
-        if (_uiaHoverControlRectangle.Width > 0 && _uiaHoverControlRectangle.Contains(point))
-        {
-            candidate = new SimpleWindowInfo(topLevel.Handle, _uiaHoverControlRectangle);
+            candidate = list.FindControl(topLevel, new DrawingPoint(screenX, screenY)) ?? fallback;
             return true;
         }
 
-        if (_uiaHoverQueryPoint == point)
-        {
-            candidate = _uiaHoverControlRectangle.Width > 0
-                ? new SimpleWindowInfo(topLevel.Handle, _uiaHoverControlRectangle)
-                : fallback;
-            return true;
-        }
-
+        // ShareX 21 prepared its window/control list once per capture. Build the
+        // UIA equivalent for this window in the background on first hover; until
+        // it is ready the native client/window rectangle is shown immediately.
+        RequestUiaControlList(topLevel);
         return false;
     }
 
-    private void RequestUiaHover(SimpleWindowInfo topLevel, SimpleWindowInfo fallback, int screenX, int screenY)
+    private void RequestUiaControlList(SimpleWindowInfo topLevel)
     {
-        DrawingPoint point = new(screenX, screenY);
+        IntPtr handle = topLevel.Handle;
+        ExpireStaleUiaCacheBuilds();
 
-        if (_uiaHoverPending && _uiaHoverPendingHandle == topLevel.Handle && _uiaHoverPendingPoint == point)
+        if (_uiaControlLists.ContainsKey(handle) ||
+            _uiaCacheFailed.Contains(handle) ||
+            _uiaCacheBuilds.ContainsKey(handle))
         {
             return;
         }
 
-        CancelUiaHover();
-
-        CancellationTokenSource cts = new();
-        _uiaHoverCts = cts;
-        CancellationToken token = cts.Token;
-        int version = _uiaHoverVersion;
-        _uiaHoverPending = true;
-        _uiaHoverPendingHandle = topLevel.Handle;
-        _uiaHoverPendingPoint = point;
-
-        _ = Task.Run(async () =>
+        if (_uiaCacheBuilds.Count >= MaxConcurrentUiaCacheBuilds)
         {
+            return;
+        }
+
+        UiaCacheBuildState state = new();
+        _uiaCacheBuilds[handle] = state;
+        CancellationToken token = state.Cts.Token;
+
+        // Do not capture 'this' in the background task: a hung UIA provider
+        // would otherwise keep the capture window and its full-screen screenshot
+        // alive after the overlay has closed.
+        WeakReference<RegionCaptureWindow> weakWindow = new(this);
+
+        _ = Task.Run(() =>
+        {
+            UiAutomationControlList? list = null;
+
             try
             {
-                // Debounce fast pointer movement. The native window highlight is
-                // already visible, so a short delay does not make the UI feel slow.
-                await Task.Delay(40, token).ConfigureAwait(false);
-
-                SimpleWindowInfo? control = UiAutomationControlDetector.FindControl(
-                    topLevel,
-                    new DrawingPoint(screenX, screenY),
-                    token);
-
-                if (token.IsCancellationRequested)
-                {
-                    return;
-                }
-
-                await Dispatcher.UIThread.InvokeAsync(() => ApplyUiaHover(version, topLevel, fallback, point, control));
+                list = UiAutomationControlDetector.BuildControlList(topLevel, token);
             }
             catch (OperationCanceledException)
             {
@@ -1435,25 +1471,117 @@ public partial class RegionCaptureWindow : Window
             }
             finally
             {
-                cts.Dispose();
-
-                if (ReferenceEquals(_uiaHoverCts, cts))
+                try
                 {
-                    _uiaHoverCts = null;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        try
+                        {
+                            if (weakWindow.TryGetTarget(out RegionCaptureWindow? window))
+                            {
+                                window.CompleteUiaControlListBuild(handle, state, list);
+                            }
+                            else
+                            {
+                                state.Cts.Dispose();
+                            }
+                        }
+                        catch (Exception e)
+                        {
+                            DebugHelper.WriteException(e);
+                        }
+                    });
+                }
+                catch (Exception e)
+                {
+                    DebugHelper.WriteException(e);
+                    state.Cts.Dispose();
                 }
             }
         });
     }
 
-    private void ApplyUiaHover(int version, SimpleWindowInfo topLevel, SimpleWindowInfo fallback, DrawingPoint point, SimpleWindowInfo? control)
+    private void CompleteUiaControlListBuild(
+        IntPtr handle,
+        UiaCacheBuildState state,
+        UiAutomationControlList? list)
     {
-        if (version != _uiaHoverVersion)
+        if (_uiaCacheBuilds.TryGetValue(handle, out UiaCacheBuildState? current) &&
+            ReferenceEquals(current, state))
+        {
+            _uiaCacheBuilds.Remove(handle);
+        }
+
+        bool canceled = state.Cts.IsCancellationRequested;
+        state.Cts.Dispose();
+
+        if (_closing || _request == null)
         {
             return;
         }
 
-        _uiaHoverPending = false;
+        if (list == null)
+        {
+            if (!canceled)
+            {
+                // A provider that failed or hung should not be queried on every
+                // pointer move. Keep the native client/window fallback instead.
+                _uiaCacheFailed.Add(handle);
+            }
 
+            return;
+        }
+
+        _uiaCacheFailed.Remove(handle);
+        _uiaControlLists[handle] = list;
+        ApplyUiaControlList(handle, list);
+    }
+
+    private void ExpireStaleUiaCacheBuilds()
+    {
+        if (_uiaCacheBuilds.Count == 0)
+        {
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        List<IntPtr>? expired = null;
+
+        foreach ((IntPtr handle, UiaCacheBuildState state) in _uiaCacheBuilds)
+        {
+            if (now - state.StartedTicks < UiaCacheBuildTimeout.TotalMilliseconds)
+            {
+                continue;
+            }
+
+            expired ??= [];
+            expired.Add(handle);
+        }
+
+        if (expired == null)
+        {
+            return;
+        }
+
+        foreach (IntPtr handle in expired)
+        {
+            if (_uiaCacheBuilds.Remove(handle, out UiaCacheBuildState? state))
+            {
+                try
+                {
+                    state.Cts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+
+                _uiaCacheFailed.Add(handle);
+            }
+        }
+    }
+
+    private void ApplyUiaControlList(IntPtr handle, UiAutomationControlList list)
+    {
         if (_closing || _request == null || !_regionToolActive || _interaction != RegionInteraction.None)
         {
             return;
@@ -1468,12 +1596,6 @@ public partial class RegionCaptureWindow : Window
         double screenX = _request.ScreenBounds.X + Math.Round(_lastPointerPoint.X);
         double screenY = _request.ScreenBounds.Y + Math.Round(_lastPointerPoint.Y);
 
-        if (Math.Abs(screenX - point.X) > 4 || Math.Abs(screenY - point.Y) > 4 ||
-            !ContainsPoint(topLevel.Rectangle, screenX, screenY))
-        {
-            return;
-        }
-
         SimpleWindowInfo? current = _windows.FirstOrDefault(window =>
             ContainsPoint(window.Rectangle, screenX, screenY));
         SimpleWindowInfo? currentTopLevel = current == null
@@ -1482,17 +1604,16 @@ public partial class RegionCaptureWindow : Window
                 ? current
                 : _windows.FirstOrDefault(window => window.IsWindow && window.Handle == current.Handle);
 
-        if (currentTopLevel == null || currentTopLevel.Handle != topLevel.Handle)
+        if (currentTopLevel == null ||
+            currentTopLevel.Handle != handle ||
+            !ContainsPoint(currentTopLevel.Rectangle, screenX, screenY) ||
+            !IsPointInClientArea(currentTopLevel, screenX, screenY))
         {
             return;
         }
 
-        _uiaHoverWindowHandle = topLevel.Handle;
-        _uiaHoverControlRectangle = control?.Rectangle ?? DrawingRectangle.Empty;
-        _uiaHoverQueryPoint = point;
-        _uiaHoverQueryTicks = Environment.TickCount64;
-
-        ApplyHoverCandidate(control ?? fallback);
+        SimpleWindowInfo? control = list.FindControl(currentTopLevel, new DrawingPoint((int)screenX, (int)screenY));
+        ApplyHoverCandidate(control ?? current ?? currentTopLevel);
     }
 
     private void StartPressUiaForHover(Point point)
@@ -1514,20 +1635,29 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        // The hover is already a UIA control; do not query again on press.
-        if (!fallback.IsWindow &&
-            _uiaHoverControlRectangle.Width > 0 &&
-            _uiaHoverControlRectangle == fallback.Rectangle)
+        double screenX = _request.ScreenBounds.X + Math.Round(point.X);
+        double screenY = _request.ScreenBounds.Y + Math.Round(point.Y);
+
+        if (!ContainsPoint(topLevel.Rectangle, screenX, screenY) ||
+            !IsPointInClientArea(topLevel, screenX, screenY))
         {
             return;
         }
 
-        double screenX = _request.ScreenBounds.X + Math.Round(point.X);
-        double screenY = _request.ScreenBounds.Y + Math.Round(point.Y);
-
-        if (!ContainsPoint(topLevel.Rectangle, screenX, screenY))
+        if (_uiaControlLists.TryGetValue(topLevel.Handle, out UiAutomationControlList? list))
         {
-            return;
+            SimpleWindowInfo? control = list.FindControl(topLevel, new DrawingPoint((int)screenX, (int)screenY));
+
+            if (control != null)
+            {
+                ApplyHoverCandidate(control);
+                return;
+            }
+
+            if (list.IsComplete)
+            {
+                return;
+            }
         }
 
         StartPressUia(topLevel, fallback, (int)screenX, (int)screenY);
@@ -1617,22 +1747,23 @@ public partial class RegionCaptureWindow : Window
             rectangle.Height), candidate);
     }
 
-    private void CancelUiaHover()
+    private void CancelAllUiaCacheBuilds()
     {
         // Do not dispose the CTS here: a task that just started may still be
-        // registering its cancellation callback. The task disposes its own CTS
-        // in its finally block.
-        try
+        // registering its cancellation callback. The completion callback
+        // disposes each CTS after the build finishes.
+        foreach (UiaCacheBuildState state in _uiaCacheBuilds.Values)
         {
-            _uiaHoverCts?.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
+            try
+            {
+                state.Cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
-        _uiaHoverCts = null;
-        _uiaHoverPending = false;
-        _uiaHoverVersion++;
+        _uiaCacheBuilds.Clear();
     }
 
     private static bool ContainsPoint(DrawingRectangle rectangle, double x, double y)
@@ -1641,6 +1772,21 @@ public partial class RegionCaptureWindow : Window
             x >= rectangle.X && y >= rectangle.Y &&
             x < (double)rectangle.X + rectangle.Width &&
             y < (double)rectangle.Y + rectangle.Height;
+    }
+
+    /// <summary>
+    /// The native list contains a client-area entry for normal windows. If it
+    /// exists, UIA is only allowed inside it so the title bar keeps the classic
+    /// whole-window hover. Dialogs without a separate client entry are allowed.
+    /// </summary>
+    private bool IsPointInClientArea(SimpleWindowInfo topLevel, double x, double y)
+    {
+        SimpleWindowInfo? clientArea = _windows.FirstOrDefault(window =>
+            !window.IsWindow &&
+            window.Handle == topLevel.Handle &&
+            window.Rectangle != topLevel.Rectangle);
+
+        return clientArea == null || ContainsPoint(clientArea.Rectangle, x, y);
     }
 
     private void SetSelection(Rect rectangle, SimpleWindowInfo? candidate)
@@ -1785,7 +1931,9 @@ public partial class RegionCaptureWindow : Window
 
             double scale = Math.Max(1, RenderScaling);
             Point pointer = new Point(imagePoint.X / scale, imagePoint.Y / scale);
-            PositionPanelNearPointer(_magnifierPanel, pointer, 18, GetMonitorBounds(imagePoint));
+            // ShareX 21 offsets the magnifier 10 px from the cursor and flips it
+            // to the other side when it would leave the active screen.
+            PositionPanelNearPointer(_magnifierPanel, pointer, 10, GetMonitorBounds(imagePoint));
             _magnifierPanel.InvalidateVisual();
         }
         else
@@ -1939,44 +2087,61 @@ public partial class RegionCaptureWindow : Window
 
     private void UpdateSelectionInfo()
     {
-        if (_request?.RegionCaptureOptions.ShowInfo != true)
+        if (_request == null || _request.RegionCaptureOptions.ShowInfo != true)
         {
             _selectionInfoPanel.IsVisible = false;
             return;
         }
 
-        Rect selection = _regionOverlay.SelectionRectangle;
-        if (!RegionSelectionOverlay.IsValid(selection))
+        // ShareX 21 showed the position/size label for the hovered area as well
+        // as for the selected area. Keep the modern Stohs panel styling but use
+        // the same X/Y/W/H text and above-left placement.
+        Rect areaRectangle = _regionOverlay.SelectionRectangle;
+
+        if (!RegionSelectionOverlay.IsValid(areaRectangle))
+        {
+            areaRectangle = _regionOverlay.HoverRectangle;
+        }
+
+        if (!RegionSelectionOverlay.IsValid(areaRectangle))
         {
             _selectionInfoPanel.IsVisible = false;
             return;
         }
 
-        int width = Math.Max(1, (int)Math.Round(selection.Width));
-        int height = Math.Max(1, (int)Math.Round(selection.Height));
-        _selectionInfoText.Text = $"{width} × {height}";
+        // ShareX 21 reports the area in client (virtual-desktop-relative)
+        // coordinates; the Stohs overlay image uses the same origin.
+        int x = (int)Math.Round(areaRectangle.X);
+        int y = (int)Math.Round(areaRectangle.Y);
+        int width = Math.Max(1, (int)Math.Round(areaRectangle.Width));
+        int height = Math.Max(1, (int)Math.Round(areaRectangle.Height));
+        _selectionInfoText.Text = $"X: {x} Y: {y} W: {width} H: {height}";
         _selectionInfoPanel.IsVisible = true;
 
         double scale = Math.Max(1, RenderScaling);
-        double panelWidth = _selectionInfoPanel.Bounds.Width > 0 ? _selectionInfoPanel.Bounds.Width : 100;
-        double panelHeight = _selectionInfoPanel.Bounds.Height > 0 ? _selectionInfoPanel.Bounds.Height : 36;
-        double left = selection.Left / scale;
+        double panelWidth = _selectionInfoPanel.Bounds.Width > 0 ? _selectionInfoPanel.Bounds.Width : 175;
+        double panelHeight = _selectionInfoPanel.Bounds.Height > 0 ? _selectionInfoPanel.Bounds.Height : 28;
+        double left = areaRectangle.Left / scale;
+        double top = areaRectangle.Top / scale;
+        Rect monitor = GetMonitorBounds(new Point(areaRectangle.Left, areaRectangle.Top));
 
-        // Prefer below the selection, on the monitor containing its bottom-left corner.
-        Rect area = GetMonitorBounds(new Point(selection.Left, Math.Max(selection.Top, selection.Bottom - 1)));
-        double y = selection.Bottom / scale + 8;
-        if (y + panelHeight > area.Bottom)
+        // Prefer above the area, left edge flush with the area, then inside its
+        // top-left corner when there is no room above. This matches the ShareX
+        // 21 area label.
+        double panelX = left;
+        double panelY = top - panelHeight - 6;
+
+        if (panelY < monitor.Top)
         {
-            // Otherwise place it above the selection, on the monitor containing its top-left corner.
-            area = GetMonitorBounds(new Point(selection.Left, selection.Top));
-            y = selection.Top / scale - panelHeight;
+            panelX = left + 6;
+            panelY = top + 6;
         }
 
-        double x = Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - panelWidth));
-        y = Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - panelHeight));
+        panelX = Math.Clamp(panelX, monitor.Left, Math.Max(monitor.Left, monitor.Right - panelWidth));
+        panelY = Math.Clamp(panelY, monitor.Top, Math.Max(monitor.Top, monitor.Bottom - panelHeight));
 
-        AvaloniaCanvas.SetLeft(_selectionInfoPanel, x);
-        AvaloniaCanvas.SetTop(_selectionInfoPanel, y);
+        AvaloniaCanvas.SetLeft(_selectionInfoPanel, panelX);
+        AvaloniaCanvas.SetTop(_selectionInfoPanel, panelY);
     }
 
     /// <summary>
@@ -2435,6 +2600,13 @@ public partial class RegionCaptureWindow : Window
         double dx = second.X - first.X;
         double dy = second.Y - first.Y;
         return Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    private sealed class UiaCacheBuildState
+    {
+        public CancellationTokenSource Cts { get; } = new();
+
+        public long StartedTicks { get; } = Environment.TickCount64;
     }
 
     private enum RegionInteraction

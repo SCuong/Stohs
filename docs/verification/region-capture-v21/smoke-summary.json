@@ -1,0 +1,521 @@
+﻿{
+    "Started":  "2026-11-07T11:15:40.2074851+07:00",
+    "Finished":  "2026-11-07T11:16:11.0005501+07:00",
+    "Overall":  "PASS",
+    "Exe":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe",
+    "Mode":  "launched",
+    "ProcessId":  21116,
+    "StaleProcess":  false,
+    "DifferentExePath":  false,
+    "MainWindow":  {
+                       "Title":  "Stohs 22.2 Portable",
+                       "Rect":  {
+                                    "Left":  388,
+                                    "Top":  126,
+                                    "Right":  1531,
+                                    "Bottom":  1014,
+                                    "Width":  1143,
+                                    "Height":  888
+                                },
+                       "UiaRect":  {
+                                       "Left":  397,
+                                       "Top":  127,
+                                       "Right":  1522,
+                                       "Bottom":  1005,
+                                       "Width":  1125,
+                                       "Height":  878
+                                   }
+                   },
+    "MainMonitor":  {
+                        "Left":  0,
+                        "Top":  0,
+                        "Width":  1920,
+                        "Height":  1200
+                    },
+    "ScreenshotsFolder":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots",
+    "RenderScaling":  1.25,
+    "Magnifier":  {
+                      "Show":  true,
+                      "Size":  150,
+                      "Square":  false,
+                      "ShowInfo":  true
+                  },
+    "ChosenTarget":  {
+                         "Source":  "geometry: left-nav button ControlType.Button \u0027Avalonia.Controls.Grid\u0027",
+                         "Rect":  {
+                                      "Left":  406,
+                                      "Top":  183,
+                                      "Right":  678,
+                                      "Bottom":  222,
+                                      "Width":  272,
+                                      "Height":  39
+                                  },
+                         "Point":  {
+                                       "X":  542,
+                                       "Y":  202
+                                   }
+                     },
+    "AnimationTarget":  {
+                            "Source":  "geometry: left-nav button ControlType.Button \u0027Avalonia.Controls.Grid\u0027",
+                            "Rect":  {
+                                         "Left":  406,
+                                         "Top":  221,
+                                         "Right":  678,
+                                         "Bottom":  259,
+                                         "Width":  272,
+                                         "Height":  38
+                                     },
+                            "Point":  {
+                                          "X":  542,
+                                          "Y":  240
+                                      }
+                        },
+    "RegionWindows":  [
+                          {
+                              "Run":  1,
+                              "Title":  "Chụp theo vùng",
+                              "Left":  0,
+                              "Top":  0,
+                              "Width":  1920,
+                              "Height":  1200
+                          },
+                          {
+                              "Run":  2,
+                              "Title":  "Chụp theo vùng",
+                              "Left":  0,
+                              "Top":  0,
+                              "Width":  1920,
+                              "Height":  1200
+                          },
+                          {
+                              "Run":  3,
+                              "Title":  "Chụp theo vùng",
+                              "Left":  0,
+                              "Top":  0,
+                              "Width":  1920,
+                              "Height":  1200
+                          }
+                      ],
+    "Captures":  {
+                     "Control":  {
+                                     "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_0w19aedgiW.png",
+                                     "Width":  272,
+                                     "Height":  39,
+                                     "Length":  1619,
+                                     "LastWriteTime":  "\/Date(1794024960339)\/"
+                                 },
+                     "Drag":  {
+                                  "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_tSgZqghbDP.png",
+                                  "Width":  300,
+                                  "Height":  200,
+                                  "Length":  10984,
+                                  "LastWriteTime":  "\/Date(1794024964123)\/"
+                              },
+                     "EscapeCancelStatus":  "PASS",
+                     "EscapeCancelNewFiles":  [
+
+                                              ]
+                 },
+    "VisualChecks":  {
+                         "MarchingAnts":  {
+                                              "UiaRect":  {
+                                                              "Left":  406,
+                                                              "Top":  183,
+                                                              "Right":  678,
+                                                              "Bottom":  222,
+                                                              "Width":  272,
+                                                              "Height":  39
+                                                          },
+                                              "DetectedRect":  null,
+                                              "Frame1":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-frame-1.png",
+                                              "Frame2":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-frame-2.png",
+                                              "BorderCrop1":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-border-1.png",
+                                              "BorderCrop2":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-border-2.png",
+                                              "IntervalMs":  229,
+                                              "TotalSamples":  5634,
+                                              "ChangedSamples":  463,
+                                              "ChangedLeft":  38,
+                                              "ChangedRight":  31,
+                                              "ChangedTop":  225,
+                                              "ChangedBottom":  169,
+                                              "ChangedEdges":  4,
+                                              "MaxDelta":  765
+                                          },
+                         "HoverAnimation":  {
+                                                "OldRect":  {
+                                                                "Left":  406,
+                                                                "Top":  183,
+                                                                "Right":  678,
+                                                                "Bottom":  222,
+                                                                "Width":  272,
+                                                                "Height":  39
+                                                            },
+                                                "NewRect":  {
+                                                                "Left":  406,
+                                                                "Top":  221,
+                                                                "Right":  678,
+                                                                "Bottom":  259,
+                                                                "Width":  272,
+                                                                "Height":  38
+                                                            },
+                                                "OldPoint":  {
+                                                                 "X":  542,
+                                                                 "Y":  202
+                                                             },
+                                                "NewPoint":  {
+                                                                 "X":  542,
+                                                                 "Y":  240
+                                                             },
+                                                "Corridor":  46,
+                                                "Frames":  [
+                                                               {
+                                                                   "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-1.png",
+                                                                   "ElapsedMs":  28,
+                                                                   "Detected":  "L=416 T=183 R=677 B=183",
+                                                                   "Complete":  true,
+                                                                   "Intermediate":  true,
+                                                                   "Left":  416,
+                                                                   "Top":  183,
+                                                                   "Right":  677,
+                                                                   "Bottom":  183,
+                                                                   "LeftRun":  77,
+                                                                   "TopRun":  272,
+                                                                   "RightRun":  26,
+                                                                   "BottomRun":  272
+                                                               },
+                                                               {
+                                                                   "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-2.png",
+                                                                   "ElapsedMs":  67,
+                                                                   "Detected":  "L=446 T=241 R=677 B=241",
+                                                                   "Complete":  true,
+                                                                   "Intermediate":  true,
+                                                                   "Left":  446,
+                                                                   "Top":  241,
+                                                                   "Right":  677,
+                                                                   "Bottom":  241,
+                                                                   "LeftRun":  77,
+                                                                   "TopRun":  173,
+                                                                   "RightRun":  59,
+                                                                   "BottomRun":  173
+                                                               },
+                                                               {
+                                                                   "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-3.png",
+                                                                   "ElapsedMs":  117,
+                                                                   "Detected":  "L=446 T=241 R=669 B=241",
+                                                                   "Complete":  true,
+                                                                   "Intermediate":  true,
+                                                                   "Left":  446,
+                                                                   "Top":  241,
+                                                                   "Right":  669,
+                                                                   "Bottom":  241,
+                                                                   "LeftRun":  77,
+                                                                   "TopRun":  173,
+                                                                   "RightRun":  63,
+                                                                   "BottomRun":  173
+                                                               },
+                                                               {
+                                                                   "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-4.png",
+                                                                   "ElapsedMs":  163,
+                                                                   "Detected":  "L=406 T=148 R=677 B=195",
+                                                                   "Complete":  true,
+                                                                   "Intermediate":  true,
+                                                                   "Left":  406,
+                                                                   "Top":  148,
+                                                                   "Right":  677,
+                                                                   "Bottom":  195,
+                                                                   "LeftRun":  77,
+                                                                   "TopRun":  94,
+                                                                   "RightRun":  63,
+                                                                   "BottomRun":  92
+                                                               },
+                                                               {
+                                                                   "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-5.png",
+                                                                   "ElapsedMs":  184,
+                                                                   "Detected":  "L=406 T=241 R=677 B=241",
+                                                                   "Complete":  true,
+                                                                   "Intermediate":  true,
+                                                                   "Left":  406,
+                                                                   "Top":  241,
+                                                                   "Right":  677,
+                                                                   "Bottom":  241,
+                                                                   "LeftRun":  77,
+                                                                   "TopRun":  179,
+                                                                   "RightRun":  63,
+                                                                   "BottomRun":  179
+                                                               }
+                                                           ],
+                                                "SettledFrame":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-settled.png",
+                                                "SettledDetected":  "L=446 T=221 R=677 B=221",
+                                                "IntermediateFrame":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-1.png",
+                                                "IntermediateElapsedMs":  28
+                                            },
+                         "Magnifier":  {
+                                           "Point1":  {
+                                                          "X":  1131,
+                                                          "Y":  614
+                                                      },
+                                           "Point2":  {
+                                                          "X":  1331,
+                                                          "Y":  614
+                                                      },
+                                           "ExpectedDelta":  {
+                                                                 "X":  200,
+                                                                 "Y":  0
+                                                             },
+                                           "Frame1":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-1.png",
+                                           "Frame2":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-2.png",
+                                           "Crop1":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-crop-1.png",
+                                           "Crop2":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-crop-2.png",
+                                           "Method":  "ring detection",
+                                           "Detection1":  "center 1238,720 radius 92 score 72/72",
+                                           "Detection2":  "center 1438,720 radius 92 score 72/72",
+                                           "Detected1":  {
+                                                             "Found":  true,
+                                                             "CenterX":  1238,
+                                                             "CenterY":  720,
+                                                             "Radius":  92,
+                                                             "Score":  72,
+                                                             "SampleCount":  72
+                                                         },
+                                           "Detected2":  {
+                                                             "Found":  true,
+                                                             "CenterX":  1438,
+                                                             "CenterY":  720,
+                                                             "Radius":  92,
+                                                             "Score":  72,
+                                                             "SampleCount":  72
+                                                         },
+                                           "ActualDelta":  {
+                                                               "X":  200,
+                                                               "Y":  0
+                                                           },
+                                           "Tolerance":  40
+                                       }
+                     },
+    "Steps":  [
+                  {
+                      "Step":  "1. Launch or reuse Stohs",
+                      "Status":  "PASS",
+                      "Detail":  "launched new process; PID 21116; exe V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe",
+                      "Time":  "11:15:40"
+                  },
+                  {
+                      "Step":  "2. Find main window and dismiss start screen",
+                      "Status":  "PASS",
+                      "Detail":  " window \u0027Stohs 22.2 Portable\u0027 at 388,126 1143x888.",
+                      "Time":  "11:15:43"
+                  },
+                  {
+                      "Step":  "3. Resolve Capture nav target",
+                      "Status":  "PASS",
+                      "Detail":  "Chosen rectangle: 272x39 at 406,183; click point (542, 202); source: geometry: left-nav button ControlType.Button \u0027Avalonia.Controls.Grid\u0027. Animation target: 272x38 at 406,221 (geometry: left-nav button ControlType.Button \u0027Avalonia.Controls.Grid\u0027).",
+                      "Time":  "11:15:43"
+                  },
+                  {
+                      "Step":  "4. Trigger region capture (CLI forwarding)",
+                      "Status":  "PASS",
+                      "Detail":  "Ran \u0027V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe -portable -NoHotkeys -RectangleRegion\u0027 through single-instance forwarding.",
+                      "Time":  "11:15:45"
+                  },
+                  {
+                      "Step":  "5. Wait for Region capture window and move over Capture nav item",
+                      "Status":  "PASS",
+                      "Detail":  "Region capture window \u0027Chụp theo vùng\u0027 at 0,0 1920x1200; moved cursor to (542, 202) over geometry: left-nav button ControlType.Button \u0027Avalonia.Controls.Grid\u0027.",
+                      "Time":  "11:15:55"
+                  },
+                  {
+                      "Step":  "5c. Verify marching-ants border animation",
+                      "Status":  "PASS",
+                      "Detail":  "Border changed 463/5634 samples across 4 edges in 229 ms (UIA border at 406,183 272x39). Frames: V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-frame-1.png, V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-frame-2.png.",
+                      "Time":  "11:15:55"
+                  },
+                  {
+                      "Step":  "5d. Verify hover-frame animation (WARN-only)",
+                      "Status":  "PASS",
+                      "Detail":  "Hover frame was intermediate at 28 ms (L=416 T=183 R=677 B=183); old 406,183 272x39, new 406,221 272x38. Frames: V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-1.png, V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-2.png, V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-3.png, V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-4.png, V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-5.png.",
+                      "Time":  "11:15:57"
+                  },
+                  {
+                      "Step":  "5e. Verify magnifier follows cursor (WARN-only)",
+                      "Status":  "PASS",
+                      "Detail":  "Magnifier moved 200,0 for a cursor delta of 200,0 (tolerance 40 px, method: ring detection). Frames: V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-1.png, V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-2.png.",
+                      "Time":  "11:15:59"
+                  },
+                  {
+                      "Step":  "6. Click Capture nav item and verify control-sized PNG",
+                      "Status":  "PASS",
+                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_0w19aedgiW.png is 272x39 (control-sized). Chosen target: geometry: left-nav button ControlType.Button \u0027Avalonia.Controls.Grid\u0027 at (542,202).",
+                      "Time":  "11:16:00"
+                  },
+                  {
+                      "Step":  "7. Drag 300x200 region and verify dimensions",
+                      "Status":  "PASS",
+                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_tSgZqghbDP.png is 300x200 (expected ~300x200). Drag: (288,399) to (587,598).",
+                      "Time":  "11:16:04"
+                  },
+                  {
+                      "Step":  "8. Press Escape and verify no new PNG",
+                      "Status":  "PASS",
+                      "Detail":  "Escape closed \u0027Chụp theo vùng\u0027; no new PNG appeared (checked 36 PNG files).",
+                      "Time":  "11:16:10"
+                  },
+                  {
+                      "Step":  "9. Exit Stohs gracefully",
+                      "Status":  "PASS",
+                      "Detail":  "Stohs exited gracefully after -ExitStohs (PID 21116).",
+                      "Time":  "11:16:10"
+                  }
+              ],
+    "ExtraResults":  [
+
+                     ],
+    "Artifacts":  [
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\01-main-window.png",
+                          "Exists":  true,
+                          "Width":  1143,
+                          "Height":  888,
+                          "Length":  56777
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\02-region-overlay.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  158344
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\03-region-hover.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  156508
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-frame-1.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  156492
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-frame-2.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  156489
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-border-1.png",
+                          "Exists":  true,
+                          "Width":  876,
+                          "Height":  177,
+                          "Length":  5064
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05c-ant-border-2.png",
+                          "Exists":  true,
+                          "Width":  876,
+                          "Height":  177,
+                          "Length":  5196
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-1.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  156451
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-2.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  158539
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-3.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  158604
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-4.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  158811
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-frame-5.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  158824
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05d-hover-settled.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  158286
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-1.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  158680
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-2.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  160245
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-crop-1.png",
+                          "Exists":  true,
+                          "Width":  424,
+                          "Height":  514,
+                          "Length":  21507
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05e-magnifier-crop-2.png",
+                          "Exists":  true,
+                          "Width":  424,
+                          "Height":  514,
+                          "Length":  22334
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_0w19aedgiW.png",
+                          "Exists":  true,
+                          "Width":  272,
+                          "Height":  39,
+                          "Length":  1619
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\04-region-drag.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  142089
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_tSgZqghbDP.png",
+                          "Exists":  true,
+                          "Width":  300,
+                          "Height":  200,
+                          "Length":  10984
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05-region-before-escape.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  163891
+                      }
+                  ]
+}

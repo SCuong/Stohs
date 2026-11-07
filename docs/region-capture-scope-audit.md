@@ -16,6 +16,14 @@
 > click; the UIA result also re-checks `hoverBlocked`. Native child HWNDs are
 > intentionally left on the native path to match v21. See
 > [`region-capture-verification.md`](region-capture-verification.md).
+>
+> **Rendering/interaction follow-up:** the change now also touches
+> `RegionSelectionOverlay.cs` (black/white marching ants, 200 ms hover morph,
+> static selection underlay) and `MagnifierPixelGrid.cs` (v21 light-blue
+> crosshair). Both files are part of the Region Capture experience and remain in
+> scope. The per-pointer UIA query was replaced by a per-window control-list cache;
+> see [`region-capture-uia-cache-review.md`](region-capture-uia-cache-review.md)
+> and [`region-capture-v21-rendering.md`](region-capture-v21-rendering.md).
 
 ## Scope verdict
 

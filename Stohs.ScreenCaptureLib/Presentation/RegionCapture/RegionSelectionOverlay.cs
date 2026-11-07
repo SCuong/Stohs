@@ -26,8 +26,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 
 namespace Stohs.ScreenCaptureLib.Presentation.RegionCapture;
 
@@ -40,12 +42,25 @@ public sealed class RegionSelectionOverlay : Control
     public static readonly StyledProperty<IBrush> AccentBrushProperty =
         AvaloniaProperty.Register<RegionSelectionOverlay, IBrush>(nameof(AccentBrush), Brushes.DodgerBlue);
 
-    private static readonly IPen AntDashPen = new Pen(
-        new SolidColorBrush(Color.FromArgb(230, 0, 0, 0)),
-        1,
-        new DashStyle([5, 5], 0));
+    // ShareX 21 draws the region border as a black solid line with a white
+    // 5/5 dash on top, and scrolls the white dash by -15 pixels per second.
+    private static readonly IBrush AntSolidBrush = Brushes.Black;
+    private static readonly IBrush AntDashBrush = Brushes.White;
+    private static readonly double[] AntDashPattern = [5, 5];
+    private const double AntDashPeriod = 10;
+    private const double AntDashSpeed = 15;
+    private const double HoverAnimationMilliseconds = 200;
+    private readonly Stopwatch _antStopwatch = Stopwatch.StartNew();
+    private DispatcherTimer _antTimer;
+    private bool _animationsEnabled = true;
+    private bool _isAttached;
     private Rect _selectionRectangle;
     private Rect _hoverRectangle;
+    private Rect _hoverDisplayRectangle;
+    private Rect _hoverAnimationFrom;
+    private Rect _hoverAnimationTo;
+    private long _hoverAnimationStart;
+    private bool _hoverAnimationActive;
     private IReadOnlyList<Rect> _regions = [];
     private bool _showHoverWithSelection;
     private bool _showCenterCrosshair;
@@ -76,6 +91,7 @@ public sealed class RegionSelectionOverlay : Control
             {
                 _selectionRectangle = value;
                 InvalidateVisual();
+                UpdateAnimationTimer();
             }
         }
     }
@@ -85,11 +101,60 @@ public sealed class RegionSelectionOverlay : Control
         get => _hoverRectangle;
         set
         {
-            if (_hoverRectangle != value)
+            if (_hoverRectangle == value)
             {
-                _hoverRectangle = value;
-                InvalidateVisual();
+                return;
             }
+
+            _hoverRectangle = value;
+
+            if (!_animationsEnabled ||
+                !IsValid(value) ||
+                !IsValid(_hoverDisplayRectangle))
+            {
+                StopHoverAnimation();
+                _hoverDisplayRectangle = value;
+            }
+            else
+            {
+                // ShareX 21 animates the hover frame for 200 ms with linear
+                // interpolation. Starting from the currently displayed frame
+                // keeps the motion continuous when the cursor moves between
+                // controls before the previous animation has finished.
+                _hoverAnimationFrom = _hoverDisplayRectangle;
+                _hoverAnimationTo = value;
+                _hoverAnimationStart = Stopwatch.GetTimestamp();
+                _hoverAnimationActive = true;
+            }
+
+            InvalidateVisual();
+            UpdateAnimationTimer();
+        }
+    }
+
+    /// <summary>
+    /// Enables the ShareX 21 hover-frame interpolation and marching-ant scroll.
+    /// </summary>
+    public bool AnimationsEnabled
+    {
+        get => _animationsEnabled;
+        set
+        {
+            if (_animationsEnabled == value)
+            {
+                return;
+            }
+
+            _animationsEnabled = value;
+
+            if (!value)
+            {
+                StopHoverAnimation();
+                _hoverDisplayRectangle = _hoverRectangle;
+            }
+
+            InvalidateVisual();
+            UpdateAnimationTimer();
         }
     }
 
@@ -104,6 +169,7 @@ public sealed class RegionSelectionOverlay : Control
         {
             _regions = value ?? [];
             InvalidateVisual();
+            UpdateAnimationTimer();
         }
     }
 
@@ -146,6 +212,7 @@ public sealed class RegionSelectionOverlay : Control
             {
                 _showCursorCrosshair = value;
                 InvalidateVisual();
+                UpdateAnimationTimer();
             }
         }
     }
@@ -215,18 +282,21 @@ public sealed class RegionSelectionOverlay : Control
         }
     }
 
-    public Rect ActiveRectangle => IsValid(SelectionRectangle) ? SelectionRectangle : HoverRectangle;
+    private Rect DisplayHoverRectangle => IsValid(_hoverDisplayRectangle) ? _hoverDisplayRectangle : HoverRectangle;
+
+    public Rect ActiveRectangle => IsValid(SelectionRectangle) ? SelectionRectangle : DisplayHoverRectangle;
 
     public override void Render(DrawingContext context)
     {
         base.Render(context);
 
         Rect surface = new Rect(Bounds.Size);
+        Rect hover = DisplayHoverRectangle;
         Rect active = Intersect(ActiveRectangle, surface);
 
         // In multi region mode a window can be hovered while another region is selected.
-        Rect extraHover = ShowHoverWithSelection && IsValid(SelectionRectangle) && HoverRectangle != SelectionRectangle
-            ? Intersect(HoverRectangle, surface)
+        Rect extraHover = ShowHoverWithSelection && IsValid(SelectionRectangle) && hover != SelectionRectangle
+            ? Intersect(hover, surface)
             : default;
 
         if (DimAlpha > 0)
@@ -268,18 +338,25 @@ public sealed class RegionSelectionOverlay : Control
             Rect visible = Intersect(region, surface);
             if (IsValid(visible))
             {
-                DrawAntRectangle(context, GetAntRectangle(visible));
+                DrawAntRectangle(context, GetAntRectangle(visible), animated: false);
             }
         }
 
         if (IsValid(extraHover))
         {
-            DrawAntRectangle(context, GetAntRectangle(extraHover));
+            DrawAntRectangle(context, GetAntRectangle(extraHover), animated: true);
         }
 
         if (IsValid(active))
         {
-            DrawAntRectangle(context, GetAntRectangle(active));
+            // ShareX 21 also includes the current selection in the valid-region
+            // path, so the selection has a static dash underlay plus the moving
+            // dash. The hover frame has only the moving dash.
+            DrawAntRectangle(
+                context,
+                GetAntRectangle(active),
+                animated: true,
+                staticUnderlay: IsValid(SelectionRectangle));
 
             if (ShowCenterCrosshair && IsValid(SelectionRectangle))
             {
@@ -302,13 +379,127 @@ public sealed class RegionSelectionOverlay : Control
             Math.Max(0, rectangle.Height - 1));
     }
 
-    private void DrawAntRectangle(DrawingContext context, Rect rectangle)
+    private void DrawAntRectangle(
+        DrawingContext context,
+        Rect rectangle,
+        bool animated,
+        bool staticUnderlay = false)
     {
-        context.DrawRectangle(null, new Pen(AccentBrush, 1), rectangle);
-        context.DrawLine(AntDashPen, rectangle.TopLeft, rectangle.TopRight);
-        context.DrawLine(AntDashPen, rectangle.TopLeft, rectangle.BottomLeft);
-        context.DrawLine(AntDashPen, rectangle.TopRight, rectangle.BottomRight);
-        context.DrawLine(AntDashPen, rectangle.BottomLeft, rectangle.BottomRight);
+        context.DrawRectangle(null, new Pen(AntSolidBrush, 1), rectangle);
+
+        if (staticUnderlay)
+        {
+            context.DrawRectangle(null, CreateAntDashPen(animated: false), rectangle);
+        }
+
+        context.DrawRectangle(null, CreateAntDashPen(animated), rectangle);
+    }
+
+    private IPen CreateAntDashPen(bool animated)
+    {
+        double offset = animated && _animationsEnabled ? GetAntDashOffset() : 0;
+        return new Pen(AntDashBrush, 1, new DashStyle(AntDashPattern, offset));
+    }
+
+    private double GetAntDashOffset()
+    {
+        // ShareX 21 uses DashOffset = elapsed * -15. Avalonia measures the
+        // offset in pen widths and wraps the [5,5] pattern, so normalize it.
+        double offset = (-_antStopwatch.Elapsed.TotalSeconds * AntDashSpeed) % AntDashPeriod;
+        return offset < 0 ? offset + AntDashPeriod : offset;
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _isAttached = true;
+        UpdateAnimationTimer();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _isAttached = false;
+        StopAnimationTimer();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private bool NeedsAnimationTimer =>
+        _isAttached &&
+        (_hoverAnimationActive ||
+            IsValid(_hoverRectangle) ||
+            IsValid(_hoverDisplayRectangle) ||
+            IsValid(_selectionRectangle) ||
+            _regions.Count > 0 ||
+            _showCursorCrosshair);
+
+    private void UpdateAnimationTimer()
+    {
+        if (NeedsAnimationTimer)
+        {
+            if (_antTimer == null)
+            {
+                _antTimer = new DispatcherTimer(
+                    TimeSpan.FromMilliseconds(16),
+                    DispatcherPriority.Render,
+                    OnAnimationTick);
+                _antTimer.Start();
+            }
+        }
+        else
+        {
+            StopAnimationTimer();
+        }
+    }
+
+    private void StopAnimationTimer()
+    {
+        _antTimer?.Stop();
+        _antTimer = null;
+    }
+
+    private void OnAnimationTick(object sender, EventArgs e)
+    {
+        if (_hoverAnimationActive)
+        {
+            UpdateHoverAnimation();
+        }
+
+        if (NeedsAnimationTimer)
+        {
+            InvalidateVisual();
+        }
+        else
+        {
+            StopAnimationTimer();
+        }
+    }
+
+    private void UpdateHoverAnimation()
+    {
+        double elapsed = (Stopwatch.GetTimestamp() - _hoverAnimationStart) * 1000d / Stopwatch.Frequency;
+        double amount = Math.Clamp(elapsed / HoverAnimationMilliseconds, 0, 1);
+
+        _hoverDisplayRectangle = new Rect(
+            Lerp(_hoverAnimationFrom.X, _hoverAnimationTo.X, amount),
+            Lerp(_hoverAnimationFrom.Y, _hoverAnimationTo.Y, amount),
+            Lerp(_hoverAnimationFrom.Width, _hoverAnimationTo.Width, amount),
+            Lerp(_hoverAnimationFrom.Height, _hoverAnimationTo.Height, amount));
+
+        if (amount >= 1)
+        {
+            _hoverAnimationActive = false;
+            _hoverDisplayRectangle = _hoverAnimationTo;
+        }
+    }
+
+    private void StopHoverAnimation()
+    {
+        _hoverAnimationActive = false;
+    }
+
+    private static double Lerp(double from, double to, double amount)
+    {
+        return from + (to - from) * amount;
     }
 
     private void DrawCursorCrosshair(DrawingContext context, Rect surface)
@@ -325,13 +516,15 @@ public sealed class RegionSelectionOverlay : Control
 
     private void DrawAntLineIfVisible(DrawingContext context, Point start, Point end)
     {
-        if (end.X <= start.X && end.Y <= start.Y)
+        // ShareX 21 draws a screen-crosshair arm only when it is longer than
+        // 10 px, so short stubs near the screen edges are omitted.
+        if (Math.Abs(end.X - start.X) <= 10 && Math.Abs(end.Y - start.Y) <= 10)
         {
             return;
         }
 
-        context.DrawLine(new Pen(AccentBrush, 1), start, end);
-        context.DrawLine(AntDashPen, start, end);
+        context.DrawLine(new Pen(AntSolidBrush, 1), start, end);
+        context.DrawLine(CreateAntDashPen(animated: true), start, end);
     }
 
     private void DrawCenterCrosshair(DrawingContext context, Rect rectangle)
@@ -340,7 +533,7 @@ public sealed class RegionSelectionOverlay : Control
         int centerX = (int)Math.Floor(center.X);
         int centerY = (int)Math.Floor(center.Y);
         DrawPixelCross(context, Brushes.Black, centerX - 1, centerY - 1);
-        DrawPixelCross(context, AccentBrush, centerX, centerY);
+        DrawPixelCross(context, Brushes.White, centerX, centerY);
     }
 
     private static void DrawPixelCross(DrawingContext context, IBrush brush, int centerX, int centerY)

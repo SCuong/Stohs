@@ -11,8 +11,10 @@
 | [`rebrand-audit.md`](rebrand-audit.md) | Independent audit of remaining rebrand/compatibility risks and the fixes applied |
 | [`verification-additional.md`](verification-additional.md) | Additional UI feature verification (quick task menu, actions toolbar, clipboard/URL upload, auto/scrolling capture, editors) |
 | [`region-capture-v21-analysis.md`](region-capture-v21-analysis.md) | Source comparison of ShareX v21 and current Stohs region hover/selection |
+| [`region-capture-v21-rendering.md`](region-capture-v21-rendering.md) | Exact v21 border, hover morph, magnifier, info text and dimming specification |
 | [`region-capture-verification.md`](region-capture-verification.md) | Region Capture v21 behavior restoration, test matrix and evidence |
 | [`region-capture-scope-audit.md`](region-capture-scope-audit.md) | Scope/threading audit for the region capture change |
+| [`region-capture-uia-cache-review.md`](region-capture-uia-cache-review.md) | UI Automation control-list cache design review and risk analysis |
 
 ## Related top-level files
 
