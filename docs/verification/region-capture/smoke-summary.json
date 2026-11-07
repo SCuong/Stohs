@@ -1,0 +1,207 @@
+﻿{
+    "Started":  "2026-11-07T10:30:38.5410804+07:00",
+    "Finished":  "2026-11-07T10:31:06.0184136+07:00",
+    "Overall":  "PASS",
+    "Exe":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe",
+    "Mode":  "launched",
+    "ProcessId":  18020,
+    "StaleProcess":  false,
+    "DifferentExePath":  false,
+    "MainWindow":  {
+                       "Title":  "Stohs 22.2 Portable",
+                       "Rect":  {
+                                    "Left":  388,
+                                    "Top":  126,
+                                    "Right":  1531,
+                                    "Bottom":  1014,
+                                    "Width":  1143,
+                                    "Height":  888
+                                },
+                       "UiaRect":  {
+                                       "Left":  397,
+                                       "Top":  127,
+                                       "Right":  1522,
+                                       "Bottom":  1005,
+                                       "Width":  1125,
+                                       "Height":  878
+                                   }
+                   },
+    "MainMonitor":  {
+                        "Left":  0,
+                        "Top":  0,
+                        "Width":  1920,
+                        "Height":  1200
+                    },
+    "ScreenshotsFolder":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots",
+    "ChosenTarget":  {
+                         "Source":  "UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027",
+                         "Rect":  {
+                                      "Left":  406,
+                                      "Top":  183,
+                                      "Right":  655,
+                                      "Bottom":  222,
+                                      "Width":  249,
+                                      "Height":  39
+                                  },
+                         "Point":  {
+                                       "X":  530,
+                                       "Y":  202
+                                   }
+                     },
+    "RegionWindows":  [
+                          {
+                              "Run":  1,
+                              "Title":  "Region capture",
+                              "Left":  0,
+                              "Top":  0,
+                              "Width":  1920,
+                              "Height":  1200
+                          },
+                          {
+                              "Run":  2,
+                              "Title":  "Region capture",
+                              "Left":  0,
+                              "Top":  0,
+                              "Width":  1920,
+                              "Height":  1200
+                          },
+                          {
+                              "Run":  3,
+                              "Title":  "Region capture",
+                              "Left":  0,
+                              "Top":  0,
+                              "Width":  1920,
+                              "Height":  1200
+                          }
+                      ],
+    "Captures":  {
+                     "Control":  {
+                                     "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_AZMKkzyYxF.png",
+                                     "Width":  249,
+                                     "Height":  39,
+                                     "Length":  1831,
+                                     "LastWriteTime":  "\/Date(1794022254402)\/"
+                                 },
+                     "Drag":  {
+                                  "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_wAhcTSodG0.png",
+                                  "Width":  300,
+                                  "Height":  200,
+                                  "Length":  12118,
+                                  "LastWriteTime":  "\/Date(1794022258181)\/"
+                              },
+                     "EscapeCancelStatus":  "PASS",
+                     "EscapeCancelNewFiles":  [
+
+                                              ]
+                 },
+    "Steps":  [
+                  {
+                      "Step":  "1. Launch or reuse Stohs",
+                      "Status":  "PASS",
+                      "Detail":  "launched new process; PID 18020; exe V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe",
+                      "Time":  "10:30:38"
+                  },
+                  {
+                      "Step":  "2. Find main window and dismiss start screen",
+                      "Status":  "PASS",
+                      "Detail":  " window \u0027Stohs 22.2 Portable\u0027 at 388,126 1143x888.",
+                      "Time":  "10:30:42"
+                  },
+                  {
+                      "Step":  "3. Resolve Capture nav target",
+                      "Status":  "PASS",
+                      "Detail":  "Chosen rectangle: 249x39 at 406,183; click point (530, 202); source: UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027.",
+                      "Time":  "10:30:42"
+                  },
+                  {
+                      "Step":  "4. Trigger region capture (CLI forwarding)",
+                      "Status":  "PASS",
+                      "Detail":  "Ran \u0027V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs.exe -portable -NoHotkeys -RectangleRegion\u0027 through single-instance forwarding.",
+                      "Time":  "10:30:44"
+                  },
+                  {
+                      "Step":  "5. Wait for Region capture window and move over Capture nav item",
+                      "Status":  "PASS",
+                      "Detail":  "Region capture window \u0027Region capture\u0027 at 0,0 1920x1200; moved cursor to (530, 202) over UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027.",
+                      "Time":  "10:30:54"
+                  },
+                  {
+                      "Step":  "6. Click Capture nav item and verify control-sized PNG",
+                      "Status":  "PASS",
+                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_AZMKkzyYxF.png is 249x39 (control-sized). Chosen target: UIA element Name=Capture -\u003e ControlType.Button \u0027Avalonia.Controls.Grid\u0027 at (530,202).",
+                      "Time":  "10:30:54"
+                  },
+                  {
+                      "Step":  "7. Drag 300x200 region and verify dimensions",
+                      "Status":  "PASS",
+                      "Detail":  "New PNG V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_wAhcTSodG0.png is 300x200 (expected ~300x200). Drag: (288,399) to (587,598).",
+                      "Time":  "10:30:58"
+                  },
+                  {
+                      "Step":  "8. Press Escape and verify no new PNG",
+                      "Status":  "PASS",
+                      "Detail":  "Escape closed \u0027Region capture\u0027; no new PNG appeared (checked 17 PNG files).",
+                      "Time":  "10:31:04"
+                  },
+                  {
+                      "Step":  "9. Exit Stohs gracefully",
+                      "Status":  "PASS",
+                      "Detail":  "Stohs exited gracefully after -ExitStohs (PID 18020).",
+                      "Time":  "10:31:04"
+                  }
+              ],
+    "ExtraResults":  [
+
+                     ],
+    "Artifacts":  [
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\01-main-window.png",
+                          "Exists":  true,
+                          "Width":  1143,
+                          "Height":  888,
+                          "Length":  55160
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\02-region-overlay.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  155961
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\03-region-hover.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  156974
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_AZMKkzyYxF.png",
+                          "Exists":  true,
+                          "Width":  249,
+                          "Height":  39,
+                          "Length":  1831
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\04-region-drag.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  142563
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\Stohs\\bin\\Release\\win-x64\\Stohs\\Screenshots\\2026-11\\Stohs_wAhcTSodG0.png",
+                          "Exists":  true,
+                          "Width":  300,
+                          "Height":  200,
+                          "Length":  12118
+                      },
+                      {
+                          "Path":  "V:\\repos\\Stohs\\artifacts\\region-capture-smoke\\05-region-before-escape.png",
+                          "Exists":  true,
+                          "Width":  1920,
+                          "Height":  1200,
+                          "Length":  169034
+                      }
+                  ]
+}

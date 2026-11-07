@@ -33,6 +33,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Stohs.AvaloniaUI.Input;
 using Stohs.AvaloniaUI.Theming;
@@ -46,6 +47,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AvaloniaCanvas = Avalonia.Controls.Canvas;
 using DrawingColor = System.Drawing.Color;
@@ -85,6 +87,18 @@ public partial class RegionCaptureWindow : Window
     private readonly List<Rect> _regions = [];
     private SimpleWindowInfo? _hoverCandidate;
     private SimpleWindowInfo? _selectedCandidate;
+    private IntPtr _uiaHoverWindowHandle;
+    private DrawingRectangle _uiaHoverControlRectangle;
+    private DrawingPoint _uiaHoverQueryPoint;
+    private long _uiaHoverQueryTicks;
+    private CancellationTokenSource? _uiaHoverCts;
+    private int _uiaHoverVersion;
+    private bool _uiaHoverPending;
+    private IntPtr _uiaHoverPendingHandle;
+    private DrawingPoint _uiaHoverPendingPoint;
+    private Task<SimpleWindowInfo?>? _pressUiaTask;
+    private CancellationTokenSource? _pressUiaCts;
+    private SimpleWindowInfo? _pressUiaFallback;
     private RegionInteraction _interaction;
     private SelectionResizeNodeKind? _resizeNode;
     private Point _pressPoint;
@@ -154,6 +168,8 @@ public partial class RegionCaptureWindow : Window
 
         try
         {
+            CancelUiaHover();
+            CancelPressUia();
             _magnifierBitmap?.Dispose();
             _magnifierBitmap = null;
             _captureToolbar.LayoutUpdated -= OnCaptureToolbarLayoutUpdated;
@@ -608,6 +624,8 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
+        CancelUiaHover();
+        CancelPressUia();
         _regionToolActive = false;
         SetInteraction(RegionInteraction.None);
         bool showSelection = !IsQuickCapture && HasAnyRegion();
@@ -680,6 +698,13 @@ public partial class RegionCaptureWindow : Window
             e.Handled = true;
             return;
         }
+
+        // A very fast click can happen before the debounced background UIA query
+        // has refined the top-level window into a control. Do one short,
+        // best-effort query at press time so the click still selects the
+        // component under the cursor.
+        StartPressUiaForHover(point);
+        CancelUiaHover();
 
         _pressPoint = point;
         _interactionStartRectangle = _regionOverlay.SelectionRectangle;
@@ -766,6 +791,8 @@ public partial class RegionCaptureWindow : Window
             case RegionInteraction.PendingHover:
                 if (Distance(_pressPoint, point) >= 4)
                 {
+                    // A real drag wins over the pending click-to-select query.
+                    CancelPressUia();
                     SetInteraction(RegionInteraction.Creating);
                     _selectedCandidate = null;
                     SetSelection(default, null);
@@ -786,7 +813,7 @@ public partial class RegionCaptureWindow : Window
         e.Handled = true;
     }
 
-    private void OnRegionPointerReleased(object? sender, PointerReleasedEventArgs e)
+    private async void OnRegionPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (_closing || _request == null || !_regionToolActive)
         {
@@ -821,6 +848,32 @@ public partial class RegionCaptureWindow : Window
         if (updateKind != PointerUpdateKind.LeftButtonReleased)
         {
             return;
+        }
+
+        e.Handled = true;
+
+        // Click-to-select: if the press started a best-effort UIA query, wait a
+        // short time for the component under the press point. A real drag never
+        // reaches this path because it switches to Creating on the first move.
+        if (_interaction == RegionInteraction.PendingHover)
+        {
+            SimpleWindowInfo? fallback = _pressUiaFallback;
+            SimpleWindowInfo? pressControl = await WaitForPressUiaAsync();
+            CancelPressUia();
+
+            if (_closing || _request == null)
+            {
+                return;
+            }
+
+            if (pressControl != null)
+            {
+                SetSelectionFromScreen(pressControl.Rectangle, pressControl);
+            }
+            else if (fallback != null)
+            {
+                SetSelectionFromScreen(fallback.Rectangle, fallback);
+            }
         }
 
         e.Pointer.Capture(null);
@@ -1214,8 +1267,7 @@ public partial class RegionCaptureWindow : Window
         bool hoverBlocked = IsMultiRegionMode ? IsPointInAnyRegion(imagePoint) : HasValidSelection();
         if (_request == null || hoverBlocked || _interaction != RegionInteraction.None)
         {
-            _regionOverlay.HoverRectangle = default;
-            _hoverCandidate = null;
+            ClearHover();
             return;
         }
 
@@ -1226,8 +1278,62 @@ public partial class RegionCaptureWindow : Window
 
         if (candidate == null)
         {
-            _hoverCandidate = null;
-            _regionOverlay.HoverRectangle = default;
+            ClearHover();
+            return;
+        }
+
+        SimpleWindowInfo nativeCandidate = candidate;
+
+        if (_request.RegionCaptureOptions.DetectControls)
+        {
+            // The native list also contains a client-area entry (IsWindow = false)
+            // with the same handle as its top-level window. Treat that as the
+            // top-level window too, otherwise the client-area entry would win the
+            // FirstOrDefault lookup and UIA refinement would never run.
+            SimpleWindowInfo? topLevel = candidate.IsWindow
+                ? candidate
+                : _windows.FirstOrDefault(window => window.IsWindow && window.Handle == candidate.Handle);
+
+            if (topLevel != null)
+            {
+                // Do not let UIA highlight caption buttons or other non-client
+                // chrome. The title bar should keep the classic whole-window hover.
+                SimpleWindowInfo? clientArea = _windows.FirstOrDefault(window =>
+                    !window.IsWindow &&
+                    window.Handle == topLevel.Handle &&
+                    window.Rectangle != topLevel.Rectangle);
+
+                if (clientArea != null && !ContainsPoint(clientArea.Rectangle, screenX, screenY))
+                {
+                    topLevel = null;
+                }
+            }
+
+            if (topLevel != null)
+            {
+                if (TryGetCachedHover(topLevel, nativeCandidate, (int)screenX, (int)screenY, out SimpleWindowInfo cached))
+                {
+                    candidate = cached;
+                }
+                else
+                {
+                    // Keep the native client-area/child rectangle visible
+                    // immediately. The UIA query runs in the background so a slow
+                    // accessibility provider can never block the region input.
+                    candidate = nativeCandidate;
+                    RequestUiaHover(topLevel, nativeCandidate, (int)screenX, (int)screenY);
+                }
+            }
+        }
+
+        ApplyHoverCandidate(candidate);
+    }
+
+    private void ApplyHoverCandidate(SimpleWindowInfo candidate)
+    {
+        if (_request == null)
+        {
+            ClearHover();
             return;
         }
 
@@ -1244,6 +1350,289 @@ public partial class RegionCaptureWindow : Window
 
         _hoverCandidate = RegionSelectionOverlay.IsValid(hover) ? candidate : null;
         _regionOverlay.HoverRectangle = hover;
+    }
+
+    private void ClearHover()
+    {
+        _hoverCandidate = null;
+        _regionOverlay.HoverRectangle = default;
+    }
+
+    private bool TryGetCachedHover(SimpleWindowInfo topLevel, SimpleWindowInfo fallback, int screenX, int screenY, out SimpleWindowInfo candidate)
+    {
+        candidate = fallback;
+
+        if (topLevel.Handle != _uiaHoverWindowHandle ||
+            Environment.TickCount64 - _uiaHoverQueryTicks > 500)
+        {
+            return false;
+        }
+
+        DrawingPoint point = new(screenX, screenY);
+
+        if (_uiaHoverControlRectangle.Width > 0 && _uiaHoverControlRectangle.Contains(point))
+        {
+            candidate = new SimpleWindowInfo(topLevel.Handle, _uiaHoverControlRectangle);
+            return true;
+        }
+
+        if (_uiaHoverQueryPoint == point)
+        {
+            candidate = _uiaHoverControlRectangle.Width > 0
+                ? new SimpleWindowInfo(topLevel.Handle, _uiaHoverControlRectangle)
+                : fallback;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void RequestUiaHover(SimpleWindowInfo topLevel, SimpleWindowInfo fallback, int screenX, int screenY)
+    {
+        DrawingPoint point = new(screenX, screenY);
+
+        if (_uiaHoverPending && _uiaHoverPendingHandle == topLevel.Handle && _uiaHoverPendingPoint == point)
+        {
+            return;
+        }
+
+        CancelUiaHover();
+
+        CancellationTokenSource cts = new();
+        _uiaHoverCts = cts;
+        CancellationToken token = cts.Token;
+        int version = _uiaHoverVersion;
+        _uiaHoverPending = true;
+        _uiaHoverPendingHandle = topLevel.Handle;
+        _uiaHoverPendingPoint = point;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Debounce fast pointer movement. The native window highlight is
+                // already visible, so a short delay does not make the UI feel slow.
+                await Task.Delay(40, token).ConfigureAwait(false);
+
+                SimpleWindowInfo? control = UiAutomationControlDetector.FindControl(
+                    topLevel,
+                    new DrawingPoint(screenX, screenY),
+                    token);
+
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                await Dispatcher.UIThread.InvokeAsync(() => ApplyUiaHover(version, topLevel, fallback, point, control));
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e)
+            {
+                DebugHelper.WriteException(e);
+            }
+            finally
+            {
+                cts.Dispose();
+
+                if (ReferenceEquals(_uiaHoverCts, cts))
+                {
+                    _uiaHoverCts = null;
+                }
+            }
+        });
+    }
+
+    private void ApplyUiaHover(int version, SimpleWindowInfo topLevel, SimpleWindowInfo fallback, DrawingPoint point, SimpleWindowInfo? control)
+    {
+        if (version != _uiaHoverVersion)
+        {
+            return;
+        }
+
+        _uiaHoverPending = false;
+
+        if (_closing || _request == null || !_regionToolActive || _interaction != RegionInteraction.None)
+        {
+            return;
+        }
+
+        bool hoverBlocked = IsMultiRegionMode ? IsPointInAnyRegion(_lastPointerPoint) : HasValidSelection();
+        if (hoverBlocked)
+        {
+            return;
+        }
+
+        double screenX = _request.ScreenBounds.X + Math.Round(_lastPointerPoint.X);
+        double screenY = _request.ScreenBounds.Y + Math.Round(_lastPointerPoint.Y);
+
+        if (Math.Abs(screenX - point.X) > 4 || Math.Abs(screenY - point.Y) > 4 ||
+            !ContainsPoint(topLevel.Rectangle, screenX, screenY))
+        {
+            return;
+        }
+
+        SimpleWindowInfo? current = _windows.FirstOrDefault(window =>
+            ContainsPoint(window.Rectangle, screenX, screenY));
+        SimpleWindowInfo? currentTopLevel = current == null
+            ? null
+            : current.IsWindow
+                ? current
+                : _windows.FirstOrDefault(window => window.IsWindow && window.Handle == current.Handle);
+
+        if (currentTopLevel == null || currentTopLevel.Handle != topLevel.Handle)
+        {
+            return;
+        }
+
+        _uiaHoverWindowHandle = topLevel.Handle;
+        _uiaHoverControlRectangle = control?.Rectangle ?? DrawingRectangle.Empty;
+        _uiaHoverQueryPoint = point;
+        _uiaHoverQueryTicks = Environment.TickCount64;
+
+        ApplyHoverCandidate(control ?? fallback);
+    }
+
+    private void StartPressUiaForHover(Point point)
+    {
+        if (_request == null ||
+            !_request.RegionCaptureOptions.DetectControls ||
+            _hoverCandidate == null)
+        {
+            return;
+        }
+
+        SimpleWindowInfo fallback = _hoverCandidate;
+        SimpleWindowInfo? topLevel = fallback.IsWindow
+            ? fallback
+            : _windows.FirstOrDefault(window => window.IsWindow && window.Handle == fallback.Handle);
+
+        if (topLevel == null)
+        {
+            return;
+        }
+
+        // The hover is already a UIA control; do not query again on press.
+        if (!fallback.IsWindow &&
+            _uiaHoverControlRectangle.Width > 0 &&
+            _uiaHoverControlRectangle == fallback.Rectangle)
+        {
+            return;
+        }
+
+        double screenX = _request.ScreenBounds.X + Math.Round(point.X);
+        double screenY = _request.ScreenBounds.Y + Math.Round(point.Y);
+
+        if (!ContainsPoint(topLevel.Rectangle, screenX, screenY))
+        {
+            return;
+        }
+
+        StartPressUia(topLevel, fallback, (int)screenX, (int)screenY);
+    }
+
+    private void StartPressUia(SimpleWindowInfo topLevel, SimpleWindowInfo fallback, int screenX, int screenY)
+    {
+        CancelPressUia();
+
+        CancellationTokenSource cts = new();
+        _pressUiaCts = cts;
+        _pressUiaFallback = fallback;
+
+        _pressUiaTask = Task.Run(() =>
+        {
+            try
+            {
+                return UiAutomationControlDetector.FindControl(
+                    topLevel,
+                    new DrawingPoint(screenX, screenY),
+                    cts.Token);
+            }
+            finally
+            {
+                cts.Dispose();
+
+                if (ReferenceEquals(_pressUiaCts, cts))
+                {
+                    _pressUiaCts = null;
+                }
+            }
+        });
+    }
+
+    private void CancelPressUia()
+    {
+        try
+        {
+            _pressUiaCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _pressUiaCts = null;
+        _pressUiaTask = null;
+        _pressUiaFallback = null;
+    }
+
+    private async Task<SimpleWindowInfo?> WaitForPressUiaAsync()
+    {
+        Task<SimpleWindowInfo?>? task = _pressUiaTask;
+
+        if (task == null)
+        {
+            return null;
+        }
+
+        Task completed = await Task.WhenAny(task, Task.Delay(300));
+
+        if (completed == task)
+        {
+            try
+            {
+                return await task;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private void SetSelectionFromScreen(DrawingRectangle rectangle, SimpleWindowInfo candidate)
+    {
+        if (_request == null)
+        {
+            return;
+        }
+
+        SetSelection(new Rect(
+            rectangle.X - _request.ScreenBounds.X,
+            rectangle.Y - _request.ScreenBounds.Y,
+            rectangle.Width,
+            rectangle.Height), candidate);
+    }
+
+    private void CancelUiaHover()
+    {
+        // Do not dispose the CTS here: a task that just started may still be
+        // registering its cancellation callback. The task disposes its own CTS
+        // in its finally block.
+        try
+        {
+            _uiaHoverCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _uiaHoverCts = null;
+        _uiaHoverPending = false;
+        _uiaHoverVersion++;
     }
 
     private static bool ContainsPoint(DrawingRectangle rectangle, double x, double y)

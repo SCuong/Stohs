@@ -35,7 +35,7 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | CAP-03 | Window picker capture | `MainMenuBuilder.BuildWindowMenu` | Verified (window list shown; no capture completed) |
 | CAP-04 | Active monitor capture | `Stohs/CaptureHelpers/CaptureActiveMonitor.cs` | Verified |
 | CAP-05 | Monitor picker capture | `MainMenuBuilder.BuildMonitorMenu` | Present |
-| CAP-06 | Rectangle region capture | `Stohs/CaptureHelpers/CaptureRegion.cs` | Verified |
+| CAP-06 | Rectangle region capture | `Stohs/CaptureHelpers/CaptureRegion.cs` | Verified (control hover + click-to-select + manual drag) |
 | CAP-07 | Transparent region capture | `CaptureRegionTransparent.cs` | Verified (selection overlay opened; cancelled) |
 | CAP-08 | Last region capture | `CaptureLastRegion.cs` | Present |
 | CAP-09 | Custom region capture | `CaptureCustomRegion.cs` | Verified |
@@ -91,7 +91,7 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | RCT-23 | File menu (new/open/save/save as/exit) | `AnnotationToolbar.axaml` | Present |
 | RCT-24 | Toolbar customisation and hotkeys | `ToolbarCustomizationDialogView` | Present |
 | RCT-25 | Tool and text options | `AnnotationToolbar`, `ImageEditorOptions` | Present |
-| RCT-26 | Region selection modes | `RegionCaptureOptions` | Verified (single-region selection) |
+| RCT-26 | Region selection modes | `RegionCaptureOptions` | Verified (single-region; UIA control hover/click + manual drag) |
 | RCT-27 | Mouse actions (right/middle/X1/X2) | `RegionCaptureOptions` | Present |
 | RCT-28 | Info, magnifier, crosshair | `RegionCaptureOptions` | Verified (magnifier and coordinate info shown) |
 | RCT-29 | Toolbar position and compact mode | `RegionCaptureWindow` | Present |

@@ -56,6 +56,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\invoke-recorder-button
   -AutomationId StartButton
 ```
 
+### Region capture hover/click smoke test
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\region-capture-smoke.ps1
+```
+
+This drives the real region capture overlay: it hovers/clicks the `Capture` nav
+button, checks that the saved PNG is control-sized (not the whole window), drags
+a 300×200 region, checks that manual drag still works, and verifies Escape
+cancels without creating a file. See
+[`region-capture-smoke-README.md`](region-capture-smoke-README.md).
+
 ### Local custom-uploader endpoint
 
 ```powershell

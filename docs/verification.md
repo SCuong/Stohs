@@ -173,6 +173,22 @@ to a local SharedFolder, URL upload UI, transparent region selection, window
 picker, auto-capture start/stop, scrolling-capture UI, image-editor
 rectangle/undo/redo/exit confirmation, and Photo Editor layers/crop tool.
 
+## Region Capture v21 behavior restoration
+
+The Region Capture hover/selection path was restored to the ShareX v21 model:
+hover auto-detects the native window/control, outlines it, and a click selects
+that component; manual drag still overrides it. The modern Avalonia toolbar,
+annotation tools and all other features are unchanged. UI Automation supplies
+control-level detection for Avalonia/WPF/WinUI controls that are not native
+HWNDs, while native child HWNDs keep the v21 fast path.
+
+Dedicated verification: [`region-capture-verification.md`](region-capture-verification.md),
+[`region-capture-v21-analysis.md`](region-capture-v21-analysis.md),
+[`tests/region-capture-smoke.ps1`](../tests/region-capture-smoke.ps1), and
+[`verification/region-capture/`](verification/region-capture/). The end-to-end
+smoke test passes all 10 steps: hover/click a 249×39 nav button, drag a 300×200
+region, cancel with Escape and exit gracefully.
+
 ## Release artifact
 
 The first portable release was built from this tree:

@@ -8,6 +8,11 @@
     <PackageReference Include="Vortice.Direct3D11" />
   </ItemGroup>
   <ItemGroup>
+    <!-- UI Automation is used to detect Avalonia/WPF/WinUI controls for the
+         region capture hover, because those controls are not native HWNDs. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Stohs.Avalonia\Stohs.Avalonia.csproj" />
     <ProjectReference Include="..\Stohs.HelpersLib\Stohs.HelpersLib.csproj" />
     <ProjectReference Include="..\Stohs.ImageEditor\Stohs.ImageEditor.csproj" />
