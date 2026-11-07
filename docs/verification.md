@@ -43,6 +43,7 @@ committed.
 | APP-03 | Main window and navigation | **Pass** | `verification/stohs-main-hotkeys-ok.png`; Capture/Upload/Workflows/Tools/After capture/After upload/Destinations/settings/history/tools menus |
 | APP-04 | New Stohs icon and branding | **Pass** | New icon in title bar, About window and tray; all projects/namespaces renamed |
 | APP-05 | English localisation | **Pass** | UI rendered in English after `Language=English`; Vietnamese UI also verified earlier |
+| LOC-01 | Translation catalogue validation | **Pass** | `Scripts/ValidateTranslations.ps1`: 10 projects, 5,377 English entries, 150,556 localized entries, 28 cultures, 0 errors |
 | APP-06 | Portable personal folder isolation | **Pass** | `ApplicationConfig.json`, `UploadersConfig.json`, `HotkeysConfig.json`, `History.db`, `Screenshots`, `Logs` created beside the executable |
 | APP-07 | Graceful exit via CLI | **Pass** | `-ExitStohs` forwarded to the running instance; log `Stohs closed.` |
 | HOT-01 | Default hotkey registration | **Pass** | After closing ShareX: all five default hotkeys registered (Ctrl+PrintScreen, PrintScreen, Alt+PrintScreen, Shift+PrintScreen, Ctrl+Shift+PrintScreen) |
@@ -84,6 +85,36 @@ committed.
 | INT-02 | Native messaging host build | **Pass** | `Stohs_NativeMessagingHost.exe` produced; manifests point to it |
 | LOG-01 | Startup log clean | **Pass after fix** | Initial run logged a null-path image load; `SkiaImageHelpers.LoadImage` now guards null/empty and ignores unsupported image data |
 | LOG-02 | Recording completion log | **Pass after fix** | Re-recorded a 61-frame adaptive GIF after the fix; log contains no `InvalidDataException`; the notification path now uses a shell video thumbnail for video/GIF files |
+
+## Translation validation
+
+`Scripts/ValidateTranslations.ps1` passes with 0 errors after updating the
+English-source hashes in `Scripts/TranslationEnglishAllowlist.txt` and removing
+the no-longer-used Dutch `AboutWindow_Copyright` approval:
+
+```text
+Translation entry counts
+
+Project                English Translations Cultures Total Status
+Stohs                     1034 1034 each          28 29986 Complete
+Stohs.Avalonia              18 18 each            28   522 Complete
+Stohs.HelpersLib           442 442 each           28 12818 Complete
+Stohs.HistoryLib           189 189 each           28  5481 Complete
+Stohs.ImageEditor          484 484 each           28 14036 Complete
+Stohs.ImageEffectsLib      347 347 each           28 10063 Complete
+Stohs.PhotoEditor         1444 1444 each          28 41876 Complete
+Stohs.ScreenCaptureLib     167 167 each           28  4843 Complete
+Stohs.Tools                765 765 each           28 22185 Complete
+Stohs.UploadersLib         487 487 each           28 14123 Complete
+
+Translation validation succeeded for 10 projects: 5377 English entries and
+150556 localized entries across 28 cultures.
+```
+
+Note: the validation script's formatter rewrites 116 resx files into its
+canonical ordering on each run. The working tree was restored byte-for-byte
+after validation, so the repository keeps its existing resx ordering. This is a
+pre-existing upstream tooling behaviour, not a Stohs regression.
 
 ## Verified against ShareX behaviour
 

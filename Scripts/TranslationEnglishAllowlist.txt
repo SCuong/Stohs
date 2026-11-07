@@ -2,7 +2,7 @@
 # Format: project|resource key|SHA-256 of English source|comma-separated cultures
 # Entries cover intentional brands, protocols, acronyms, keyboard labels, scientific symbols, and same-spelling cognates.
 # Remove a culture when its translation changes; never add an entry merely to bypass a missing translation.
-Stohs|AboutWindow_Copyright|1c59a46ae4296f5f603848d97a54ca37c2ca8219e28d7e10d4a2e0620cf4fd47|da,de,ja-JP,nl-NL,sv
+Stohs|AboutWindow_Copyright|834d3458e1e2558ee99fae66a804fc462f3264103e976bdffe12bbdf3bf6b438|da,de,ja-JP,sv
 Stohs|AboutWindow_Links|9024c197d84940e47ff6aa631b7711c4cbff4e7fb2fe1a574a3592b662983a0d|da,de,nl-NL,pt-BR
 Stohs|AboutWindow_Team|5985039f106df054b43c3529139613bf7c2372937539f344c7c5ee47d00a0d63|da,de,it-IT,nl-NL,sv
 Stohs|AboutWindow_Website|b5a229ac8becc6035511f432ca6018f581f0627233eada6ae8e12b505d44af7f|de,nl-NL
@@ -30,7 +30,7 @@ Stohs|ApplicationSettingsWindow_Integration|9a42d40a3f319da59ce05d08f77f348f7a4a
 Stohs|ApplicationSettingsWindow_PasswordLabel|569b2482a687d9aa4dd67be6a8e4c171621dd01ac251455cfe56b2cc8d1b25d6|it-IT
 Stohs|ApplicationSettingsWindow_PortLabel|1269dd55bea3bb786b69cd74e063d1c86167c4aef10bd3b9005d9577378b08e7|cs,da,de,fr,hu,id-ID,pl,ro,sv
 Stohs|ApplicationSettingsWindow_Proxy|a68ee4167406a050681e0ea3b78907f56b7dd167eff9c9f77dc38026802f0b52|cs,da,de,es-MX,es,fr,he-IL,hu,it-IT,nl-NL,pl,pt-BR,pt-PT,ro,sv,vi-VN
-Stohs|ApplicationSettingsWindow_StohsBackup|c846c89de70f2de3ae8e79c8eb8d74aaa7f0fee0a6fb5af949ad1fb8b5a6d406|nl-NL
+Stohs|ApplicationSettingsWindow_StohsBackup|baeab48d437a00d3c3adc57ddc5b111bd9a347a35a492cf46934f1cec6ea82fa|nl-NL
 Stohs|ApplicationSettingsWindow_Steam|f71a850301976cee8f8f2e1386105374539c67eee5f2f187c0daca2c7426360b|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs|ApplicationSettingsWindow_Updates|22e2bada8f1c65cd83f4ba976f0027c5dd7cb81d5d2199cd1b0130792841eef4|nl-NL
 Stohs|ApplicationSettingsWindow_Upload|865e89de78d94c747184d6a7e6f5244b453d8062343c07e014ae698cfb0260e8|da
@@ -44,7 +44,7 @@ Stohs|Confirmation|d743070540a1268e32cc405c1d735593fdcd5349939773c0d64f197f4b762
 Stohs|CustomUploaderKeyValueEditor_Name|dcd1d5223f73b3a965c07e3ff5dbee3eedcfedb806686a05b9b3868a2c3d6d50|de
 Stohs|CustomUploaderSettingsWindow_Arguments|7f816072c1c6a23b88dfde54c5aa48559a81803890d297d21f17943c4f2b643d|fr
 Stohs|CustomUploaderSettingsWindow_BodyType|4cf56472aa1cd813269450572b21a49c4908be35075a5a420459244af900ba09|nl-NL
-Stohs|CustomUploaderSettingsWindow_ConfirmationTitle|8327ca71f86dd7efbe1bad65d0914640c68bb749ac5584ecfe4ba77d21ac2221|fr
+Stohs|CustomUploaderSettingsWindow_ConfirmationTitle|6197a81e68deeb8d8bc02d0486d396d9de11f4791127555778b007988614c263|fr
 Stohs|CustomUploaderSettingsWindow_Endpoint|3df9726c68ba76d6c8bb02b65e572df8dca251481bb6cb3c99c808b3f5087c13|it-IT,pt-BR
 Stohs|CustomUploaderSettingsWindow_Error|54a0e8c17ebb21a11f8a25b8042786ef7efe52441e6cc87e92c67e0c4c0c6e78|es-MX,es
 Stohs|CustomUploaderSettingsWindow_Headers|194e9fe656a1bcabfa596619d14560aa6836b8d88c304bd2eb9c214cbc0e5cb6|nl-NL
@@ -82,7 +82,7 @@ Stohs|MainWindow_Horizontal|0abba441f16eff90782e7a820fd5abb05a1749cca37bff515e4c
 Stohs|MainWindow_HtmlLink|feae05c849882ef93c1fd459cf56426babe21dceb2ada92e7dbcfef2d8500ebe|da,de,nl-NL
 Stohs|MainWindow_Image|1aa4cb0bcca76e92e30677e809bb3d4b5c066715ef4d558184e319496bcc5125|fr
 Stohs|MainWindow_MarkdownLink|3f6c8970c098e76b292ad2e3a4342854fc702d6e75fb711518e28678924d2a73|da,de,nl-NL
-Stohs|MainWindow_StohsHotkeys|c20c70456b55dd046fb55e703812cbde7abc0891d978f938aeae5dee6bbc0169|de
+Stohs|MainWindow_StohsHotkeys|cf267b47c33eb087b711d9d872a695792c36cba06fc0be7802e5dfe5fa651667|de
 Stohs|MainWindow_StopUpload|1ff87776e254ba7ca9487ae10c38d91827d789359c057b7bef2515eb0048cf55|da
 Stohs|MainWindow_Text|71988c4d8e0803ba4519f0b2864c1331c14a1890bf8694e251379177bfedb5c3|cs,de,ro,sv
 Stohs|MainWindow_ThumbnailUrl|86264c047243b9b51bd57f3b5bedf4e1d1c28052aaa4c1f2463cb87c24b904c8|de
@@ -91,7 +91,7 @@ Stohs|MainWindow_Vertical|727cd3a64d792ad410e3cb6036da3eb54dbac258e87c554e3b6081
 Stohs|MultiUploadConfirmationWindow_Upload|865e89de78d94c747184d6a7e6f5244b453d8062343c07e014ae698cfb0260e8|da
 Stohs|QuickTaskMenuEditorWindow_Edit|dad54c96a5d31740876e674a14f3bef436f89c6acdfcf63ed814d2ddaf3a8583|id-ID
 Stohs|QuickTaskMenuEditorWindow_Separator|be237eda7fff4fd3596647c9665e5ec5f502602c74167b939b587a2abcbda156|pl,ro
-Stohs|SettingManager_ErrorTitle|9001ad1e9cce7e505a3dba263d556b2f98a8a5de3f820bdbd222c528b2891215|es-MX,es
+Stohs|SettingManager_ErrorTitle|009652725b9ff8bf0bea521811437e0f1cfba8d4f0def03b0841a915cb7e50bf|es-MX,es
 Stohs|ShortenURLWindow_URL|e7a241debad56609ee660a5d2ef258a1aceb7357ff210ac66d7280b3add02a9a|da,de,es-MX,es,fr,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs|TaskManager_task_UploadCompleted_Error|54a0e8c17ebb21a11f8a25b8042786ef7efe52441e6cc87e92c67e0c4c0c6e78|es-MX,es
 Stohs|TaskSettingsForm_UpdateUploaderMenuNames_Text_uploader___0_|0821f5c47de89cd842781adb9dc450280582a7f861b963e31869c872352b4aca|de
@@ -126,7 +126,7 @@ Stohs|TaskSettingsWindow_WaveAudio|dba5cdfb2c29996f9cc1fd4badfea561833fafff7150d
 Stohs|TaskSettingsWindow_X|939fc7d2410705f9069b842898330f3a5b235caad74956ff73ecf62f0112ab5e|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs|TaskSettingsWindow_Y|841ceee9c2d2e386986c0c93ea70c3e55b49ddf6a969bc6a74cd8d1fd3419a10|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs|URLUploadWindow_Heading|1474f483127402a7d8d02a229836e77993785b33327418a6130eda2a74133441|da
-Stohs|URLUploadWindow_Title|ff02692b71242b2f194022a903b68e7f626f60cdde16350e546d3596f1f0c494|da
+Stohs|URLUploadWindow_Title|e228fb528619b3c92c6fce07b0bdefc141c8f6d7fcc35ad4f93565570990bcb3|da
 Stohs|URLUploadWindow_Upload|865e89de78d94c747184d6a7e6f5244b453d8062343c07e014ae698cfb0260e8|da
 Stohs|URLUploadWindow_URL|e7a241debad56609ee660a5d2ef258a1aceb7357ff210ac66d7280b3add02a9a|da,de,es-MX,es,fr,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.Avalonia|MessageBox_No|1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d|es-MX,es,it-IT
@@ -152,7 +152,7 @@ Stohs.HelpersLib|EDataType_URL|e7a241debad56609ee660a5d2ef258a1aceb7357ff210ac66
 Stohs.HelpersLib|Error|54a0e8c17ebb21a11f8a25b8042786ef7efe52441e6cc87e92c67e0c4c0c6e78|es-MX,es
 Stohs.HelpersLib|ErrorWindow_Default_title|54a0e8c17ebb21a11f8a25b8042786ef7efe52441e6cc87e92c67e0c4c0c6e78|es-MX,es
 Stohs.HelpersLib|ErrorWindow_OK|565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3|cs,da,de,fr,hu,id-ID,it-IT,ja-JP,nl-NL,pl,pt-BR,pt-PT,ro,sv,vi-VN
-Stohs.HelpersLib|ErrorWindow_Title|9001ad1e9cce7e505a3dba263d556b2f98a8a5de3f820bdbd222c528b2891215|es-MX,es
+Stohs.HelpersLib|ErrorWindow_Title|009652725b9ff8bf0bea521811437e0f1cfba8d4f0def03b0841a915cb7e50bf|es-MX,es
 Stohs.HelpersLib|FileDestination_Email|969ccbd3cf6300ecd5c880459d81ae9027df7517563184a1b8b15282db230621|cs,de,es,hu,id-ID,it-IT,nl-NL,pl,pt-BR,pt-PT,ro,vi-VN
 Stohs.HelpersLib|Helpers_Timeout|70594d932950a164e0d820060410af4ea1d127b7221f577d2dcfc22c2d8ff1df|nl-NL
 Stohs.HelpersLib|HotkeyInfo_Alt|c91da2e0203bbe907d39b323ce7f5de534ce2529069c5aa04737cb0bcefc635b|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
@@ -173,11 +173,11 @@ Stohs.HelpersLib|HotkeyType_QRCode|2c24d35a117c162de53d300e235a26c5c06ad613bd3c1
 Stohs.HelpersLib|HotkeyType_VideoConverter|347abd456314abb6130200d21b8cd99082856d6086246902b2cb7a42c0366b7a|nl-NL
 Stohs.HelpersLib|HotkeyType_VideoThumbnailer|9410f55d994096b03d6417efe420c4deffccf8f8a23e3945469c360f0443b526|de
 Stohs.HelpersLib|InputBoxWindow_Default_title|36ecb4f8669133ce744c21982ba4abe2ecd7086e1dc2226ccd6f266f3a5005f8|da,it-IT
-Stohs.HelpersLib|InputBoxWindow_Title|35111740caa52dcbad5322be0104f4da4be82530db479f87496f35c0854877b4|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
+Stohs.HelpersLib|InputBoxWindow_Title|18393260b1ac7f5194f1d4468949511346c2fa6925eb896be05047ef72a7dcb5|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.HelpersLib|MyMessageBox_MyMessageBox_No|1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d|es-MX,es,it-IT
 Stohs.HelpersLib|MyMessageBox_MyMessageBox_OK|565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3|cs,da,de,es,fr,hu,it-IT,ja-JP,nl-NL,pl,pt-BR,pt-PT,ro,sv,vi-VN
 Stohs.HelpersLib|OutputBoxWindow_Default_title|b2439bcb8dee14b685f137f294b0e0cb62f5aadf45143ce01d79777d435a93b4|da,it-IT
-Stohs.HelpersLib|OutputBoxWindow_Title|35111740caa52dcbad5322be0104f4da4be82530db479f87496f35c0854877b4|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
+Stohs.HelpersLib|OutputBoxWindow_Title|18393260b1ac7f5194f1d4468949511346c2fa6925eb896be05047ef72a7dcb5|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.HelpersLib|PastebinExpiration_M10|d299ea16814ddf362b77471978022280d97ca1de310ec60bd50b27d8976ca3d3|fr
 Stohs.HelpersLib|PastebinExpiration_W1|27168bf32233c8fcdb27c5f2725e980d8fb0fc19b71eafed641f923a2e6eeabf|nl-NL
 Stohs.HelpersLib|PastebinPrivacy_Public|591935b15b1c88e2d5f6be0a054604fcf36f0585a6f51098fa3803826fff278c|fr,ro
@@ -370,7 +370,7 @@ Stohs.ImageEffectsLib|ImageEffectProperty_X2Y1|cfadaa410ab8d79b8de63ae647bf147d0
 Stohs.ImageEffectsLib|ImageEffectProperty_X2Y2|a9cbed152ad2cf6b5ecf18eeeaaf90b55cbb37673207a92fe4eb5cfe7d8f5516|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.ImageEffectsLib|ImageEffectPropertyDescription_Gamma_Value|ac827fed238d86b6b5333e9f5d5b479439da0634660cfb759d213890cbbb871e|cs,da,sv
 Stohs.ImageEffectsLib|ImageEffectsConfirmationWindow_No|1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d|es-MX,es,it-IT
-Stohs.ImageEffectsLib|ImageEffectsConfirmationWindow_Title|8327ca71f86dd7efbe1bad65d0914640c68bb749ac5584ecfe4ba77d21ac2221|fr
+Stohs.ImageEffectsLib|ImageEffectsConfirmationWindow_Title|6197a81e68deeb8d8bc02d0486d396d9de11f4791127555778b007988614c263|fr
 Stohs.ImageEffectsLib|ImageEffectsWindow_Title_with_preview|98ebb66a0791b8f1e9942b892eb92c46d07bea8653c1bb6d580f92a1c20e3ba7|cs,da,de,es-MX,es,fr,hi,hu,it-IT,nl-NL,pl,pt-BR,pt-PT,ro,sv,th,tr
 Stohs.ScreenCaptureLib|FFmpegOptionsWindow_AMF_webcam|0edcc5414fdd05dab75569cc3d50f62bccefec5a05cce1ec5f5c0b2eea8f6678|de,fr,it-IT,nl-NL,pt-BR,vi-VN
 Stohs.ScreenCaptureLib|FFmpegOptionsWindow_Audio|bc1b88907d3b748af99cb9d4ffc07a0118dad5dab21a9dbdcc5a17a09641364a|de,es-MX,es,fr,id-ID,it-IT,nl-NL,pl,ro
@@ -454,15 +454,15 @@ Stohs.Tools|LocalizedDisplayConverter_OpenRouter|eb70c3bc14fa7ae14285b750955958e
 Stohs.Tools|LocalizedDisplayConverter_Vertical|727cd3a64d792ad410e3cb6036da3eb54dbac258e87c554e3b6081c1a5efc0e6|es-MX,es,pt-BR,pt-PT,ro
 Stohs.Tools|MetadataViewModel_One_tag|bb992e1cad1988c447ae7853301fe9b448ac52b2a83b0b25bff393802ff4252a|de,id-ID,it-IT,nl-NL,pt-BR,pt-PT
 Stohs.Tools|MetadataViewModel_Tag_count|c556bed1e8d3c577bfa37975890c1d2113232fc46f3eb12405e3c0d3c7a0c96b|de,nl-NL,pt-BR,pt-PT
-Stohs.Tools|MetadataViewModel_Window_title|81aab547dd18f8edcdea1383e10a9ff38bb0928f0fd1e7ee80cf421616d9b0df|cs,da,id-ID,sv
-Stohs.Tools|MetadataViewModel_Window_title_file|31295833d9c5156c458c8342440d95c2d92f06d9b946f609abb98abe90ac0e00|cs,da,id-ID,sv
+Stohs.Tools|MetadataViewModel_Window_title|db50c7a0bd37a7a0751de026927aaae545d2dd77c850c3a4229daccc226e4ceb|cs,da,id-ID,sv
+Stohs.Tools|MetadataViewModel_Window_title_file|52b0553ed18c9bcf77048d5a6e930e900c9f71a49cb920613360140f0696fce6|cs,da,id-ID,sv
 Stohs.Tools|MetadataWindow_Metadata|9eddf573cb509f1f62df633e25c052ac1b2a0ff9241e70223c77c73e834c0045|cs,da,id-ID,sv
 Stohs.Tools|MonitorTestWindow_Color|6b73191a0a4b67420e61d51c9f207c35277eaf18fbbf5beb52a320a23fe09653|es-MX,es
 Stohs.Tools|MonitorTestWindow_Direction|9c8a9579abe55bdc8a7b97031705e2738d912de38a35262863d8f47e05d3d641|fr
 Stohs.Tools|MonitorTestWindow_Gradient|2523561c32e9d8dfe5ec6d2e640936e871c0d14f7da0841bd0209943630cb7b6|pl,ro
 Stohs.Tools|MonitorTestWindow_Monitor_test|077a7997cf188d6eee3bb2a03611bd406067177e3ffd553e86d66941e6cab85f|de,nl-NL
 Stohs.Tools|MonitorTestWindow_RGB|88b5990f3ff597306bb82cf38ac0d3ecbb7117d57d7424eab20cc938a5083bb1|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
-Stohs.Tools|MonitorTestWindow_Stohs_Monitor_Test|b1bf9448ba30dfce87d1c285c9c25d3b15e5fe1aa074d5d770160526514998d8|de,nl-NL
+Stohs.Tools|MonitorTestWindow_Stohs_Monitor_Test|26feaf4bb9ec4cdf9e5fcb953f7abeee9f95b51d510241871595e1685e82d7db|de,nl-NL
 Stohs.Tools|OCROptions_Bing|7bd52326e67606977db454affcf9897cfdbff8bef955a2b88bbef19727931346|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.Tools|OCROptions_DeepL|35d1922b7f8dba991b0a58fad7c6a5553f81a119f825668e71caf20c37c8e0a0|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.Tools|OCROptions_DuckDuckGo|1f571f93ab710c233fb1d052c4e8e15ccba29e6d8238cf4f8b1e77aabb4eaaa8|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
@@ -478,13 +478,13 @@ Stohs.Tools|PinToScreenOptionsWindow_Placement|4df9939944a7b324991dfbe49dcfc0813
 Stohs.Tools|PinToScreenWindow_Options|d0db8b5e364b6989e4b8f38a2b3846b87d99a51c1592ebf35d21cc66405a8e39|fr,nl-NL
 Stohs.Tools|QRCodeWindow_Image_viewer_title|5a779155eadaaa3b21f6dd7a5d95e02a389edafbb2c1b00e1b3ecdf19892315a|de,nl-NL
 Stohs.Tools|QRCodeWindow_px|6ee2cc105a67743140cf7e4ac3486675272a77d64b48ccb066d5f3d5bc620be5|cs,da,de,es-MX,es,fr,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,sv,th,tr,vi-VN
-Stohs.Tools|QRCodeWindow_Stohs_QR_Code|19f6cdbce1bb2a7102799de7d274b1c409f69eda9279b8e884612437e31bae3e|de,nl-NL
+Stohs.Tools|QRCodeWindow_Stohs_QR_Code|27faf47588317b44da4a94b5de0f372f6f1b0ae9c99a64c17de316c8a8f3b373|de,nl-NL
 Stohs.Tools|QRCodeWindow_Upload|865e89de78d94c747184d6a7e6f5244b453d8062343c07e014ae698cfb0260e8|da
 Stohs.Tools|RulerOverlayControl_Tolerance|fc1224f86da7fdd6ec15a08e425e8c150ad6106d809ff3b26748ecab94e70e84|cs,da
 Stohs.Tools|VideoConverterWindow_Folder|74ccd43303847f2655300641a934959cdb11689ce171aa0f00faa92917fbd340|id-ID,pl
 Stohs.Tools|VideoConverterWindow_kbps|1f01791cf8751512f8effe53922e32df79b87aed66cef767a80acc11b9a06010|ar-YE,es-MX,es,fa-IR,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pt-BR,pt-PT,ro,th,vi-VN,zh-CN,zh-TW
 Stohs.Tools|VideoConverterWindow_Output|b2439bcb8dee14b685f137f294b0e0cb62f5aadf45143ce01d79777d435a93b4|da,it-IT
-Stohs.Tools|VideoConverterWindow_Stohs_Video_Converter|bda127b4d5ea0b9ac947523880f4bfec410020915317f09d660ec5719d1330eb|nl-NL
+Stohs.Tools|VideoConverterWindow_Stohs_Video_Converter|46073055a06b0ed9929f2d7afdde81ee55fae6f3407bdeba974e66fc3aa1e7eb|nl-NL
 Stohs.Tools|VideoConverterWindow_Video_encoder|47312b07d77b4b3b0038b35a0075431b33ac73afc7348a603f980a05b1c098dd|da,de,nl-NL
 Stohs.Tools|VideoConverterWindow_video_output|c88f79ba75745f03146bbabde1294d8c1f82ebf61ce34e3e87fd1261bb4c7c6a|ar-YE,da,de,es-MX,es,fa-IR,fr,he-IL,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.Tools|VideoThumbnailerWindow_Output|b2439bcb8dee14b685f137f294b0e0cb62f5aadf45143ce01d79777d435a93b4|da,it-IT
@@ -616,7 +616,7 @@ Stohs.UploadersLib|TextDestination_Pastie|bc1e135d89415620b99db4513f492b7de63ada
 Stohs.UploadersLib|TextDestination_PrivateBin|8fe5daf2415b826a175115a75de9e98277c9e206e2520ecc43b761bacdb427f2|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.UploadersLib|TextDestination_Slexy|08e5d6221c9de88aad5d8043c5c70830e756f972683338411432f916ab18977a|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
 Stohs.UploadersLib|TextDestination_Upaste|dc4528c3408b3b42f3822bb2f07f5648b584316d1c9562ac5d837cb4f582b11e|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
-Stohs.UploadersLib|TextUploadWindow_Stohs_Text_upload|8d35473fd257de6c82932d22dc3a6aec4e00107206e7f7797bc672ea101ca5e9|de
+Stohs.UploadersLib|TextUploadWindow_Stohs_Text_upload|761b79d38a04905509c2861e63cbd145feeea9f3bd4b7948c58165a5254154af|de
 Stohs.UploadersLib|TextUploadWindow_Text_upload|13c0e8941c82e3c96621b92594a65d87694d9709be8df015cc058488ed37eac9|de
 Stohs.UploadersLib|TextUploadWindow_Upload|865e89de78d94c747184d6a7e6f5244b453d8062343c07e014ae698cfb0260e8|da
 Stohs.UploadersLib|URLSharingServices_Delicious|61f75e9bb9714f07057ed809f5065fbe2c9551f59f5b24bf05e2e5af043fc5dc|ar-YE,cs,da,de,es-MX,es,fa-IR,fr,he-IL,hi,hu,id-ID,it-IT,ja-JP,ko-KR,nl-NL,pl,pt-BR,pt-PT,ro,ru,sv,th,tr,uk,vi-VN,zh-CN,zh-TW
@@ -655,7 +655,7 @@ Stohs|MainMenuBuilder_ToolCategorySystem|6725e7bbcd28f3a8a586fa34bf191fd72dde8b6
 Stohs|MainMenuBuilder_ToolCategoryVideo|d534be829e32196b4d1e53b67103cf1e376b1d60071857572598c196abfefbc6|cs,da,de,es-MX,id-ID,it-IT,nl-NL,ro,sv,tr,vi-VN
 Stohs.Tools|ImageWatermarkWindow_Position|6d031af10da7a25e554bb21247f28f0e6cef77f1471175199e7fcc571964dc3d|de,fr,sv
 Stohs.Tools|RemoteStorageBrowser_Name|dcd1d5223f73b3a965c07e3ff5dbee3eedcfedb806686a05b9b3868a2c3d6d50|de
-Stohs.Tools|VideoTrimmer_Title|1c744b5ecd2b081768da25fff02a58a2e9446e4832e180b6b9088ab66c9cc40f|da
+Stohs.Tools|VideoTrimmer_Title|14cfde4bb43ee7f42948654cc2056b74bc4cf8e1c7af202dee4c23da581d33f4|da
 Stohs|MainMenuBuilder_VideoTrimmer|a7f99d89998fd3a11d63fb7492229098ed55c072f7e0929689fc063ca964fe2f|da,de,nl-NL,sv
 Stohs.HelpersLib|HotkeyType_VideoTrimmer|65c1d149bcf3bdacb67342e1caa9ee7a314aefb8abb0ade151acfbfaa20d7793|da,de,nl-NL,sv
 Stohs|TaskSettingsWindow_NativeRecorderCamera_Device|9185a900aa8d1263b0f5bff1d8f28363f5509d96c0b0371b651ed1df14a374e7|nl-NL,vi-VN
@@ -669,7 +669,7 @@ Stohs|ScreenRecorderBar_Options|d0db8b5e364b6989e4b8f38a2b3846b87d99a51c1592ebf3
 Stohs|ScreenRecorderBar_Overlay|2af93aeb435dff6322f51a7be60ec25c3ea7b6bee86d3177324aa96a232e9710|nl-NL
 Stohs|ScreenRecorderBar_SystemAudio|c14d8013d802d47e23bdcf2b828c2b1c10f7434314683a9a88b5d6e6c2eeec81|de
 Stohs|MainMenuBuilder_VideoPlayer|03fb93f97955184bf6adedb87540818bb14c57ea25e2bb96597a19849803d22c|de
-Stohs.Tools|VideoPlayer_Title|781ae26ecdbfe74298bf65d5a89fb50f605571951c1d842653e98ebe6904f1f9|de
+Stohs.Tools|VideoPlayer_Title|c0c06927ad2cbf3035ba2757a8f4a41a7cbdff7ba6ed8d8ce8861e13c8207fcf|de
 Stohs.PhotoEditor|EditorCommands_AlphaNumber|0ca46a9ee4666db3758084aa7682805a1faf4a29a74821c5f5038ee539bfbe6b|de,fr,vi-VN,zh-CN,zh-TW
 Stohs.PhotoEditor|EditorCommands_AngleDegreesColon|d58398c8a68b7d79daccd0b91129b689675734d8abe1980f5b87a087f74e7d1a|fr
 Stohs.PhotoEditor|EditorCommands_AntiAlias|36715e55ac218cb2838910c332d2fa456dec7ebfbdfb8ac263c95581270eb29c|id-ID,it-IT
@@ -723,7 +723,7 @@ Stohs.PhotoEditor|Filters_ParamMode|5e23ec6a300dc60a79641769017e16e9bf042cbd8fd0
 Stohs.PhotoEditor|Filters_ParamRadius|6fe0661c82d10d34d342a2db6cf48e6903215f3e296d0dc8038ab44fcb48a0ce|da,de,id-ID
 Stohs.PhotoEditor|Filters_ParamVariance|2a1237f61d2167d5e962b4c03b6a235391ef961ceecd228d1ebc35747474b708|fr
 Stohs.PhotoEditor|Filters_ParamVertical|727cd3a64d792ad410e3cb6036da3eb54dbac258e87c554e3b6081c1a5efc0e6|es-MX,es,pt-BR,pt-PT,ro
-Stohs.PhotoEditor|ImageIO_ProjectFormat|91618fb10e4af7e9d27f8bfe5066d9805e4f46873ab18f560cb7090629743e39|nl-NL
+Stohs.PhotoEditor|ImageIO_ProjectFormat|cd9cd0253279f02ab6fc240d60e9ee56b1c246feb7480e32a628a1fa8e5281bb|nl-NL
 Stohs.PhotoEditor|AdjustmentEditor_ContrastColon|7e1abbbb52de2058899d3500acea37e2596a33d07a53de58875281bf90d1df24|nl-NL,ro
 Stohs.PhotoEditor|AdjustmentEditor_CyanColon|49bcabb4d62dbcc4329c126f45d1a2d2b19fb904f6c125ad3f403fcbd3e107d7|da,de,fr,ro,sv
 Stohs.PhotoEditor|AdjustmentEditor_Cyans|1a3d0ddf263ca8d12ba7bcf4bdc0c085a1b8944057c5aafbc64d83485f4c1973|fr
