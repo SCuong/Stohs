@@ -3,8 +3,16 @@ Stohs 22.2.0 release artifact verification
 
 Release: https://github.com/SCuong/Stohs/releases/tag/v22.2.0
 Asset:   Stohs-22.2.0-portable-x64.zip
-Size:    49,670,862 bytes
-SHA256:  d0f64ba9099bc333042c4959ecfb15966640ab3d07d80fc40733826b5ae93232
+Size:    50,847,574 bytes
+SHA256:  d414bb637ffcdd5dc09d95ddbca662b0820d4d2e25cc1ef0759187cca20776dc
+
+Contents checked:
+- LICENSE.txt, NOTICE.md, PRIVACY.md at the archive root.
+- Licenses/ with the upstream and third-party notices.
+- Languages/ with 28 cultures, including cs, da, hi, sv and th.
+- Portable marker, Stohs.exe, Stohs_NativeMessagingHost.exe, both host
+  manifests and Stohs_File_Icon.ico.
+- No portable runtime-data folder (configs, history, logs, screenshots).
 
 Test:
 - Extracted the zip to a clean folder.

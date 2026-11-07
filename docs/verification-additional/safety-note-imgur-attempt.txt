@@ -1,0 +1,70 @@
+2026-11-07 09:42:33.231 - Arguments received: "-portable -NoHotkeys -ClipboardUpload"
+2026-11-07 09:42:33.231 - CommandLine: -portable
+2026-11-07 09:42:33.231 - CommandLine: -NoHotkeys
+2026-11-07 09:42:33.231 - CommandLine: -ClipboardUpload
+2026-11-07 09:42:33.231 - Executing: Upload from clipboard
+2026-11-07 09:42:33.232 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:42:33.238 - Task status: Preparing
+2026-11-07 09:42:33.243 - Upload started. File name: 2eOL2J6EH2.png
+2026-11-07 09:42:34.155 - Error:
+Error message:
+Response status code does not indicate success: 400 (Unknown Error).
+
+Request URL:
+https://api.imgur.com/3/upload
+
+Status code:
+(400) Unknown Error
+
+Headers:
+Connection: close
+Retry-After: 0
+CDN-Error: yes
+Cache-Control: no-store, must-revalidate, no-cache, post-check=0, pre-check=0
+Accept-Ranges: bytes
+Date: Sat, 07 Nov 2026 02:42:34 GMT
+X-Served-By: cache-sjc1000131-SJC
+X-Cache: MISS
+X-Cache-Hits: 0
+X-Timer: S1794019354.351727,VS0,VE0
+Access-Control-Allow-Methods: GET, PUT, POST, PATCH, DELETE, OPTIONS
+Server: cat, factory, 1.0
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Credentials: true
+X-Frame-Options: DENY
+Access-Control-Allow-Headers: Authorization, Content-Type, Accept, X-Mashape-Authorization, IMGURPLATFORM, IMGURUIDJAFO, sessionCount, IMGURMWBETA, IMGURMWBETAOPTIN, X-expSNKPK127, X-Imgur-Defender-Bypass
+Content-Length: 78
+Content-Type: application/json
+
+Response text:
+{"data":{"error":"These actions are forbidden."},"success":false,"status":400}
+
+Stack trace:
+
+2026-11-07 09:42:34.165 - Upload failed. Retrying upload.
+2026-11-07 09:42:35.799 - Error:
+Error message:
+Response status code does not indicate success: 400 (Unknown Error).
+
+Request URL:
+https://api.imgur.com/3/upload
+
+Status code:
+(400) Unknown Error
+
+Headers:
+Connection: close
+Retry-After: 0
+CDN-Error: yes
+Cache-Control: no-store, must-revalidate, no-cache, post-check=0, pre-check=0
+Accept-Ranges: bytes
+Date: Sat, 07 Nov 2026 02:42:36 GMT
+X-Served-By: cache-sjc10033-SJC
+X-Cache: MISS
+X-Cache-Hits: 0
+X-Timer: S1794019356.007161,VS0,VE0
+Access-Control-Allow-Methods: GET, PUT, POST, PATCH, DELETE, OPTIONS
+Server: cat, factory, 1.0
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Credentials: true
+X-Frame-Options: DENY

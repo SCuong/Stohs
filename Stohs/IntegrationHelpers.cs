@@ -272,7 +272,13 @@ namespace Stohs
 
         private static void UnregisterCustomUploaderExtension()
         {
-            RegistryHelpers.RemoveRegistry(ShellCustomUploaderExtensionPath);
+            // .sxcu is a shared extension. Only remove the association if it points
+            // at Stohs; a ShareX installation must keep its own association.
+            if (RegistryHelpers.CheckStringValue(ShellCustomUploaderExtensionPath, null, ShellCustomUploaderExtensionValue))
+            {
+                RegistryHelpers.RemoveRegistry(ShellCustomUploaderExtensionPath);
+            }
+
             RegistryHelpers.RemoveRegistry(ShellCustomUploaderAssociatePath);
         }
 
@@ -323,7 +329,13 @@ namespace Stohs
 
         private static void UnregisterImageEffectExtension()
         {
-            RegistryHelpers.RemoveRegistry(ShellImageEffectExtensionPath);
+            // .sxie is a shared extension. Only remove the association if it points
+            // at Stohs; a ShareX installation must keep its own association.
+            if (RegistryHelpers.CheckStringValue(ShellImageEffectExtensionPath, null, ShellImageEffectExtensionValue))
+            {
+                RegistryHelpers.RemoveRegistry(ShellImageEffectExtensionPath);
+            }
+
             RegistryHelpers.RemoveRegistry(ShellImageEffectAssociatePath);
         }
 
@@ -368,7 +380,13 @@ namespace Stohs
 
         private static void UnregisterChromeExtensionSupport()
         {
-            RegistryHelpers.RemoveRegistry(ChromeNativeMessagingHosts);
+            string manifestPath = RegistryHelpers.GetValueString(ChromeNativeMessagingHosts);
+
+            if (!string.IsNullOrEmpty(manifestPath) &&
+                manifestPath.Trim('"').Equals(ChromeHostManifestFilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                RegistryHelpers.RemoveRegistry(ChromeNativeMessagingHosts);
+            }
         }
 
         public static bool CheckFirefoxAddonSupport()
@@ -412,7 +430,13 @@ namespace Stohs
 
         private static void UnregisterFirefoxAddonSupport()
         {
-            RegistryHelpers.RemoveRegistry(FirefoxNativeMessagingHosts);
+            string manifestPath = RegistryHelpers.GetValueString(FirefoxNativeMessagingHosts);
+
+            if (!string.IsNullOrEmpty(manifestPath) &&
+                manifestPath.Trim('"').Equals(FirefoxHostManifestFilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                RegistryHelpers.RemoveRegistry(FirefoxNativeMessagingHosts);
+            }
         }
 
         public static bool CheckSendToMenuButton()

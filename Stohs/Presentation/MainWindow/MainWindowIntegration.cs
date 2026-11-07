@@ -198,7 +198,7 @@ public static class MainWindowIntegration
 #endif
                 break;
             case MainFormCommand.X:
-                URLHelpers.OpenURL(Links.XFollow);
+                URLHelpers.OpenURL(Links.GitHub);
                 break;
             case MainFormCommand.Discord:
                 URLHelpers.OpenURL(Links.Discord);

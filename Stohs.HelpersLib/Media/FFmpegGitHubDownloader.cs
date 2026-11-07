@@ -34,7 +34,7 @@ namespace Stohs.HelpersLib
         public static async Task<DialogResult> DownloadFFmpeg(bool async,
             DownloaderWindow.DownloaderInstallEventHandler installRequested)
         {
-            FFmpegUpdateChecker updateChecker = new FFmpegUpdateChecker("Stohs", "FFmpeg");
+            FFmpegUpdateChecker updateChecker = new FFmpegUpdateChecker("ShareX", "FFmpeg");
             string url = await updateChecker.GetLatestDownloadURL(true);
 
             DownloaderWindowResult result = await DownloaderWindow.ShowAsync(url, "ffmpeg.zip", window =>

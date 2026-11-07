@@ -1,0 +1,317 @@
+﻿2026-11-07 09:35:58.931 - Stohs starting.
+2026-11-07 09:35:58.933 - Version: 22.2 Portable
+2026-11-07 09:35:58.933 - Build: Release
+2026-11-07 09:35:58.933 - Command line: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.dll -portable -NoHotkeys
+2026-11-07 09:35:58.933 - Personal path: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs
+2026-11-07 09:35:58.934 - Personal path detection method: Portable CLI flag
+2026-11-07 09:35:58.934 - Operating system: Windows 10 Home Single Language (64-bit)
+2026-11-07 09:35:58.934 - .NET version: 10.0.12
+2026-11-07 09:35:58.934 - Running as elevated process: False
+2026-11-07 09:35:58.935 - Flags: Portable, IgnoreHotkeyWarning
+2026-11-07 09:35:58.935 - Avalonia application initializing.
+2026-11-07 09:35:59.444 - ApplicationConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:35:59.734 - ApplicationConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:35:59.867 - Avalonia application starting.
+2026-11-07 09:35:59.868 - UploadersConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:35:59.884 - Hotkey host init started.
+2026-11-07 09:35:59.926 - UploadersConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:35:59.927 - HotkeysConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:35:59.943 - HotkeysConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:35:59.947 - Hotkey registered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:35:59.947 - Hotkey registered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:35:59.947 - Hotkey registered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:35:59.947 - Hotkey registered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:35:59.947 - Hotkey registered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:35:59.947 - HotkeyManager started.
+2026-11-07 09:35:59.948 - WatchFolderManager started.
+2026-11-07 09:36:00.756 - Startup time: 1859 ms
+2026-11-07 09:36:00.758 - CommandLine: -portable
+2026-11-07 09:36:00.761 - CommandLine: -NoHotkeys
+2026-11-07 09:36:00.761 - Hotkey host init finished.
+2026-11-07 09:36:11.675 - Arguments received: "-portable -NoHotkeys -ToggleActionsToolbar"
+2026-11-07 09:36:11.678 - CommandLine: -portable
+2026-11-07 09:36:11.678 - CommandLine: -NoHotkeys
+2026-11-07 09:36:11.678 - CommandLine: -ToggleActionsToolbar
+2026-11-07 09:36:11.681 - Executing: Toggle actions toolbar
+2026-11-07 09:36:11.686 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:37:15.582 - Arguments received: "-portable -NoHotkeys -UploadURL"
+2026-11-07 09:37:15.582 - CommandLine: -portable
+2026-11-07 09:37:15.583 - CommandLine: -NoHotkeys
+2026-11-07 09:37:15.583 - CommandLine: -UploadURL
+2026-11-07 09:37:15.583 - Executing: Upload from URL
+2026-11-07 09:37:15.583 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:37:33.777 - Arguments received: "-portable -NoHotkeys -RectangleTransparent"
+2026-11-07 09:37:33.777 - CommandLine: -portable
+2026-11-07 09:37:33.777 - CommandLine: -NoHotkeys
+2026-11-07 09:37:33.777 - CommandLine: -RectangleTransparent
+2026-11-07 09:37:33.777 - Executing: Capture region (Transparent)
+2026-11-07 09:37:33.777 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:38:28.617 - Arguments received: "-portable -NoHotkeys -ScrollingCapture"
+2026-11-07 09:38:28.617 - CommandLine: -portable
+2026-11-07 09:38:28.618 - CommandLine: -NoHotkeys
+2026-11-07 09:38:28.618 - CommandLine: -ScrollingCapture
+2026-11-07 09:38:28.618 - Executing: Start/Stop scrolling capture
+2026-11-07 09:38:28.618 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:38:49.554 - Arguments received: "-portable -NoHotkeys -ImageEditor V:\repos\Stohs\Stohs.HelpersLib\Resources\Stohs_Logo.png"
+2026-11-07 09:38:49.556 - CommandLine: -portable
+2026-11-07 09:38:49.556 - CommandLine: -NoHotkeys
+2026-11-07 09:38:49.556 - CommandLine: -ImageEditor "V:\repos\Stohs\Stohs.HelpersLib\Resources\Stohs_Logo.png"
+2026-11-07 09:38:49.556 - Executing: Image editor
+2026-11-07 09:38:49.556 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:41:37.845 - Arguments received: "-portable -NoHotkeys -AutoCapture"
+2026-11-07 09:41:37.845 - CommandLine: -portable
+2026-11-07 09:41:37.845 - CommandLine: -NoHotkeys
+2026-11-07 09:41:37.845 - CommandLine: -AutoCapture
+2026-11-07 09:41:37.845 - Executing: Auto capture
+2026-11-07 09:41:37.846 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:41:56.605 - Task status: Preparing
+2026-11-07 09:41:56.742 - Image copied to clipboard.
+2026-11-07 09:41:56.785 - Image saved to file: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\O43ECdRuDP.png
+2026-11-07 09:41:56.819 - Task completed. File name: O43ECdRuDP.png, Duration: 210 ms
+2026-11-07 09:42:12.660 - Arguments received: "-portable -NoHotkeys -ClipboardUploadWithContentViewer"
+2026-11-07 09:42:12.661 - CommandLine: -portable
+2026-11-07 09:42:12.661 - CommandLine: -NoHotkeys
+2026-11-07 09:42:12.661 - CommandLine: -ClipboardUploadWithContentViewer
+2026-11-07 09:42:12.661 - Executing: Upload from clipboard with content viewer
+2026-11-07 09:42:12.670 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:42:33.231 - Arguments received: "-portable -NoHotkeys -ClipboardUpload"
+2026-11-07 09:42:33.231 - CommandLine: -portable
+2026-11-07 09:42:33.231 - CommandLine: -NoHotkeys
+2026-11-07 09:42:33.231 - CommandLine: -ClipboardUpload
+2026-11-07 09:42:33.231 - Executing: Upload from clipboard
+2026-11-07 09:42:33.232 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:42:33.238 - Task status: Preparing
+2026-11-07 09:42:33.243 - Upload started. File name: 2eOL2J6EH2.png
+2026-11-07 09:42:34.155 - Error:
+2026-11-07 09:42:34.165 - Upload failed. Retrying upload.
+2026-11-07 09:42:35.799 - Error:
+2026-11-07 09:42:35.800 - Task failed. File name: 2eOL2J6EH2.png, Errors:
+2026-11-07 09:45:42.331 - Stohs starting.
+2026-11-07 09:45:42.332 - Version: 22.2 Portable
+2026-11-07 09:45:42.332 - Build: Release
+2026-11-07 09:45:42.332 - Command line: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.dll -portable -NoHotkeys
+2026-11-07 09:45:42.332 - Personal path: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs
+2026-11-07 09:45:42.332 - Personal path detection method: Portable CLI flag
+2026-11-07 09:45:42.332 - Operating system: Windows 10 Home Single Language (64-bit)
+2026-11-07 09:45:42.332 - .NET version: 10.0.12
+2026-11-07 09:45:42.332 - Running as elevated process: False
+2026-11-07 09:45:42.333 - Flags: Portable, IgnoreHotkeyWarning
+2026-11-07 09:45:42.333 - Avalonia application initializing.
+2026-11-07 09:45:42.677 - ApplicationConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:45:42.888 - ApplicationConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:45:42.961 - Avalonia application starting.
+2026-11-07 09:45:42.962 - UploadersConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:45:42.980 - Hotkey host init started.
+2026-11-07 09:45:43.035 - UploadersConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:45:43.036 - HotkeysConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:45:43.055 - HotkeysConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:45:43.061 - Hotkey registered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:45:43.061 - Hotkey registered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:45:43.061 - Hotkey registered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:45:43.062 - Hotkey registered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:45:43.062 - Hotkey registered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:45:43.062 - HotkeyManager started.
+2026-11-07 09:45:43.063 - WatchFolderManager started.
+2026-11-07 09:45:43.559 - Startup time: 1254 ms
+2026-11-07 09:45:43.561 - CommandLine: -portable
+2026-11-07 09:45:43.562 - CommandLine: -NoHotkeys
+2026-11-07 09:45:43.562 - Hotkey host init finished.
+2026-11-07 09:45:53.555 - Arguments received: "-portable -NoHotkeys -ActiveWindow"
+2026-11-07 09:45:53.557 - CommandLine: -portable
+2026-11-07 09:45:53.557 - CommandLine: -NoHotkeys
+2026-11-07 09:45:53.557 - CommandLine: -ActiveWindow
+2026-11-07 09:45:53.558 - Executing: Capture active window
+2026-11-07 09:45:53.560 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:46:09.783 - Task status: Preparing
+2026-11-07 09:46:09.852 - Image copied to clipboard.
+2026-11-07 09:46:09.877 - Image saved to file: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\2026-11\Stohs_tRLyEkED8x.png
+2026-11-07 09:46:09.918 - Task completed. File name: Stohs_tRLyEkED8x.png, Duration: 135 ms
+2026-11-07 09:46:34.081 - Arguments received: "-portable -ExitStohs"
+2026-11-07 09:46:34.081 - CommandLine: -portable
+2026-11-07 09:46:34.081 - CommandLine: -ExitStohs
+2026-11-07 09:46:34.081 - Executing: Exit Stohs
+2026-11-07 09:46:34.090 - Destinations: image=Imgur, imageFile=Dropbox, text=Pastebin, textFile=Dropbox, file=Dropbox
+2026-11-07 09:46:34.115 - Hotkey unregistered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:46:34.115 - Hotkey unregistered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:46:34.115 - Hotkey unregistered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:46:34.115 - Hotkey unregistered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:46:34.115 - Hotkey unregistered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:46:34.117 - Stohs closing.
+2026-11-07 09:46:34.121 - ApplicationConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:46:34.204 - ApplicationConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:46:34.204 - UploadersConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:46:34.239 - UploadersConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:46:34.240 - HotkeysConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:46:34.249 - HotkeysConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:46:34.249 - Stohs closed.
+2026-11-07 09:47:06.402 - Stohs starting.
+2026-11-07 09:47:06.402 - Version: 22.2 Portable
+2026-11-07 09:47:06.402 - Build: Release
+2026-11-07 09:47:06.403 - Command line: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.dll -portable -NoHotkeys
+2026-11-07 09:47:06.403 - Personal path: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs
+2026-11-07 09:47:06.403 - Personal path detection method: Portable CLI flag
+2026-11-07 09:47:06.404 - Operating system: Windows 10 Home Single Language (64-bit)
+2026-11-07 09:47:06.404 - .NET version: 10.0.12
+2026-11-07 09:47:06.404 - Running as elevated process: False
+2026-11-07 09:47:06.405 - Flags: Portable, IgnoreHotkeyWarning
+2026-11-07 09:47:06.405 - Avalonia application initializing.
+2026-11-07 09:47:06.736 - ApplicationConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:47:06.946 - ApplicationConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:47:06.997 - Avalonia application starting.
+2026-11-07 09:47:06.998 - UploadersConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:47:07.011 - Hotkey host init started.
+2026-11-07 09:47:07.057 - UploadersConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:47:07.057 - HotkeysConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:47:07.073 - HotkeysConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:47:07.077 - Hotkey registered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:47:07.077 - Hotkey registered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:47:07.077 - Hotkey registered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:47:07.077 - Hotkey registered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:47:07.077 - Hotkey registered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:47:07.077 - HotkeyManager started.
+2026-11-07 09:47:07.078 - WatchFolderManager started.
+2026-11-07 09:47:07.568 - Startup time: 1190 ms
+2026-11-07 09:47:07.571 - CommandLine: -portable
+2026-11-07 09:47:07.573 - CommandLine: -NoHotkeys
+2026-11-07 09:47:07.573 - Hotkey host init finished.
+2026-11-07 09:47:19.530 - Arguments received: "-portable -NoHotkeys -ClipboardUpload"
+2026-11-07 09:47:19.531 - CommandLine: -portable
+2026-11-07 09:47:19.531 - CommandLine: -NoHotkeys
+2026-11-07 09:47:19.531 - CommandLine: -ClipboardUpload
+2026-11-07 09:47:19.533 - Executing: Upload from clipboard
+2026-11-07 09:47:19.534 - Destinations: image=FileUploader, imageFile=Dropbox, text=FileUploader, textFile=Dropbox, file=SharedFolder
+2026-11-07 09:47:19.593 - Task status: Working
+2026-11-07 09:47:19.601 - Dropbox configuration is invalid or missing. Please check "Destination settings" window to configure it.
+2026-11-07 09:47:19.602 - Upload failed. Retrying upload.
+2026-11-07 09:47:20.616 - Dropbox configuration is invalid or missing. Please check "Destination settings" window to configure it.
+2026-11-07 09:47:20.625 - Upload started. File name: zgwaxzi6d6.png
+2026-11-07 09:47:20.627 - Task failed. File name: zgwaxzi6d6.png, Errors:
+2026-11-07 09:47:20.781 - Exception:
+2026-11-07 09:47:20.782 - Exception:
+2026-11-07 09:47:20.782 - Exception:
+2026-11-07 09:48:27.233 - Arguments received: "-portable -ExitStohs"
+2026-11-07 09:48:27.236 - CommandLine: -portable
+2026-11-07 09:48:27.236 - CommandLine: -ExitStohs
+2026-11-07 09:48:27.236 - Executing: Exit Stohs
+2026-11-07 09:48:27.237 - Destinations: image=FileUploader, imageFile=Dropbox, text=FileUploader, textFile=Dropbox, file=SharedFolder
+2026-11-07 09:48:27.312 - UploadersConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:27.314 - Hotkey unregistered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:48:27.315 - Hotkey unregistered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:48:27.315 - Hotkey unregistered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:48:27.315 - Hotkey unregistered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:48:27.315 - Hotkey unregistered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:48:27.316 - Stohs closing.
+2026-11-07 09:48:27.318 - ApplicationConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:27.359 - UploadersConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:27.414 - ApplicationConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:27.414 - UploadersConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:27.443 - UploadersConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:27.444 - HotkeysConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:27.455 - HotkeysConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:27.455 - Stohs closed.
+2026-11-07 09:48:32.394 - Stohs starting.
+2026-11-07 09:48:32.396 - Version: 22.2 Portable
+2026-11-07 09:48:32.396 - Build: Release
+2026-11-07 09:48:32.396 - Command line: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.dll -portable -NoHotkeys
+2026-11-07 09:48:32.396 - Personal path: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs
+2026-11-07 09:48:32.396 - Personal path detection method: Portable CLI flag
+2026-11-07 09:48:32.396 - Operating system: Windows 10 Home Single Language (64-bit)
+2026-11-07 09:48:32.396 - .NET version: 10.0.12
+2026-11-07 09:48:32.396 - Running as elevated process: False
+2026-11-07 09:48:32.397 - Flags: Portable, IgnoreHotkeyWarning
+2026-11-07 09:48:32.397 - Avalonia application initializing.
+2026-11-07 09:48:32.724 - ApplicationConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:32.928 - ApplicationConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:32.979 - Avalonia application starting.
+2026-11-07 09:48:32.980 - UploadersConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:32.992 - Hotkey host init started.
+2026-11-07 09:48:33.039 - UploadersConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:33.040 - HotkeysConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:33.055 - HotkeysConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:33.058 - Hotkey registered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:48:33.058 - Hotkey registered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:48:33.058 - Hotkey registered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:48:33.058 - Hotkey registered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:48:33.059 - Hotkey registered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:48:33.059 - HotkeyManager started.
+2026-11-07 09:48:33.059 - WatchFolderManager started.
+2026-11-07 09:48:33.551 - Startup time: 1180 ms
+2026-11-07 09:48:33.552 - CommandLine: -portable
+2026-11-07 09:48:33.553 - CommandLine: -NoHotkeys
+2026-11-07 09:48:33.553 - Hotkey host init finished.
+2026-11-07 09:48:44.557 - Arguments received: "-portable -ExitStohs"
+2026-11-07 09:48:44.559 - CommandLine: -portable
+2026-11-07 09:48:44.559 - CommandLine: -ExitStohs
+2026-11-07 09:48:44.560 - Executing: Exit Stohs
+2026-11-07 09:48:44.562 - Destinations: image=FileUploader, imageFile=Dropbox, text=FileUploader, textFile=Dropbox, file=SharedFolder
+2026-11-07 09:48:44.596 - Hotkey unregistered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:48:44.596 - Hotkey unregistered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:48:44.596 - Hotkey unregistered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:48:44.596 - Hotkey unregistered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:48:44.596 - Hotkey unregistered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:48:44.599 - Stohs closing.
+2026-11-07 09:48:44.602 - ApplicationConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:44.706 - ApplicationConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:44.706 - UploadersConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:44.735 - UploadersConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:44.736 - HotkeysConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:44.746 - HotkeysConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:44.746 - Stohs closed.
+2026-11-07 09:48:49.702 - Stohs starting.
+2026-11-07 09:48:49.703 - Version: 22.2 Portable
+2026-11-07 09:48:49.703 - Build: Release
+2026-11-07 09:48:49.703 - Command line: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.dll -portable -NoHotkeys
+2026-11-07 09:48:49.703 - Personal path: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs
+2026-11-07 09:48:49.703 - Personal path detection method: Portable CLI flag
+2026-11-07 09:48:49.704 - Operating system: Windows 10 Home Single Language (64-bit)
+2026-11-07 09:48:49.704 - .NET version: 10.0.12
+2026-11-07 09:48:49.704 - Running as elevated process: False
+2026-11-07 09:48:49.705 - Flags: Portable, IgnoreHotkeyWarning
+2026-11-07 09:48:49.705 - Avalonia application initializing.
+2026-11-07 09:48:50.032 - ApplicationConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:50.237 - ApplicationConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:48:50.287 - Avalonia application starting.
+2026-11-07 09:48:50.288 - UploadersConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:50.301 - Hotkey host init started.
+2026-11-07 09:48:50.348 - UploadersConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:48:50.349 - HotkeysConfig load started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:50.366 - HotkeysConfig load finished: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:48:50.370 - Hotkey registered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:48:50.370 - Hotkey registered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:48:50.370 - Hotkey registered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:48:50.370 - Hotkey registered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:48:50.370 - Hotkey registered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:48:50.370 - HotkeyManager started.
+2026-11-07 09:48:50.371 - WatchFolderManager started.
+2026-11-07 09:48:50.866 - Startup time: 1189 ms
+2026-11-07 09:48:50.868 - CommandLine: -portable
+2026-11-07 09:48:50.870 - CommandLine: -NoHotkeys
+2026-11-07 09:48:50.870 - Hotkey host init finished.
+2026-11-07 09:49:00.921 - Arguments received: "-portable -NoHotkeys -ClipboardUpload"
+2026-11-07 09:49:00.924 - CommandLine: -portable
+2026-11-07 09:49:00.924 - CommandLine: -NoHotkeys
+2026-11-07 09:49:00.924 - CommandLine: -ClipboardUpload
+2026-11-07 09:49:00.925 - Executing: Upload from clipboard
+2026-11-07 09:49:00.927 - Destinations: image=FileUploader, imageFile=SharedFolder, text=FileUploader, textFile=SharedFolder, file=SharedFolder
+2026-11-07 09:49:00.982 - Task status: Working
+2026-11-07 09:49:01.020 - Upload started. File name: exKcbt7o8I.png
+2026-11-07 09:49:01.025 - Upload completed. URL: file:///V:/repos/Stohs/artifacts/upload-test/exKcbt7o8I.png, Duration: 3 ms
+2026-11-07 09:49:01.071 - Task completed. File name: exKcbt7o8I.png, Duration: 90 ms
+2026-11-07 09:49:26.169 - Arguments received: "-portable -ExitStohs"
+2026-11-07 09:49:26.169 - CommandLine: -portable
+2026-11-07 09:49:26.170 - CommandLine: -ExitStohs
+2026-11-07 09:49:26.170 - Executing: Exit Stohs
+2026-11-07 09:49:26.170 - Destinations: image=FileUploader, imageFile=SharedFolder, text=FileUploader, textFile=SharedFolder, file=SharedFolder
+2026-11-07 09:49:26.199 - Hotkey unregistered: Hotkey: Ctrl + Print Screen, Description: Capture region, Job: RectangleRegion
+2026-11-07 09:49:26.199 - Hotkey unregistered: Hotkey: Print Screen, Description: Capture entire screen, Job: PrintScreen
+2026-11-07 09:49:26.199 - Hotkey unregistered: Hotkey: Alt + Print Screen, Description: Capture active window, Job: ActiveWindow
+2026-11-07 09:49:26.199 - Hotkey unregistered: Hotkey: Shift + Print Screen, Description: Start/Stop screen recording, Job: ScreenRecorder
+2026-11-07 09:49:26.199 - Hotkey unregistered: Hotkey: Ctrl + Shift + Print Screen, Description: Start/Stop screen recording (GIF), Job: ScreenRecorderGIF
+2026-11-07 09:49:26.201 - Stohs closing.
+2026-11-07 09:49:26.204 - ApplicationConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:49:26.289 - ApplicationConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\ApplicationConfig.json
+2026-11-07 09:49:26.289 - UploadersConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:49:26.329 - UploadersConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\UploadersConfig.json
+2026-11-07 09:49:26.329 - HotkeysConfig save started: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:49:26.338 - HotkeysConfig save successful: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\HotkeysConfig.json
+2026-11-07 09:49:26.338 - Stohs closed.

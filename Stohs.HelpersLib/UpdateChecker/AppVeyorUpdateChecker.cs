@@ -39,7 +39,7 @@ namespace Stohs.HelpersLib
             {
                 AppVeyor appveyor = new AppVeyor()
                 {
-                    AccountName = "Stohs",
+                    AccountName = "ShareX",
                     ProjectSlug = "sharex"
                 };
 

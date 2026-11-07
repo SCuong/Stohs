@@ -72,3 +72,25 @@ ShareX profile explicitly.
   About window shows the Stohs logo and links.
 - The installed ShareX and Stohs can run at the same time (different mutex and
   settings), though they cannot share the same global hotkeys.
+
+## Audit follow-up (2026-11-07)
+
+An independent audit (`docs/rebrand-audit.md`) found six real misses and several
+packaging risks. The following were fixed:
+
+| Issue | Fix |
+| --- | --- |
+| FFmpeg download pointed at `Stohs/FFmpeg` | Restored upstream `ShareX/FFmpeg` |
+| Dev-build download pointed at `Stohs/DevBuilds` | Uses `SCuong/Stohs` prereleases |
+| AppVeyor checker used account `Stohs` | Restored upstream `ShareX` account (method is unused) |
+| RecorderDevices link pointed at `Stohs/RecorderDevices` | Restored upstream `ShareX/RecorderDevices` |
+| `pt-PT`/`zh-CN` Firefox add-on text still said `Sharex` | Changed to `Stohs` |
+| Shared `.sxcu`/`.sxie`/native-messaging keys could be deleted on uninstall | App and installer now delete them only when they point at Stohs |
+| Portable/CI artifacts lacked `Licenses/`, `LICENSE.txt`, `NOTICE.md` | Setup and CI staging now copy them |
+| Installer shipped 23/28 locales | Added `cs`, `da`, `hi`, `sv`, `th` |
+| OS minimum metadata disagreed | Aligned project, Inno, Store and WinGet to Windows 11 22621 |
+| Old `ShareX.*` build directories at repo root | Removed (ignored build artifacts only) |
+
+The “Follow Stohs” menu action now opens the Stohs GitHub repository instead of
+the upstream ShareX X account. The browser-extension host ids and OAuth callback
+remain upstream-compatible by design.

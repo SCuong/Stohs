@@ -506,7 +506,7 @@
     <value>安装 Stohs 的 Chrome 扩展程序...</value>
   </data>
   <data name="ApplicationSettingsWindow_InstallStohsFirefoxAddon" xml:space="preserve">
-    <value>安装 Sharex 的 Firefox 扩展支持...</value>
+    <value>安装 Stohs 的 Firefox 扩展支持...</value>
   </data>
   <data name="ApplicationSettingsWindow_Integration" xml:space="preserve">
     <value>综合</value>

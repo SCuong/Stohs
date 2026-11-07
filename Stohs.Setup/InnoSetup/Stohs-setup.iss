@@ -34,7 +34,7 @@ DefaultDirName={commonpf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 LicenseFile={#MyAppRootDirectory}\LICENSE.txt
-MinVersion=10.0.14393
+MinVersion=10.0.22621
 OutputBaseFilename={#MyAppName}-{#MyAppVersion}-setup-{#Platform}
 OutputDir={#MyAppOutputDirectory}
 PrivilegesRequired=none
@@ -54,14 +54,17 @@ Name: "EnableBrowserExtensionSupport"; Description: "Enable browser extension su
 Name: "DisablePrintScreenKeyForSnippingTool"; Description: "Disable Print Screen key for Snipping Tool"; GroupDescription: "Other tasks:"; Check: not IsUpdating
 
 [InstallDelete]
-; Stohs 18 installed languages next to the executable. .NET loads those before the Languages folder, so remove them.
+; Legacy language folders next to the executable. .NET loads those before the Languages folder, so remove them.
 Type: files; Name: "{app}\ar-YE\*.resources.dll"
+Type: files; Name: "{app}\cs\*.resources.dll"
+Type: files; Name: "{app}\da\*.resources.dll"
 Type: files; Name: "{app}\de\*.resources.dll"
 Type: files; Name: "{app}\es\*.resources.dll"
 Type: files; Name: "{app}\es-MX\*.resources.dll"
 Type: files; Name: "{app}\fa-IR\*.resources.dll"
 Type: files; Name: "{app}\fr\*.resources.dll"
 Type: files; Name: "{app}\he-IL\*.resources.dll"
+Type: files; Name: "{app}\hi\*.resources.dll"
 Type: files; Name: "{app}\hu\*.resources.dll"
 Type: files; Name: "{app}\id-ID\*.resources.dll"
 Type: files; Name: "{app}\it-IT\*.resources.dll"
@@ -73,18 +76,23 @@ Type: files; Name: "{app}\pt-BR\*.resources.dll"
 Type: files; Name: "{app}\pt-PT\*.resources.dll"
 Type: files; Name: "{app}\ro\*.resources.dll"
 Type: files; Name: "{app}\ru\*.resources.dll"
+Type: files; Name: "{app}\sv\*.resources.dll"
+Type: files; Name: "{app}\th\*.resources.dll"
 Type: files; Name: "{app}\tr\*.resources.dll"
 Type: files; Name: "{app}\uk\*.resources.dll"
 Type: files; Name: "{app}\vi-VN\*.resources.dll"
 Type: files; Name: "{app}\zh-CN\*.resources.dll"
 Type: files; Name: "{app}\zh-TW\*.resources.dll"
 Type: dirifempty; Name: "{app}\ar-YE"
+Type: dirifempty; Name: "{app}\cs"
+Type: dirifempty; Name: "{app}\da"
 Type: dirifempty; Name: "{app}\de"
 Type: dirifempty; Name: "{app}\es"
 Type: dirifempty; Name: "{app}\es-MX"
 Type: dirifempty; Name: "{app}\fa-IR"
 Type: dirifempty; Name: "{app}\fr"
 Type: dirifempty; Name: "{app}\he-IL"
+Type: dirifempty; Name: "{app}\hi"
 Type: dirifempty; Name: "{app}\hu"
 Type: dirifempty; Name: "{app}\id-ID"
 Type: dirifempty; Name: "{app}\it-IT"
@@ -96,6 +104,8 @@ Type: dirifempty; Name: "{app}\pt-BR"
 Type: dirifempty; Name: "{app}\pt-PT"
 Type: dirifempty; Name: "{app}\ro"
 Type: dirifempty; Name: "{app}\ru"
+Type: dirifempty; Name: "{app}\sv"
+Type: dirifempty; Name: "{app}\th"
 Type: dirifempty; Name: "{app}\tr"
 Type: dirifempty; Name: "{app}\uk"
 Type: dirifempty; Name: "{app}\vi-VN"
@@ -107,14 +117,20 @@ Source: "{#MyAppReleaseDirectory}\*.exe"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\*.dll"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\*.json"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppRootDirectory}\Licenses\*.txt"; DestDir: {app}\Licenses; Flags: ignoreversion
+Source: "{#MyAppRootDirectory}\LICENSE.txt"; DestDir: {app}; Flags: ignoreversion
+Source: "{#MyAppRootDirectory}\NOTICE.md"; DestDir: {app}; Flags: ignoreversion
+Source: "{#MyAppRootDirectory}\PRIVACY.md"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\Stohs_File_Icon.ico"; DestDir: {app}; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\ar-YE\*.resources.dll"; DestDir: {app}\Languages\ar-YE; Flags: ignoreversion
+Source: "{#MyAppReleaseDirectory}\cs\*.resources.dll"; DestDir: {app}\Languages\cs; Flags: ignoreversion
+Source: "{#MyAppReleaseDirectory}\da\*.resources.dll"; DestDir: {app}\Languages\da; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\de\*.resources.dll"; DestDir: {app}\Languages\de; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\es\*.resources.dll"; DestDir: {app}\Languages\es; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\es-MX\*.resources.dll"; DestDir: {app}\Languages\es-MX; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\fa-IR\*.resources.dll"; DestDir: {app}\Languages\fa-IR; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\fr\*.resources.dll"; DestDir: {app}\Languages\fr; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\he-IL\*.resources.dll"; DestDir: {app}\Languages\he-IL; Flags: ignoreversion
+Source: "{#MyAppReleaseDirectory}\hi\*.resources.dll"; DestDir: {app}\Languages\hi; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\hu\*.resources.dll"; DestDir: {app}\Languages\hu; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\id-ID\*.resources.dll"; DestDir: {app}\Languages\id-ID; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\it-IT\*.resources.dll"; DestDir: {app}\Languages\it-IT; Flags: ignoreversion
@@ -126,6 +142,8 @@ Source: "{#MyAppReleaseDirectory}\pt-BR\*.resources.dll"; DestDir: {app}\Languag
 Source: "{#MyAppReleaseDirectory}\pt-PT\*.resources.dll"; DestDir: {app}\Languages\pt-PT; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\ro\*.resources.dll"; DestDir: {app}\Languages\ro; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\ru\*.resources.dll"; DestDir: {app}\Languages\ru; Flags: ignoreversion
+Source: "{#MyAppReleaseDirectory}\sv\*.resources.dll"; DestDir: {app}\Languages\sv; Flags: ignoreversion
+Source: "{#MyAppReleaseDirectory}\th\*.resources.dll"; DestDir: {app}\Languages\th; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\tr\*.resources.dll"; DestDir: {app}\Languages\tr; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\uk\*.resources.dll"; DestDir: {app}\Languages\uk; Flags: ignoreversion
 Source: "{#MyAppReleaseDirectory}\vi-VN\*.resources.dll"; DestDir: {app}\Languages\vi-VN; Flags: ignoreversion
@@ -151,14 +169,12 @@ Root: "HKCU"; Subkey: "Software\Classes\Directory\shell\{#MyAppName}"; ValueType
 Root: "HKCU"; Subkey: "Software\Classes\Directory\shell\{#MyAppName}\command"; ValueType: string; ValueData: """{app}\{#MyAppFileName}"" ""%1"""; Tasks: CreateContextMenuButton
 Root: "HKCU"; Subkey: "Software\Classes\*\shell\{#MyAppName}"; Flags: dontcreatekey uninsdeletekey
 Root: "HKCU"; Subkey: "Software\Classes\Directory\shell\{#MyAppName}"; Flags: dontcreatekey uninsdeletekey
-Root: "HKCU"; Subkey: "Software\Classes\.sxcu"; Flags: dontcreatekey uninsdeletekey
 Root: "HKCU"; Subkey: "Software\Classes\Stohs.sxcu"; Flags: dontcreatekey uninsdeletekey
-Root: "HKCU"; Subkey: "Software\Classes\.sxie"; Flags: dontcreatekey uninsdeletekey
 Root: "HKCU"; Subkey: "Software\Classes\Stohs.sxie"; Flags: dontcreatekey uninsdeletekey
 Root: "HKCU"; Subkey: "Software\Classes\SystemFileAssociations\image\shell\StohsImageEditor"; Flags: dontcreatekey uninsdeletekey
 Root: "HKCU"; Subkey: "Software\Classes\SystemFileAssociations\image\shell\StohsPhotoEditor"; Flags: dontcreatekey uninsdeletekey
-Root: "HKCU"; Subkey: "SOFTWARE\Google\Chrome\NativeMessagingHosts\com.getsharex.sharex"; ValueType: string; ValueData: "{app}\host-manifest-chrome.json"; Flags: uninsdeletekey; Tasks: EnableBrowserExtensionSupport
-Root: "HKCU"; Subkey: "SOFTWARE\Mozilla\NativeMessagingHosts\ShareX"; ValueType: string; ValueData: "{app}\host-manifest-firefox.json"; Flags: uninsdeletekey; Tasks: EnableBrowserExtensionSupport
+Root: "HKCU"; Subkey: "SOFTWARE\Google\Chrome\NativeMessagingHosts\com.getsharex.sharex"; ValueType: string; ValueData: "{app}\host-manifest-chrome.json"; Tasks: EnableBrowserExtensionSupport
+Root: "HKCU"; Subkey: "SOFTWARE\Mozilla\NativeMessagingHosts\ShareX"; ValueType: string; ValueData: "{app}\host-manifest-firefox.json"; Tasks: EnableBrowserExtensionSupport
 Root: "HKCU"; Subkey: "Control Panel\Keyboard"; ValueType: dword; ValueName: "PrintScreenKeyForSnippingEnabled"; ValueData: "0"; Flags: uninsdeletevalue; Tasks: DisablePrintScreenKeyForSnippingTool
 
 [Code]
@@ -216,4 +232,32 @@ end;
 function DesktopIconExists(): Boolean;
 begin
   Result := FileExists(ExpandConstant('{userdesktop}\{#MyAppName}.lnk'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Value: string;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    { .sxcu and .sxie are shared with ShareX. Only remove the association if it
+      still points at Stohs; never delete another application's association. }
+    if RegQueryStringValue(HKCU, 'Software\Classes\.sxcu', '', Value) and
+       (CompareText(Value, 'Stohs.sxcu') = 0) then
+      RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\.sxcu');
+
+    if RegQueryStringValue(HKCU, 'Software\Classes\.sxie', '', Value) and
+       (CompareText(Value, 'Stohs.sxie') = 0) then
+      RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\.sxie');
+
+    { Native messaging host names are shared with ShareX. Only remove them if
+      their manifest path still points into this Stohs installation. }
+    if RegQueryStringValue(HKCU, 'SOFTWARE\Google\Chrome\NativeMessagingHosts\com.getsharex.sharex', '', Value) and
+       (CompareText(Value, ExpandConstant('{app}\host-manifest-chrome.json')) = 0) then
+      RegDeleteKeyIfExists(HKCU, 'SOFTWARE\Google\Chrome\NativeMessagingHosts\com.getsharex.sharex');
+
+    if RegQueryStringValue(HKCU, 'SOFTWARE\Mozilla\NativeMessagingHosts\ShareX', '', Value) and
+       (CompareText(Value, ExpandConstant('{app}\host-manifest-firefox.json')) = 0) then
+      RegDeleteKeyIfExists(HKCU, 'SOFTWARE\Mozilla\NativeMessagingHosts\ShareX');
+  end;
 end;

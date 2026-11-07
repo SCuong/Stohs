@@ -1,12 +1,14 @@
-﻿  Stohs.UploadersLib -> V:\repos\Stohs-rebrand\Stohs.UploadersLib\bin\Release\win-x64\Stohs.UploadersLib.dll
-  Stohs.PhotoEditor -> V:\repos\Stohs-rebrand\Stohs.PhotoEditor\bin\Release\win-x64\Stohs.PhotoEditor.dll
-  Stohs.Tools -> V:\repos\Stohs-rebrand\Stohs.Tools\bin\Release\win-x64\Stohs.Tools.dll
-  Stohs.ScreenCaptureLib -> V:\repos\Stohs-rebrand\Stohs.ScreenCaptureLib\bin\Release\win-x64\Stohs.ScreenCaptureLib.dll
-  Stohs.ImageEditor.App -> V:\repos\Stohs-rebrand\Stohs.ImageEditor.App\bin\Release\win-x64\Stohs.ImageEditor.App.dll
-  Stohs -> V:\repos\Stohs-rebrand\Stohs\bin\Release\win-x64\Stohs.dll
+﻿  Stohs.HistoryLib -> V:\repos\Stohs\Stohs.HistoryLib\bin\Release\win-x64\Stohs.HistoryLib.dll
+  Stohs.ImageEditor -> V:\repos\Stohs\Stohs.ImageEditor\bin\Release\win-x64\Stohs.ImageEditor.dll
+  Stohs.ImageEditor.App -> V:\repos\Stohs\Stohs.ImageEditor.App\bin\Release\win-x64\Stohs.ImageEditor.App.dll
+  Stohs.UploadersLib -> V:\repos\Stohs\Stohs.UploadersLib\bin\Release\win-x64\Stohs.UploadersLib.dll
+  Stohs.ScreenCaptureLib -> V:\repos\Stohs\Stohs.ScreenCaptureLib\bin\Release\win-x64\Stohs.ScreenCaptureLib.dll
+  Stohs.Tools -> V:\repos\Stohs\Stohs.Tools\bin\Release\win-x64\Stohs.Tools.dll
+  Stohs.PhotoEditor -> V:\repos\Stohs\Stohs.PhotoEditor\bin\Release\win-x64\Stohs.PhotoEditor.dll
+  Stohs -> V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.dll
 
 Build succeeded.
     0 Warning(s)
     0 Error(s)
 
-Time Elapsed 00:00:04.52
+Time Elapsed 00:00:34.27

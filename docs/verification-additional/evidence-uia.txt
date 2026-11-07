@@ -1,0 +1,182 @@
+Stohs additional feature verification - UI Automation evidence
+================================================================
+
+Environment
+-----------
+Windows 11 (build 10.0.26300), 1920 x 1200 display at 125% scaling.
+Stohs 22.2 Portable, Release x64, launched with: Stohs.exe -portable -NoHotkeys
+ShareX was left running and was not modified. No external upload destination was used
+for the successful tests.
+
+1. Quick task menu
+------------------
+Config: DefaultTaskSettings.AfterCaptureJob included ShowQuickTaskMenu.
+Command: Stohs.exe -portable -NoHotkeys -ActiveWindow
+Quick menu top-level window title: "Window" (class Window)
+Menu items observed by UI Automation (bounding rectangle 616,474,367,409):
+  Continue
+  Save, Upload, Copy URL
+  Save, Copy image
+  Save, Copy image file
+  Annotate, Save, Upload, Copy URL
+  Upload, Copy URL
+  Save
+  Copy image
+  Annotate
+  Edit this menu...
+  Cancel
+Action invoked: Continue.
+Result log:
+  2026-11-07 09:46:09.877 - Image saved to file: ...\Screenshots\2026-11\Stohs_tRLyEkED8x.png
+  2026-11-07 09:46:09.918 - Task completed. File name: Stohs_tRLyEkED8x.png, Duration: 135 ms
+Saved image: 1127 x 880, 99,985 bytes. Config restored afterwards.
+
+2. Actions toolbar
+------------------
+Command: Stohs.exe -portable -NoHotkeys -ToggleActionsToolbar
+Window title: "Stohs - Actions toolbar" (class ActionsToolbarWindow), 307 x 49.
+UI Automation buttons (5):
+  Button | HelpText="Capture region"
+  Button | HelpText="Capture entire screen"
+  Button | HelpText="Start/Stop screen recording"
+  Button | HelpText="Upload file"
+  Button | HelpText="Upload from clipboard with content viewer"
+No toolbar action was clicked.
+
+3. Clipboard upload
+-------------------
+Clipboard image: Stohs_Logo.png, 256 x 256, set through System.Windows.Forms.Clipboard.SetImage.
+Viewer command: Stohs.exe -portable -NoHotkeys -ClipboardUploadWithContentViewer
+Window title: "Stohs - Clipboard upload", 793 x 672.
+UI Automation:
+  Text  Clipboard content: Image, Size: 256 x 256
+  Image ImagePreview
+  Button Cancel
+  Button Upload
+Viewer was cancelled.
+
+Shared-folder end-to-end command: Stohs.exe -portable -NoHotkeys -ClipboardUpload
+Destination config used: image=FileUploader, imageFile=SharedFolder,
+text=FileUploader, textFile=SharedFolder, file=SharedFolder.
+Localhost account: LocalTest, root V:\repos\Stohs\artifacts\upload-test, protocol file.
+Result log:
+  2026-11-07 09:49:00.927 - Destinations: image=FileUploader, imageFile=SharedFolder, text=FileUploader, textFile=SharedFolder, file=SharedFolder
+  2026-11-07 09:49:01.025 - Upload completed. URL: file:///V:/repos/Stohs/artifacts/upload-test/exKcbt7o8I.png, Duration: 3 ms
+  2026-11-07 09:49:01.071 - Task completed. File name: exKcbt7o8I.png, Duration: 90 ms
+Uploaded file: 256 x 256, 15,163 bytes. Main window showed the thumbnail exKcbt7o8I.png.
+
+Safety note: before the SharedFolder isolation, a plain -ClipboardUpload with the default
+Imgur destination was attempted. Imgur returned HTTP 400 "These actions are forbidden";
+no image was uploaded. That attempt is not counted as a pass.
+
+4. URL upload
+-------------
+Command: Stohs.exe -portable -NoHotkeys -UploadURL
+Window title: "Stohs - URL upload", 793 x 344.
+UI Automation:
+  Text   URL upload
+  Text   URL to download and upload
+  Edit   URLTextBox
+  Button Cancel
+  Button Upload (disabled initially)
+Entered http://127.0.0.1:8099/test.png through ValuePattern; Upload became enabled.
+Cancelled without uploading.
+
+5. Transparent region capture
+-----------------------------
+Command: Stohs.exe -portable -NoHotkeys -RectangleTransparent
+Window title: "Stohs - Region capture (Transparent)", class Window, 1920 x 1200 at 0,0.
+The overlay is fully transparent until a selection is dragged; PrintWindow returned black.
+DPI-aware screen crop during a 500,300 -> 900,600 drag showed the white/black dashed
+selection border over the Stohs main window. Escape closed the window; no task was created.
+
+6. Window picker capture
+------------------------
+Steps: opened the Capture navigation flyout and expanded the Window submenu through
+UI Automation (InvokePattern on Capture, ExpandCollapsePattern on Window).
+Menu items observed (dynamic list):
+  Stohs - Actions toolbar
+  Stohs 22.2 Portable
+  Stohs - Auto capture
+  SCuong/Stohs - Google Chrome
+  Stohs ShareX feature parity . OpenCode
+  V:\repos - File Explorer
+(O43ECdRuDP.png was also present at the top during this run.)
+Cancelled with Escape; no capture was taken.
+
+7. Auto capture
+---------------
+Command: Stohs.exe -portable -NoHotkeys -AutoCapture
+Window title: "Stohs - Auto capture", 593 x 584.
+UI Automation controls:
+  RadioButton Custom region (selected initially)
+  RadioButton Fullscreen
+  Text        No region selected / region X:0, Y:0, Width:1920, Height:1200 after Fullscreen
+  Button      Select region...
+  Spinner     RepeatTimeInput, value 60.0 seconds
+  CheckBox    Automatically minimize to tray
+  CheckBox    Wait until tasks complete
+  Button      ExecuteButton (Start; disabled while no region)
+  Text        StatusText = Ready
+Test: toggled Auto-minimize off, selected Fullscreen, invoked Start.
+Running status: "Time left: 59.2 s (1%) - Total: 1"
+Then invoked Stop; status returned to "Ready".
+Side effect: the first timer tick is one second and performs an immediate fullscreen
+capture before switching to the 60 s interval. It saved O43ECdRuDP.png and copied it to
+the clipboard. The file and its history row were removed after the test; no upload occurred.
+
+8. Scrolling capture
+--------------------
+Command: Stohs.exe -portable -NoHotkeys -ScrollingCapture
+Window title: "Stohs - Scrolling capture", 1143 x 859.
+UI Automation controls:
+  Button Capture... (CaptureButton)
+  Button Upload / Save (UploadButton)
+  Button Copy (CopyButton)
+  Button Options... (OptionsButton)
+  Pane   PreviewScrollViewer
+  Image  PreviewImage
+  Text   Select a scrollable window to begin
+  Text   Ready (StatusText)
+  Text   ResultSizeText (empty)
+Opening the window also opened a "Region capture" selection overlay. Escape cancelled the
+selection; the scrolling-capture window was then closed. No scrolling capture was run.
+
+9. Image editor
+---------------
+Command: Stohs.exe -portable -NoHotkeys -ImageEditor V:\repos\Stohs\Stohs.HelpersLib\Resources\Stohs_Logo.png
+Window title: "Stohs - Image Editor - 256x256 - Stohs_Logo.png", 1938 x 1158.
+The Rectangle tool was already selected (button name "Rectangle (R)").
+A rectangle was drawn inside the 256 x 256 image by dragging physical 860,480 -> 1080,700.
+Ctrl+Z removed it; Ctrl+Y restored it. The editor was closed; the in-window Exit Confirmation
+showed "There are unsaved changes. Would you like to save the changes before closing the
+image editor?" with Yes / No / Cancel. "No" was invoked; the editor closed without saving.
+Evidence screenshot hashes (SHA-256, also listed in manifest.txt):
+  08-image-editor-rectangle.png       4B8B8EBC7B38516FAEB5803969EF68B93FEA428902B8E56DBC398330220C1658
+  08-image-editor-undo.png            97DEE147D9FCA39DD7F380F482E2DFA2968BA579AE75E8F2157D83FFE420D649
+  08-image-editor-redo.png            7B8B7D848C18EBFAE88CF7EAEDE48F039DA54AF2653567CC8DF4B64C739D7BEF
+  08-image-editor-exit-confirmation.png 6A2D413257EECDAD76A98EB68FF185549924DBC632380FDA440032A9B3DFA6FE
+The undo screenshot is byte-identical to the initial open screenshot, showing that the
+rectangle was removed by undo.
+
+10. Photo editor
+----------------
+Command: Stohs.exe -portable -NoHotkeys -PhotoEditor V:\repos\Stohs\Stohs.HelpersLib\Resources\Stohs_Logo.png
+Window title: "Stohs_Logo.png - Photo editor - Stohs", 1893 x 1160.
+UI Automation / visual evidence:
+  Text "Layers" and "Layer 0" in the Layers panel
+  Text "History", "Navigator", "Info" panels
+  Tool buttons on the left toolbar
+The Crop tool was activated (physical click at 35,200). The options bar showed Ratio,
+W/H, Clear, Rule of Thirds, Delete Cropped Pixels, Cancel, Commit; the status bar showed
+"Drag to define the crop area; drag outside it to rotate. Enter commits, Esc cancels."
+Escape cancelled the crop; the window was closed without saving and no prompt appeared.
+
+Cleanup
+-------
+ApplicationConfig.json restored to its pre-test state (26,253 bytes; AfterCaptureJob =
+"CopyImageToClipboard, SaveImageToFile"; ImageDestination=Imgur; ImageFileDestination=Dropbox;
+FileDestination=Dropbox; AutoCaptureRegion=0,0,0,0; AutoCaptureMinimizeToTray=true;
+ActionsToolbarPosition=0,0). UploadersConfig.json restored (LocalhostAccountList empty).
+HotkeysConfig.json restored. Test history rows 3-5 removed; History.db is back to its two
+pre-session rows. Test capture files were deleted. No Stohs process remains running.

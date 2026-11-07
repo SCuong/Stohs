@@ -361,6 +361,10 @@ namespace Stohs.Setup
 
             FileHelpers.CopyFiles(Path.Combine(ParentDir, "Licenses"), Path.Combine(destination, "Licenses"), "*.txt");
 
+            File.Copy(Path.Combine(ParentDir, "LICENSE.txt"), Path.Combine(destination, "LICENSE.txt"), true);
+            File.Copy(Path.Combine(ParentDir, "NOTICE.md"), Path.Combine(destination, "NOTICE.md"), true);
+            File.Copy(Path.Combine(ParentDir, "PRIVACY.md"), Path.Combine(destination, "PRIVACY.md"), true);
+
             FileHelpers.CopyFiles(Path.Combine(source, "Stohs_File_Icon.ico"), destination);
 
             foreach (string directory in Directory.GetDirectories(source))

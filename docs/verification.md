@@ -139,15 +139,39 @@ because they need credentials, external services or hardware:
 - URL shorteners and sharing services.
 - Browser extension native-messaging round trip (the host and manifests are
   built, but the browser extension itself is outside this repository).
-- Watch folders, auto capture, scrolling capture, transparent region capture,
-  window picker capture, HDR capture and camera overlay.
-- Individual annotation tool interactions (all tools are present in the toolbar;
-  the editor was launched and the region editor was exercised).
-- Photo Editor editing operations beyond launch.
+- Watch folders, HDR capture and camera overlay.
+- Individual annotation tool interactions beyond the rectangle/undo/redo path
+  (all tools are present in the toolbar; the editor and region editor were
+  exercised).
+- Photo Editor operations beyond opening, the Layers panel and the Crop tool.
 - Installer, MSIX/Store package, Steam launcher and WinGet packaging.
 - ARM64 build.
-- Every non-English translation after the product-name replacement (the
-  English and Vietnamese UIs were exercised; the resx catalogues were updated).
+- Every non-English translation after the product-name replacement (all 28
+  catalogues pass validation; the English and Vietnamese UIs were exercised and
+  the additional UI tests were run in English).
+
+## Audit follow-up and additional UI verification
+
+An independent audit ([`rebrand-audit.md`](rebrand-audit.md)) found six real
+misses, all fixed:
+
+- FFmpeg download restored to `ShareX/FFmpeg`.
+- Dev-build channel now uses `SCuong/Stohs` prereleases instead of the
+  non-existent `Stohs/DevBuilds`.
+- AppVeyor checker restored to the upstream `ShareX` account (the method is
+  currently unused).
+- RecorderDevices link restored to `ShareX/RecorderDevices`.
+- `pt-PT` and `zh-CN` Firefox add-on text changed from "Sharex" to "Stohs".
+- Shared `.sxcu`/`.sxie`/native-messaging keys are now removed only when they
+  point at Stohs, so uninstalling Stohs does not break ShareX.
+
+The same pass also fixed portable/CI license notices, the five missing installer
+locales, OS-minimum metadata and stale build directories. A second UI
+verification pass ([`verification-additional.md`](verification-additional.md))
+exercised ten more features: quick task menu, actions toolbar, clipboard upload
+to a local SharedFolder, URL upload UI, transparent region selection, window
+picker, auto-capture start/stop, scrolling-capture UI, image-editor
+rectangle/undo/redo/exit confirmation, and Photo Editor layers/crop tool.
 
 ## Release artifact
 
@@ -157,13 +181,16 @@ The first portable release was built from this tree:
 | --- | --- |
 | Release | https://github.com/SCuong/Stohs/releases/tag/v22.2.0 |
 | Asset | `Stohs-22.2.0-portable-x64.zip` |
-| Size | 49,670,862 bytes |
-| SHA-256 | `d0f64ba9099bc333042c4959ecfb15966640ab3d07d80fc40733826b5ae93232` |
+| Size | 50,847,574 bytes |
+| SHA-256 | `d414bb637ffcdd5dc09d95ddbca662b0820d4d2e25cc1ef0759187cca20776dc` |
 
-The archive was extracted to a clean folder and launched without arguments. The
-included `Portable` marker kept settings beside the executable, the start screen
-appeared, the main window reported `Stohs 22.2 Portable`, and `-ExitStohs`
-closed the app cleanly. See [`verification/release-asset.txt`](verification/release-asset.txt).
+The archive was rebuilt after the rebrand audit. It now contains `LICENSE.txt`,
+`NOTICE.md`, `PRIVACY.md`, `Licenses/` and `Languages/` (28 cultures), excludes
+the portable runtime-data folder, and includes the audit fixes. It was extracted
+to a clean folder and launched without arguments. The included `Portable` marker
+kept settings beside the executable, the start screen appeared, the main window
+reported `Stohs 22.2 Portable`, and `-ExitStohs` closed the app cleanly. See
+[`verification/release-asset.txt`](verification/release-asset.txt).
 
 ## Known limitations and follow-up work
 

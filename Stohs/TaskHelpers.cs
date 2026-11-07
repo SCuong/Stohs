@@ -2661,10 +2661,11 @@ namespace Stohs
 
         public static async Task DownloadDevBuild()
         {
-            GitHubUpdateChecker updateChecker = new GitHubUpdateChecker("Stohs", "DevBuilds")
+            GitHubUpdateChecker updateChecker = new GitHubUpdateChecker("SCuong", "Stohs")
             {
                 IsDev = true,
-                IsPortable = StartupOptions.Portable
+                IsPortable = StartupOptions.Portable,
+                IncludePreRelease = true
             };
 
             await updateChecker.CheckUpdateAsync();

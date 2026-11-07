@@ -39,7 +39,7 @@ namespace Stohs.ScreenCaptureLib;
 
 public partial class FFmpegOptionsWindow : Window
 {
-    private const string RecorderDevicesUrl = "https://github.com/Stohs/RecorderDevices/releases/tag/v0.12.10";
+    private const string RecorderDevicesUrl = "https://github.com/ShareX/RecorderDevices/releases/tag/v0.12.10";
 
     private bool _settingsLoaded;
     private bool _updatingCommandPreview;
