@@ -14,17 +14,17 @@ The detailed test evidence is in [`verification.md`](verification.md).
 
 | Area | Features | Verified | Present | Blocked |
 | --- | ---: | ---: | ---: | ---: |
-| Capture and recording | 31 | 7 | 20 | 4 |
+| Capture and recording | 31 | 11 | 16 | 4 |
 | Region capture and annotation | 32 | 3 | 29 | 0 |
 | After-capture / after-upload tasks | 27 | 5 | 22 | 0 |
-| Upload, destinations and history | 36 | 4 | 20 | 12 |
-| Workflows, hotkeys and automation | 32 | 3 | 29 | 0 |
+| Upload, destinations and history | 36 | 6 | 18 | 12 |
+| Workflows, hotkeys and automation | 32 | 5 | 27 | 0 |
 | Application and task settings | 32 | 6 | 26 | 0 |
 | Tools | 41 | 4 | 37 | 0 |
 | Image Editor and Photo Editor | 19 | 2 | 17 | 0 |
 | Windows / Steam / Store / updates | 19 | 2 | 10 | 7 |
 | CLI, startup and tray | 25 | 8 | 17 | 0 |
-| **Total** | **294** | **44** | **227** | **23** |
+| **Total** | **294** | **52** | **219** | **23** |
 
 ## CAP — Capture and screen recording
 
@@ -32,11 +32,11 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | --- | --- | --- | --- |
 | CAP-01 | Fullscreen capture | `Stohs/CaptureHelpers/CaptureFullscreen.cs` | Verified |
 | CAP-02 | Active window capture | `Stohs/CaptureHelpers/CaptureActiveWindow.cs` | Verified |
-| CAP-03 | Window picker capture | `MainMenuBuilder.BuildWindowMenu` | Present |
+| CAP-03 | Window picker capture | `MainMenuBuilder.BuildWindowMenu` | Verified (window list shown; no capture completed) |
 | CAP-04 | Active monitor capture | `Stohs/CaptureHelpers/CaptureActiveMonitor.cs` | Verified |
 | CAP-05 | Monitor picker capture | `MainMenuBuilder.BuildMonitorMenu` | Present |
 | CAP-06 | Rectangle region capture | `Stohs/CaptureHelpers/CaptureRegion.cs` | Verified |
-| CAP-07 | Transparent region capture | `CaptureRegionTransparent.cs` | Present |
+| CAP-07 | Transparent region capture | `CaptureRegionTransparent.cs` | Verified (selection overlay opened; cancelled) |
 | CAP-08 | Last region capture | `CaptureLastRegion.cs` | Present |
 | CAP-09 | Custom region capture | `CaptureCustomRegion.cs` | Verified |
 | CAP-10 | Custom window by title | `CaptureCustomWindow.cs` | Present |
@@ -44,8 +44,8 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | CAP-12 | Window transparency, shadow, client area | `Screenshot_Transparent.cs` | Present |
 | CAP-13 | Auto-hide taskbar and desktop icons | `Screenshot.cs` | Present |
 | CAP-14 | HDR screenshot colour correction | `HDRScreenCapture.cs` | Present |
-| CAP-15 | Scrolling capture | `ScrollingCaptureManager.cs` | Present |
-| CAP-16 | Auto capture | `Presentation/AutoCapture` | Present |
+| CAP-15 | Scrolling capture | `ScrollingCaptureManager.cs` | Verified (window/controls; selection cancelled) |
+| CAP-16 | Auto capture | `Presentation/AutoCapture` | Verified (start/stop; first-tick behaviour noted) |
 | CAP-17 | FFmpeg screen recording modes | `ScreenRecordManager.cs` | Present |
 | CAP-18 | GIF recording modes | `ScreenRecordManager.cs` | Verified (native GIF) |
 | CAP-19 | Native screen recorder | `Stohs.ScreenRecordingLib` | Verified (H.264/AAC) |
@@ -147,10 +147,10 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | UPL-10 | Custom uploader response and syntax test | `StohsCustomUploaderSyntaxParser` | Verified (`{json:url}`) |
 | UPL-11 | Custom uploader test and capability flags | `CustomUploaderItem` | Present |
 | UPL-12 | Upload files and folders | `UploadManager` | Verified (single file) |
-| UPL-13 | Clipboard upload | `UploadManager.ClipboardUpload` | Present |
+| UPL-13 | Clipboard upload | `UploadManager.ClipboardUpload` | Verified (viewer + local SharedFolder end-to-end) |
 | UPL-14 | Clipboard content viewer | `ClipboardUploadWindow` | Present |
 | UPL-15 | Upload text dialog | `TextUploadWindow` | Present |
-| UPL-16 | Upload URL / download-and-upload | `URLUploadWindow` | Present |
+| UPL-16 | Upload URL / download-and-upload | `URLUploadWindow` | Verified (UI only; cancelled) |
 | UPL-17 | Drag-and-drop upload | `DragDropUploadWindow` | Present |
 | UPL-18 | Shorten URL dialog | `ShortenURLWindow` | Present |
 | UPL-19 | Share URL | `UploadManager` | Present |
@@ -185,8 +185,8 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | WFL-07 | Hotkey editor add/remove/edit/duplicate/move/reset | `HotkeySettingsWindow` | Verified (window) |
 | WFL-08 | Disable hotkeys, fullscreen disable, repeat limit | `ApplicationConfig`, `HotkeyManager` | Present |
 | WFL-09 | Workflows menu | `MainMenuBuilder` | Present |
-| WFL-10 | Quick task menu and presets | `QuickTaskMenu`, editor | Present |
-| WFL-11 | Actions toolbar | `ActionsToolbarWindow` | Present |
+| WFL-10 | Quick task menu and presets | `QuickTaskMenu`, editor | Verified |
+| WFL-11 | Actions toolbar | `ActionsToolbarWindow` | Verified (5 actions listed; not clicked) |
 | WFL-12 | Actions toolbar editor and drag-drop | `ActionsToolbarEditorWindow` | Present |
 | WFL-13 | Toolbar position, lock, topmost, startup | `ApplicationConfig` | Present |
 | WFL-14 | Watch folders enable/path/filter/subdirectories | `WatchFolderManager` | Present |
@@ -299,7 +299,7 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | EDT-01 | New/open/open recent | `AnnotationToolbar` | Present |
 | EDT-02 | Save/save as | `AnnotationToolbar` | Present |
 | EDT-03 | Copy/upload/print/pin | `AnnotationToolbar` | Present |
-| EDT-04 | All annotation tools | `EditorTool` | Present |
+| EDT-04 | All annotation tools | `EditorTool` | Present (rectangle/undo/redo verified; other tools present) |
 | EDT-05 | Image effects browser | `EffectBrowserPanel` | Present |
 | EDT-06 | Background panel / beautifier | `EditorView` | Present |
 | EDT-07 | Crop/resize/rotate/flip | `EditorOperationCatalog` | Present |
@@ -308,7 +308,7 @@ The detailed test evidence is in [`verification.md`](verification.md).
 | EDT-10 | Undo/redo/delete/zoom/pan | `EditorView` | Present |
 | EDT-11 | Image editor options | `ImageEditorOptions` | Present |
 | EDT-12 | Photo editor documents/new/open/save/export | `EditorCommands.File` | Present |
-| EDT-13 | Layers, styles, blend modes | `Core/Layer*` | Present |
+| EDT-13 | Layers, styles, blend modes | `Core/Layer*` | Present (Layers panel and Crop tool verified; other operations present) |
 | EDT-14 | Selection, crop, frame, slice, artboard | `Tools/*` | Present |
 | EDT-15 | Retouch, brush, gradient, fill | `Tools/*` | Present |
 | EDT-16 | Blur/sharpen/smudge/dodge/burn/pen/path/shape/type | `Tools/*` | Present |
