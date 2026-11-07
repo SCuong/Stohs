@@ -256,7 +256,7 @@ internal sealed class MainMenuBuilder
 
     private IReadOnlyList<MainMenuEntry> BuildAfterCaptureMenuCore(bool saveCopyOnly)
     {
-        AfterCaptureTasks value = ApplicationState.DefaultTaskSettings.AfterCaptureJob;
+        AfterCaptureTasks value = ApplicationState.DefaultTaskSettings.GetEffectiveAfterCaptureJob();
         HashSet<AfterCaptureTasks> allowedTasks = (saveCopyOnly ? SaveCopyAfterCaptureTasks : ScreenshotAfterCaptureTasks).ToHashSet();
 
         return AfterCaptureTaskHelper.GetSelectableTasks()
@@ -264,13 +264,55 @@ internal sealed class MainMenuBuilder
             .Select(task => new MainMenuEntry(
                 task.GetLocalizedDescription(),
                 GetAfterCaptureTaskIcon(task),
-                () => ApplicationState.DefaultTaskSettings.AfterCaptureJob = ApplicationState.DefaultTaskSettings.AfterCaptureJob.Swap(task),
+                () => SetDefaultAfterCaptureTask(task, !ApplicationState.DefaultTaskSettings.AfterCaptureJob.HasFlag(task)),
                 createChildren: task == AfterCaptureTasks.AddImageEffects ? BuildImageEffectPresetMenu : null,
                 isChecked: value.HasFlag(task),
                 toggleType: MainMenuToggleType.CheckBox,
                 staysOpenOnClick: true,
-                boldWhenChecked: true))
+                boldWhenChecked: true,
+                setChecked: enabled => SetDefaultAfterCaptureTask(task, enabled)))
             .ToArray();
+    }
+
+    internal static void SetDefaultAfterCaptureTask(AfterCaptureTasks task, bool enabled)
+    {
+        TaskSettings defaultTaskSettings = ApplicationState.DefaultTaskSettings;
+
+        // The default task always owns its after-capture flags; it must never be
+        // treated as inheriting from itself.
+        bool wasUsingDefault = defaultTaskSettings.UseDefaultAfterCaptureJob;
+        defaultTaskSettings.UseDefaultAfterCaptureJob = true;
+
+        bool currentlyEnabled = defaultTaskSettings.AfterCaptureJob.HasFlag(task);
+        bool flagChanged = currentlyEnabled != enabled;
+
+        if (flagChanged)
+        {
+            defaultTaskSettings.AfterCaptureJob = enabled
+                ? defaultTaskSettings.AfterCaptureJob.Add(task)
+                : defaultTaskSettings.AfterCaptureJob.Remove(task);
+        }
+
+        if (flagChanged || !wasUsingDefault)
+        {
+            SettingManager.SaveApplicationConfigAsync();
+        }
+
+        // Keep inheriting hotkeys in sync in memory so any code path that reads
+        // their TaskSettings directly cannot observe the old flags. They remain
+        // marked as inheriting, so execution still resolves the current default.
+        if (ApplicationState.HotkeysConfigOrNull is { } hotkeysConfig)
+        {
+            foreach (HotkeySettings hotkey in hotkeysConfig.Hotkeys)
+            {
+                TaskSettings? taskSettings = hotkey?.TaskSettings;
+
+                if (taskSettings != null && taskSettings.UseDefaultAfterCaptureJob)
+                {
+                    taskSettings.AfterCaptureJob = defaultTaskSettings.AfterCaptureJob;
+                }
+            }
+        }
     }
 
     internal static IReadOnlyList<(AfterCaptureTasks Task, string Header, string Icon)> GetAfterCaptureTaskMenuOptions(bool includeUploadTasks = true)

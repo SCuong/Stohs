@@ -380,7 +380,14 @@ namespace Stohs
                 .Select(x => x?.TaskSettings)
                 .OfType<TaskSettings>())
             {
-                AfterCaptureTasks cleanedAfterCapture = AfterCaptureTaskHelper.RemoveUploadTasks(taskSettings.AfterCaptureJob);
+                // A hotkey that inherits the default after-capture job must not
+                // keep using a stale copy of the default's flags. Sync it now so
+                // older configs are repaired on load.
+                AfterCaptureTasks afterCaptureJob = taskSettings.UseDefaultAfterCaptureJob && DefaultTaskSettings != null
+                    ? DefaultTaskSettings.AfterCaptureJob
+                    : taskSettings.AfterCaptureJob;
+
+                AfterCaptureTasks cleanedAfterCapture = AfterCaptureTaskHelper.RemoveUploadTasks(afterCaptureJob);
                 if (cleanedAfterCapture != taskSettings.AfterCaptureJob)
                 {
                     taskSettings.AfterCaptureJob = cleanedAfterCapture;

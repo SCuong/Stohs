@@ -157,6 +157,21 @@ namespace Stohs
             }
         }
 
+        /// <summary>
+        /// Returns the after-capture flags that must actually run. When this task
+        /// inherits the default job, always resolve against the current default
+        /// instead of the value that happened to be persisted in this task.
+        /// </summary>
+        public AfterCaptureTasks GetEffectiveAfterCaptureJob()
+        {
+            if (UseDefaultAfterCaptureJob && ApplicationState.DefaultTaskSettings != null)
+            {
+                return ApplicationState.DefaultTaskSettings.AfterCaptureJob;
+            }
+
+            return AfterCaptureJob;
+        }
+
         public static TaskSettings GetDefaultTaskSettings()
         {
             TaskSettings taskSettings = new TaskSettings();
@@ -182,6 +197,14 @@ namespace Stohs
             }
 
             safeTaskSettings.TaskSettingsReference = taskSettings;
+
+            // Never let a stale persisted AfterCaptureJob on an inheriting task
+            // override the current default at execution time.
+            if (safeTaskSettings.UseDefaultAfterCaptureJob && ApplicationState.DefaultTaskSettings != null)
+            {
+                safeTaskSettings.AfterCaptureJob = ApplicationState.DefaultTaskSettings.AfterCaptureJob;
+            }
+
             return safeTaskSettings;
         }
 
@@ -251,6 +274,14 @@ namespace Stohs
 
         public void Cleanup()
         {
+            // Tasks that inherit the default job must not persist a stale copy of
+            // the default's flags. Keeping the persisted value in sync also makes
+            // older hotkey configs safe for any code that reads them directly.
+            if (UseDefaultAfterCaptureJob && ApplicationState.DefaultTaskSettings != null)
+            {
+                AfterCaptureJob = ApplicationState.DefaultTaskSettings.AfterCaptureJob;
+            }
+
             AfterCaptureJob = AfterCaptureTaskHelper.RemoveUploadTasks(AfterCaptureJob);
 
             if (UseDefaultGeneralSettings)

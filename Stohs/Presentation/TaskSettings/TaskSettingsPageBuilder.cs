@@ -155,11 +155,31 @@ internal sealed class TaskSettingsPageBuilder
         return pages;
     }
 
+    private AfterCaptureTasks GetEffectiveAfterCaptureJob()
+    {
+        if (_settings.UseDefaultAfterCaptureJob && ApplicationState.DefaultTaskSettings != null)
+        {
+            return ApplicationState.DefaultTaskSettings.AfterCaptureJob;
+        }
+
+        return _settings.AfterCaptureJob;
+    }
+
     private Control BuildTaskPage()
     {
         BoundValue<bool> afterCaptureOverride = OverrideValue(
             () => !_settings.UseDefaultAfterCaptureJob,
-            value => _settings.UseDefaultAfterCaptureJob = !value);
+            value =>
+            {
+                if (value)
+                {
+                    // Seed a new override from the current default so enabling it
+                    // cannot resurrect a stale copy of the default's flags.
+                    _settings.AfterCaptureJob = GetEffectiveAfterCaptureJob();
+                }
+
+                _settings.UseDefaultAfterCaptureJob = !value;
+            });
 
         HashSet<AfterCaptureTasks> selectableAfterCaptureTasks = AfterCaptureTaskHelper.GetSelectableTasks().ToHashSet();
         IReadOnlyList<(AfterCaptureTasks Task, string Header, string Icon)> afterCaptureOptions =
@@ -168,10 +188,15 @@ internal sealed class TaskSettingsPageBuilder
                 .ToArray();
 
         Control afterCapture = TaskFlagsMenu(
-            () => _settings.AfterCaptureJob,
-            value => _settings.AfterCaptureJob = value,
+            GetEffectiveAfterCaptureJob,
+            value =>
+            {
+                _settings.AfterCaptureJob = value;
+                _settings.UseDefaultAfterCaptureJob = false;
+            },
             afterCaptureOptions,
-            AppIcons.Camera);
+            AppIcons.Camera,
+            afterCaptureOverride);
         BindEnabled(afterCapture, afterCaptureOverride);
 
         BoundValue<bool> folderOverride = new(_settings.OverrideScreenshotsFolder, value => _settings.OverrideScreenshotsFolder = value);
@@ -1151,7 +1176,8 @@ internal sealed class TaskSettingsPageBuilder
         Func<T> getter,
         Action<T> setter,
         IReadOnlyList<(T Task, string Header, string Icon)> options,
-        string emptyIcon) where T : struct, Enum
+        string emptyIcon,
+        params INotifyPropertyChanged[] refreshOn) where T : struct, Enum
     {
         IReadOnlyDictionary<T, (string Header, string Icon)> taskOptions = options
             .ToDictionary(option => option.Task, option => (option.Header, option.Icon));
@@ -1229,15 +1255,18 @@ internal sealed class TaskSettingsPageBuilder
                     IsChecked = HasFlag(selected, task)
                 };
                 item.Classes.Add("compact-menu-item");
-                item.Click += (_, _) =>
+                item.PropertyChanged += (_, e) =>
                 {
-                    T updated = ToggleFlag(getter(), task);
-                    setter(updated);
-                    if (HasFlag(updated, task))
+                    if (e.Property == MenuItem.IsCheckedProperty)
                     {
-                        lastSelectedTask = task;
+                        T updated = SetFlag(getter(), task, item.IsChecked);
+                        setter(updated);
+                        if (item.IsChecked)
+                        {
+                            lastSelectedTask = task;
+                        }
+                        UpdateSelectedTasks();
                     }
-                    UpdateSelectedTasks();
                 };
                 items.Add(item);
             }
@@ -1251,14 +1280,24 @@ internal sealed class TaskSettingsPageBuilder
             menu.Open(button);
         };
 
+        foreach (INotifyPropertyChanged source in refreshOn)
+        {
+            source.PropertyChanged += (_, _) => UpdateSelectedTasks();
+        }
+
         return button;
     }
 
     private static bool HasFlag<T>(T value, T flag) where T : struct, Enum =>
         (Convert.ToUInt64(value) & Convert.ToUInt64(flag)) == Convert.ToUInt64(flag);
 
-    private static T ToggleFlag<T>(T value, T flag) where T : struct, Enum =>
-        (T)Enum.ToObject(typeof(T), Convert.ToUInt64(value) ^ Convert.ToUInt64(flag));
+    private static T SetFlag<T>(T value, T flag, bool enabled) where T : struct, Enum
+    {
+        ulong valueBits = Convert.ToUInt64(value);
+        ulong flagBits = Convert.ToUInt64(flag);
+        ulong updated = enabled ? valueBits | flagBits : valueBits & ~flagBits;
+        return (T)Enum.ToObject(typeof(T), updated);
+    }
 
     private static MenuItem CreateTaskMenuItem(HotkeyType task, HotkeyType selectedTask, Action<HotkeyType> selectTask)
     {

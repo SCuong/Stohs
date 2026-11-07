@@ -878,6 +878,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 item.Classes.Add("bold-when-checked");
             }
 
+            if (entry.SetChecked != null)
+            {
+                // Checkbox state is the source of truth for after-capture items.
+                // This keeps the model in sync for mouse, keyboard, accessibility
+                // toggle and the special submenu-item pointer handler below.
+                item.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == MenuItem.IsCheckedProperty)
+                    {
+                        entry.SetChecked(item.IsChecked);
+                    }
+                };
+            }
+
             if (entry.BitmapIcon is { Length: > 0 })
             {
                 item.Icon = CreateBitmapMenuIcon(entry.BitmapIcon, menu);
@@ -936,7 +950,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     {
                         try
                         {
-                            await entry.ExecuteAsync();
+                            // The IsChecked change above already applied the desired
+                            // state for checkable after-capture entries; running the
+                            // entry action here would toggle the model a second time.
+                            if (entry.SetChecked == null)
+                            {
+                                await entry.ExecuteAsync();
+                            }
+
                             if (entry.StaysOpenOnClick)
                             {
                                 RefreshMenuHeaders(menu.Items);

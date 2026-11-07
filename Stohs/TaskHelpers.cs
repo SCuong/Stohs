@@ -1405,6 +1405,12 @@ namespace Stohs
         {
             Bitmap bmpResult = null;
 
+            // In task mode the after-capture CopyImageToClipboard flag is authoritative. The editor's
+            // standalone AutoCopyImageToClipboard setting must not write to the clipboard when that
+            // task is disabled. Explicit editor copy actions are still routed through the callback below.
+            bool suppressAutoCopyImageToClipboard = taskMode &&
+                !taskSettings.AfterCaptureJob.HasFlag(AfterCaptureTasks.CopyImageToClipboard);
+
             ImageEditorCallbacks events = new ImageEditorCallbacks
             {
                 CopyImageRequested = (skBitmap) =>
@@ -1463,12 +1469,12 @@ namespace Stohs
             {
                 using SKBitmap skBitmap = CopyBitmapForEditor(bmp);
                 skBitmapResult = ImageEditorIntegration.ShowEditorDialog(skBitmap, taskSettings.ToolsSettingsReference.ImageEditorOptions,
-                    events, taskMode, filePath, openBackgroundPanel);
+                    events, taskMode, filePath, openBackgroundPanel, suppressAutoCopyImageToClipboard);
             }
             else
             {
                 skBitmapResult = ImageEditorIntegration.ShowEditorDialog(taskSettings.ToolsSettingsReference.ImageEditorOptions,
-                    events, taskMode, filePath, openBackgroundPanel);
+                    events, taskMode, filePath, openBackgroundPanel, suppressAutoCopyImageToClipboard);
             }
 
             if (skBitmapResult != null)

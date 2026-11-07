@@ -614,6 +614,8 @@ namespace Stohs
                 }
             }
 
+            // Copy the final image only when the after-capture task is enabled. If AnnotateImage ran
+            // above, this is the intentional second copy: the pre-editor capture plus the edited result.
             if (Info.TaskSettings.AfterCaptureJob.HasFlag(AfterCaptureTasks.CopyImageToClipboard))
             {
                 ClipboardHelpers.CopyImage(Image, Info.FileName);

@@ -60,7 +60,7 @@ public partial class AfterCaptureWindow : Window
     public AfterCaptureWindow(TaskSettings taskSettings, TaskMetadata? metadata, string? filePath)
     {
         TaskSettings = taskSettings;
-        AfterCaptureOptions = CreateAfterCaptureOptions(taskSettings.AfterCaptureJob);
+        AfterCaptureOptions = CreateAfterCaptureOptions(GetEffectiveAfterCaptureJob(taskSettings));
 
         InitializeComponent();
         DataContext = this;
@@ -121,6 +121,19 @@ public partial class AfterCaptureWindow : Window
             : Path.GetFileName(filePath);
     }
 
+    private static AfterCaptureTasks GetEffectiveAfterCaptureJob(TaskSettings taskSettings)
+    {
+        // Safe task settings already contain the effective flags (including a
+        // quick-task preset selection). Raw settings that still inherit the
+        // default must resolve the current default instead of a stale copy.
+        if (!taskSettings.IsSafeTaskSettings && taskSettings.UseDefaultAfterCaptureJob && ApplicationState.DefaultTaskSettings != null)
+        {
+            return ApplicationState.DefaultTaskSettings.AfterCaptureJob;
+        }
+
+        return taskSettings.AfterCaptureJob;
+    }
+
     private static IReadOnlyList<AfterCaptureTaskOption> CreateAfterCaptureOptions(AfterCaptureTasks selected)
     {
         AfterCaptureTasks[] ignored =
@@ -143,14 +156,34 @@ public partial class AfterCaptureWindow : Window
             afterCaptureTasks |= (AfterCaptureTasks)option.Value;
         }
 
-        TaskSettings.AfterCaptureJob = afterCaptureTasks;
+        ApplyAfterCaptureSelection(afterCaptureTasks);
         AcceptAndClose();
     }
 
     private void OnCopyClick(object? sender, RoutedEventArgs e)
     {
-        TaskSettings.AfterCaptureJob = AfterCaptureTasks.CopyImageToClipboard;
+        ApplyAfterCaptureSelection(AfterCaptureTasks.CopyImageToClipboard);
         AcceptAndClose();
+    }
+
+    private void ApplyAfterCaptureSelection(AfterCaptureTasks afterCaptureTasks)
+    {
+        bool isDefaultTaskSettings = ReferenceEquals(TaskSettings, ApplicationState.DefaultTaskSettings);
+        AfterCaptureTasks inheritedAfterCaptureJob = ApplicationState.DefaultTaskSettings?.AfterCaptureJob ?? afterCaptureTasks;
+
+        // If the user changed the inherited flags, record an explicit override
+        // before writing the new value so a later default-resolution pass cannot
+        // discard their choice. Leaving the selection identical to the default
+        // keeps inheritance intact. The default task settings itself must never
+        // be marked as inheriting from itself.
+        if (!isDefaultTaskSettings &&
+            TaskSettings.UseDefaultAfterCaptureJob &&
+            afterCaptureTasks != inheritedAfterCaptureJob)
+        {
+            TaskSettings.UseDefaultAfterCaptureJob = false;
+        }
+
+        TaskSettings.AfterCaptureJob = afterCaptureTasks;
     }
 
     private void AcceptAndClose()

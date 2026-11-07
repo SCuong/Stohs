@@ -67,6 +67,14 @@ namespace Stohs.ImageEditor.Presentation.ViewModels
         private readonly ImageEditorOptions _options;
         private readonly ObservableCollection<string> _recentImageFiles;
         public ImageEditorOptions Options => _options;
+
+        /// <summary>
+        /// When true, the editor must not automatically copy images to the clipboard.
+        /// Task-mode sessions set this when the after-capture CopyImageToClipboard task is disabled,
+        /// so the editor's standalone auto-copy option cannot override the after-capture flag.
+        /// Explicit copy actions (Copy button, Ctrl+C) are unaffected.
+        /// </summary>
+        public bool SuppressAutoCopyImageToClipboard { get; set; }
         public IAnnotationToolbarAdapter ToolbarAdapter { get; }
         public ReadOnlyObservableCollection<string> RecentImageFiles { get; }
         public bool HasRecentImageFiles => RecentImageFiles.Count > 0;

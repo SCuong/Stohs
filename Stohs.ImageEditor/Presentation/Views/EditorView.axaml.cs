@@ -1172,7 +1172,8 @@ namespace Stohs.ImageEditor.Presentation.Views
 
         private void QueueAutoCopyImageToClipboard(MainViewModel vm)
         {
-            if (_workspaceDisposed || _isWorkspaceHostMode || !vm.Options.AutoCopyImageToClipboard || !vm.HasPreviewImage)
+            if (_workspaceDisposed || _isWorkspaceHostMode || vm.SuppressAutoCopyImageToClipboard ||
+                !vm.Options.AutoCopyImageToClipboard || !vm.HasPreviewImage)
             {
                 return;
             }
@@ -1192,7 +1193,8 @@ namespace Stohs.ImageEditor.Presentation.Views
 
         private async void AutoCopyImageToClipboard(MainViewModel vm)
         {
-            if (_isWorkspaceHostMode || !vm.Options.AutoCopyImageToClipboard || !vm.HasPreviewImage)
+            if (_isWorkspaceHostMode || vm.SuppressAutoCopyImageToClipboard ||
+                !vm.Options.AutoCopyImageToClipboard || !vm.HasPreviewImage)
             {
                 return;
             }

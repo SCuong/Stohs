@@ -228,6 +228,25 @@ Verification: [`simplified-ui.md`](simplified-ui.md),
 PNG and put a 300×200 image on the clipboard; the Image Editor crop/annotation
 flow saved a 150×100 crop and a 300×200 annotated PNG.
 
+## After-capture copy/save regression
+
+The after-capture checkbox model is now driven by `MenuItem.IsChecked` (mouse,
+keyboard and UI Automation `TogglePattern`), not only by Click. Main-navigation
+toggles persist immediately, inherited hotkey tasks resolve the current default,
+and the AfterCaptureWindow records an explicit override when its inherited flags
+are changed. In task mode the Image Editor's `AutoCopyImageToClipboard` option
+cannot override the after-capture Copy flag; standalone editor auto-copy still
+works.
+
+Verification: [`after-capture-copy-regression.md`](after-capture-copy-regression.md),
+[`tests/after-capture-copy-regression.ps1`](../tests/after-capture-copy-regression.ps1)
+and [`verification/after-capture-copy/`](verification/after-capture-copy/).
+The final run passed 192/192 checks with 0 warnings, including Copy/Save/Annotate
+combinations, UI `TogglePattern` and mouse toggles, restart persistence,
+AfterCaptureWindow, editor auto-copy and hotkey inherit/override. The clipboard
+assertions use a sentinel image plus sequence number, dimensions and pixel hash
+so an old clipboard image cannot be mistaken for a new capture.
+
 ## Release artifact
 
 The first portable release was built from this tree:

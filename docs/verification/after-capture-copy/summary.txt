@@ -1,0 +1,430 @@
+Stohs after-capture copy regression
+====================================
+Started: 2026-11-07T17:12:39.7802023+07:00
+Finished: 2026-11-07T17:17:13.6965085+07:00
+Exe: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs.exe
+Data folder: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs
+Screenshots root: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots
+Test screenshots folder: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239
+UI language forced for test: English
+Capture rect: 320x180 at 697,416
+Config backup: C:\Users\scuong\AppData\Local\Temp\StohsAfterCaptureRegression-c7c0d85493a14d2da6c44fe0dc7e65fc
+Overall: PASS
+Counts: PASS=192 FAIL=0 WARN=0 SKIP=0
+
+Results
+-------
+[PASS] setup / config backup | expected: byte-identical backups | actual: app=84ff735b1506ba6b68160f0a22b779ee139001e9563ee2ef2e3fdf407b3f8188 hotkeys=5936b51d2a8db01bd86cc5e94b4531e6f41d664590f3d5f8c3876992a527297d uploaders=95887da1ed940c696fae976e7ef20fd0f1466695ad9d08ffd3080bfa87d399b9 | Temp backup: C:\Users\scuong\AppData\Local\Temp\StohsAfterCaptureRegression-961f2231369144c4988e8ec63c24f50e; Backup folder files: 6
+[PASS] setup / config backup | expected: byte-identical backups | actual: app=84ff735b1506ba6b68160f0a22b779ee139001e9563ee2ef2e3fdf407b3f8188 hotkeys=5936b51d2a8db01bd86cc5e94b4531e6f41d664590f3d5f8c3876992a527297d uploaders=95887da1ed940c696fae976e7ef20fd0f1466695ad9d08ffd3080bfa87d399b9 | Temp backup: C:\Users\scuong\AppData\Local\Temp\StohsAfterCaptureRegression-c7c0d85493a14d2da6c44fe0dc7e65fc; Backup folder files: 6
+[PASS] 1 / scenario | expected: Copy OFF + Save ON (default task) | Starting.
+[PASS] setup / test config written | expected: SaveImageToFile | actual: editorAutoCopy=False hotkeyMode=none | appSha256=009e62c28c563ca80f39eb9d80ae165ec45a11de289a38697fe82510d27d0fca hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 1 / UI SaveImageToFile | expected: On | actual: On
+[PASS] 1 / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 1 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=412 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 1 / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\I0GXDx1k97.png
+[PASS] 1 / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\I0GXDx1k97.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 1 / clipboard remains sentinel | expected: seq=412 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=412 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 4.
+[PASS] 1 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 1732 exited
+[PASS] 7b / scenario | expected: Restart persistence (Copy OFF + Save ON) | Starting without rewriting config.
+[PASS] 7b / persisted CopyImageToClipboard flag | expected: False | actual: False | Config AfterCaptureJob: SaveImageToFile
+[PASS] 7b / persisted SaveImageToFile flag | expected: True | actual: True | Config AfterCaptureJob: SaveImageToFile
+[PASS] 7b / UI SaveImageToFile | expected: On | actual: On
+[PASS] 7b / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 7b / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=421 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 7b / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\mdubqehl9U.png
+[PASS] 7b / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\mdubqehl9U.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7b / clipboard remains sentinel | expected: seq=421 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=421 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 4.
+[PASS] 7b / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 15940 exited
+[PASS] 7c / scenario | expected: UI toggle via TogglePattern | method=TogglePattern
+[PASS] setup / test config written | expected: SaveImageToFile | actual: editorAutoCopy=False hotkeyMode=none | appSha256=009e62c28c563ca80f39eb9d80ae165ec45a11de289a38697fe82510d27d0fca hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 7c / UI SaveImageToFile | expected: On | actual: On
+[PASS] 7c / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 7c / UI toggle via TogglePattern | expected: TogglePattern | actual: TogglePattern
+[PASS] 7c / UI SaveImageToFile | expected: On | actual: On
+[PASS] 7c / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 7c / UI toggle persisted CopyImageToClipboard in config | expected: CopyImageToClipboard=true | actual: AfterCaptureJob=CopyImageToClipboard, SaveImageToFile
+[PASS] 7c / UI toggle kept SaveImageToFile in config | expected: SaveImageToFile=true | actual: AfterCaptureJob=CopyImageToClipboard, SaveImageToFile
+[PASS] 7c / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=430 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 7c / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\07FOyopcCH.png
+[PASS] 7c / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\07FOyopcCH.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7c / clipboard changed | expected: new clipboard image (seq != 430) | actual: seq=435 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7c / clipboard dimensions | expected: 320x180 | actual: 321x181
+[PASS] 7c / clipboard differs from sentinel | expected: hash != 9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7c / clipboard matches saved PNG hash | expected: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\07FOyopcCH.png
+[PASS] 7c / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 3876 exited
+[PASS] 7c / UI SaveImageToFile | expected: On | actual: On
+[PASS] 7c / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 7c / UI toggle persisted across restart | expected: CopyImageToClipboard=true | actual: AfterCaptureJob=CopyImageToClipboard, SaveImageToFile
+[PASS] 7c / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=444 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 7c / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\a6lfc60AoB.png
+[PASS] 7c / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\a6lfc60AoB.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7c / clipboard changed | expected: new clipboard image (seq != 444) | actual: seq=449 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7c / clipboard dimensions | expected: 320x180 | actual: 321x181
+[PASS] 7c / clipboard differs from sentinel | expected: hash != 9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7c / clipboard matches saved PNG hash | expected: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\a6lfc60AoB.png
+[PASS] 7c / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 13112 exited
+[PASS] 7d / scenario | expected: UI toggle via InvokePattern or mouse | method=InvokeOrMouse
+[PASS] setup / test config written | expected: SaveImageToFile | actual: editorAutoCopy=False hotkeyMode=none | appSha256=009e62c28c563ca80f39eb9d80ae165ec45a11de289a38697fe82510d27d0fca hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 7d / UI SaveImageToFile | expected: On | actual: On
+[PASS] 7d / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 7d / UI toggle via InvokeOrMouse | expected: InvokeOrMouse | actual: InvokePattern
+[PASS] 7d / UI SaveImageToFile | expected: On | actual: On
+[PASS] 7d / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 7d / UI toggle persisted CopyImageToClipboard in config | expected: CopyImageToClipboard=true | actual: AfterCaptureJob=CopyImageToClipboard, SaveImageToFile
+[PASS] 7d / UI toggle kept SaveImageToFile in config | expected: SaveImageToFile=true | actual: AfterCaptureJob=CopyImageToClipboard, SaveImageToFile
+[PASS] 7d / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=458 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 7d / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\ROjhb9VOFV.png
+[PASS] 7d / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\ROjhb9VOFV.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7d / clipboard changed | expected: new clipboard image (seq != 458) | actual: seq=463 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7d / clipboard dimensions | expected: 320x180 | actual: 321x181
+[PASS] 7d / clipboard differs from sentinel | expected: hash != 9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7d / clipboard matches saved PNG hash | expected: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\ROjhb9VOFV.png
+[PASS] 7d / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 13776 exited
+[PASS] 7d / UI SaveImageToFile | expected: On | actual: On
+[PASS] 7d / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 7d / UI toggle persisted across restart | expected: CopyImageToClipboard=true | actual: AfterCaptureJob=CopyImageToClipboard, SaveImageToFile
+[PASS] 7d / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=472 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 7d / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\v07oOu3SRz.png
+[PASS] 7d / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\v07oOu3SRz.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7d / clipboard changed | expected: new clipboard image (seq != 472) | actual: seq=477 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7d / clipboard dimensions | expected: 320x180 | actual: 321x181
+[PASS] 7d / clipboard differs from sentinel | expected: hash != 9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 7d / clipboard matches saved PNG hash | expected: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\v07oOu3SRz.png
+[PASS] 7d / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 14880 exited
+[PASS] 2 / scenario | expected: Copy ON + Save OFF (default task) | Starting.
+[PASS] setup / test config written | expected: CopyImageToClipboard | actual: editorAutoCopy=False hotkeyMode=none | appSha256=44e3ab00cc995f40aa21467f28eef79c75df64a60fe88c384a46f3e4fde8ab52 hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 2 / UI SaveImageToFile | expected: Off | actual: Off
+[PASS] 2 / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 2 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=486 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 2 / no PNG saved | expected: no new PNG
+[PASS] 2 / clipboard changed | expected: new clipboard image (seq != 486) | actual: seq=491 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 2 / clipboard dimensions | expected: 320x180 | actual: 321x181
+[PASS] 2 / clipboard differs from sentinel | expected: hash != 9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 2 / clipboard matches reference pixels | expected: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | No saved PNG was requested; the clipboard image matches the matching pre-capture reference crop.
+[PASS] 2 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 6936 exited
+[PASS] 3 / scenario | expected: Copy OFF + Save OFF (default task) | Starting.
+[PASS] setup / test config written | expected: None | actual: editorAutoCopy=False hotkeyMode=none | appSha256=a3645dfa1b47c158aff0e2c9edf82a5741a5aaf9876bb6bbbb36b3cd4a42b08b hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 3 / UI SaveImageToFile | expected: Off | actual: Off
+[PASS] 3 / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 3 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=500 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 3 / no PNG saved | expected: no new PNG
+[PASS] 3 / clipboard remains sentinel | expected: seq=500 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=500 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 4.
+[PASS] 3 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 7656 exited
+[PASS] 4 / scenario | expected: Copy ON + Save ON (default task) | Starting.
+[PASS] setup / test config written | expected: CopyImageToClipboard, SaveImageToFile | actual: editorAutoCopy=False hotkeyMode=none | appSha256=bbe9bbb3528e4af5e37ad3b70aec3b1529b63230c1b29a9843bb00040fbec266 hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 4 / UI SaveImageToFile | expected: On | actual: On
+[PASS] 4 / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 4 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=509 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 4 / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\Q5VyVEhFeV.png
+[PASS] 4 / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\Q5VyVEhFeV.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 4 / clipboard changed | expected: new clipboard image (seq != 509) | actual: seq=514 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 4 / clipboard dimensions | expected: 320x180 | actual: 321x181
+[PASS] 4 / clipboard differs from sentinel | expected: hash != 9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 4 / clipboard matches saved PNG hash | expected: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | actual: 311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\Q5VyVEhFeV.png
+[PASS] 4 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 7852 exited
+[PASS] 10 / scenario | expected: AfterCaptureWindow: uncheck Copy, Continue | Starting.
+[PASS] setup / test config written | expected: CopyImageToClipboard, SaveImageToFile, ShowAfterCaptureWindow | actual: editorAutoCopy=False hotkeyMode=none | appSha256=7a4fd8c3c41a0ef80a9c135ed25f267303b271587e50578a1273719c3920a14e hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 10 / UI SaveImageToFile | expected: On | actual: On
+[PASS] 10 / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 10 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=523 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 10 / after capture window Copy initially checked | expected: On | actual: On
+[PASS] 10 / after capture window Copy unchecked | expected: Off | actual: Off | method=TogglePattern
+[PASS] 10 / after capture window Save remains checked | expected: On | actual: On
+[PASS] 10 / after capture window Continue closes window | expected: window closes | actual: closed
+[PASS] 10 / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\wqDuQtHGuU.png
+[PASS] 10 / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\wqDuQtHGuU.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 10 / clipboard remains sentinel | expected: seq=523 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=523 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 4.
+[PASS] 10 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 9124 exited
+[PASS] 5 / scenario | expected: Annotate ON + Copy OFF (editor auto-copy OFF) | Starting.
+[PASS] setup / test config written | expected: AnnotateImage | actual: editorAutoCopy=False hotkeyMode=none | appSha256=567bf8a8b8784fdf21a6ea52c3c0d213d4d59507589e02d6e957c63339a9b692 hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 5 / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 5 / UI AnnotateImage | expected: On | actual: On
+[PASS] 5 / UI SaveImageToFile | expected: Off | actual: Off
+[PASS] 5 / UI ImageEditorOptions.AutoCopyImageToClipboard | expected: Off | actual: Off
+[PASS] 5 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=532 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 5 / editor does not copy while open | expected: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Expected no task-mode auto-copy while after-capture Copy is OFF; failure sample 4.
+[PASS] 5 / close image editor | expected: editor closes after Continue/Enter | actual: closed
+[PASS] 5 / editor did not copy after close | expected: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 3.
+[PASS] 5 / no PNG saved for editor-only case | expected: no new PNG
+[PASS] 5 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 8944 exited
+[PASS] 6a / scenario | expected: Editor AutoCopy ON + after-capture Copy OFF (suppressed) | Starting.
+[PASS] setup / test config written | expected: AnnotateImage | actual: editorAutoCopy=True hotkeyMode=none | appSha256=92c6a7781b441469a5a5f87b899701339b103d2a60c912eb7287e53952cfdc11 hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 6a / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 6a / UI AnnotateImage | expected: On | actual: On
+[PASS] 6a / UI SaveImageToFile | expected: Off | actual: Off
+[PASS] 6a / UI ImageEditorOptions.AutoCopyImageToClipboard | expected: On | actual: On
+[PASS] 6a / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=541 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 6a / editor does not copy while open | expected: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Expected no task-mode auto-copy while after-capture Copy is OFF; failure sample 4.
+[PASS] 6a / close image editor | expected: editor closes after Continue/Enter | actual: closed
+[PASS] 6a / editor did not copy after close | expected: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 3.
+[PASS] 6a / no PNG saved for editor-only case | expected: no new PNG
+[PASS] 6a / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 13100 exited
+[PASS] 6b / scenario | expected: Editor AutoCopy OFF + after-capture Copy OFF | Starting.
+[PASS] setup / test config written | expected: AnnotateImage | actual: editorAutoCopy=False hotkeyMode=none | appSha256=567bf8a8b8784fdf21a6ea52c3c0d213d4d59507589e02d6e957c63339a9b692 hotkeysSha256=8d591e747aaf9c2e3b2db48a0beb6c29a19dabfe41c2fffe6c5ba4abd3fa4f85
+[PASS] 6b / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 6b / UI AnnotateImage | expected: On | actual: On
+[PASS] 6b / UI SaveImageToFile | expected: Off | actual: Off
+[PASS] 6b / UI ImageEditorOptions.AutoCopyImageToClipboard | expected: Off | actual: Off
+[PASS] 6b / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=550 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 6b / editor does not copy while open | expected: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Expected no task-mode auto-copy while after-capture Copy is OFF; failure sample 4.
+[PASS] 6b / close image editor | expected: editor closes after Continue/Enter | actual: closed
+[PASS] 6b / editor did not copy after close | expected: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 3.
+[PASS] 6b / no PNG saved for editor-only case | expected: no new PNG
+[PASS] 6b / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 2868 exited
+[PASS] 8 / scenario | expected: Hotkey inherits default Copy OFF; stale Copy|Save ignored | Starting.
+[PASS] setup / test config written | expected: SaveImageToFile | actual: editorAutoCopy=False hotkeyMode=inherit | appSha256=009e62c28c563ca80f39eb9d80ae165ec45a11de289a38697fe82510d27d0fca hotkeysSha256=9769a8968ed19bcea6554a795ed294a450f153b9c143aae57f57cecc65d8b803
+[PASS] 8 / UI SaveImageToFile | expected: On | actual: On
+[PASS] 8 / UI CopyImageToClipboard | expected: Off | actual: Off
+[PASS] 8 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=559 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 8 / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\glxgTO9gH7.png
+[PASS] 8 / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\glxgTO9gH7.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 8 / clipboard remains sentinel | expected: seq=559 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=559 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 4.
+[PASS] 8 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 8908 exited
+[PASS] 9 / scenario | expected: Hotkey task overrides default (Copy OFF + Save ON) | Starting.
+[PASS] setup / test config written | expected: CopyImageToClipboard, SaveImageToFile | actual: editorAutoCopy=False hotkeyMode=override | appSha256=bbe9bbb3528e4af5e37ad3b70aec3b1529b63230c1b29a9843bb00040fbec266 hotkeysSha256=6eb9a35b1548765ba06b9d256a9139f3b053e910b9255beee3aa19bdd20bf619
+[PASS] 9 / UI SaveImageToFile | expected: On | actual: On
+[PASS] 9 / UI CopyImageToClipboard | expected: On | actual: On
+[PASS] 9 / sentinel clipboard | expected: dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=568 | Clipboard set to a known 64x48 sentinel image.
+[PASS] 9 / saved PNG dimensions | expected: 320x180 | actual: 321x181 | PNG: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\WClRBXk2HE.png
+[PASS] 9 / saved PNG | expected: new PNG appears | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\WClRBXk2HE.png | dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+[PASS] 9 / clipboard remains sentinel | expected: seq=568 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | actual: seq=568 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96 | Failure sample 4.
+[PASS] 9 / no unexpected PNG outside test folder | expected: no new PNG outside test folder | actual: none
+[PASS] cleanup / graceful exit | expected: Stohs exits after -ExitStohs | actual: PID 14804 exited
+[PASS] cleanup / config restore | expected: original ApplicationConfig.json, HotkeysConfig.json, UploadersConfig.json and Backup folder | actual: restored and hash-verified | Backup: C:\Users\scuong\AppData\Local\Temp\StohsAfterCaptureRegression-c7c0d85493a14d2da6c44fe0dc7e65fc
+[PASS] cleanup / test screenshots folder | expected: remove test-only folder | actual: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239
+
+Case evidence
+-------------
+Case 1: Copy OFF + Save ON (default task)
+  result: COMPLETED
+  sentinel: seq=412 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\1-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\I0GXDx1k97.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\1-capture.png
+  clipboard final: seq=412 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 7b: Restart persistence (Copy OFF + Save ON)
+  result: COMPLETED
+  sentinel: seq=421 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\7b-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\mdubqehl9U.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7b-capture.png
+  clipboard final: seq=421 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 7c: UI toggle via TogglePattern - next capture
+  result: COMPLETED
+  sentinel: seq=430 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\07FOyopcCH.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-capture.png
+  clipboard final: seq=435 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 7c: UI toggle via TogglePattern - after restart
+  result: COMPLETED
+  sentinel: seq=444 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\a6lfc60AoB.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-capture.png
+  clipboard final: seq=449 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 7d: UI toggle via InvokePattern or mouse - next capture
+  result: COMPLETED
+  sentinel: seq=458 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\ROjhb9VOFV.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-capture.png
+  clipboard final: seq=463 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 7d: UI toggle via InvokePattern or mouse - after restart
+  result: COMPLETED
+  sentinel: seq=472 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\v07oOu3SRz.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-capture.png
+  clipboard final: seq=477 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 2: Copy ON + Save OFF (default task)
+  result: COMPLETED
+  sentinel: seq=486 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\2-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  clipboard final: seq=491 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 3: Copy OFF + Save OFF (default task)
+  result: COMPLETED
+  sentinel: seq=500 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\3-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  clipboard final: seq=500 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 4: Copy ON + Save ON (default task)
+  result: COMPLETED
+  sentinel: seq=509 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\4-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\Q5VyVEhFeV.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\4-capture.png
+  clipboard final: seq=514 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 10: AfterCaptureWindow: uncheck Copy, Continue
+  result: COMPLETED
+  sentinel: seq=523 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\10-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\wqDuQtHGuU.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\10-capture.png
+  clipboard final: seq=523 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 5: Annotate ON + Copy OFF (editor auto-copy OFF)
+  result: COMPLETED
+  sentinel: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\5-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  clipboard while editor open: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  clipboard after editor close: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  clipboard final: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 6a: Editor AutoCopy ON + after-capture Copy OFF (suppressed)
+  result: COMPLETED
+  sentinel: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\6a-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  clipboard while editor open: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  clipboard after editor close: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  clipboard final: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 6b: Editor AutoCopy OFF + after-capture Copy OFF
+  result: COMPLETED
+  sentinel: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\6b-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  clipboard while editor open: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  clipboard after editor close: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  clipboard final: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 8: Hotkey inherits default Copy OFF; stale Copy|Save ignored
+  result: COMPLETED
+  sentinel: seq=559 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\8-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\glxgTO9gH7.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\8-capture.png
+  clipboard final: seq=559 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 9: Hotkey task overrides default (Copy OFF + Save ON)
+  result: COMPLETED
+  sentinel: seq=568 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: V:\repos\Stohs\artifacts\after-capture-copy-regression\9-reference.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\WClRBXk2HE.png dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\9-capture.png
+  clipboard final: seq=568 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Artifacts
+---------
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\1-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\1-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\1-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\1-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7b-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7b-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7b-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7b-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\2-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\2-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\2-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\3-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\3-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\3-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\4-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\4-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\4-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\4-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\10-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\10-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\10-after-capture-window.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\10-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\10-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\5-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\5-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\5-editor.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\5-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6a-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6a-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6a-editor.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6a-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6b-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6b-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6b-editor.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\6b-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\8-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\8-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\8-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\8-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\ui-after-capture-menu.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\9-reference.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\9-reference-base.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\clipboard-sentinel.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\9-capture.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\9-clipboard-final.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\07FOyopcCH.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\a6lfc60AoB.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\glxgTO9gH7.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\I0GXDx1k97.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\mdubqehl9U.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\Q5VyVEhFeV.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\ROjhb9VOFV.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\v07oOu3SRz.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\WClRBXk2HE.png
+  V:\repos\Stohs\artifacts\after-capture-copy-regression\test-screenshots\wqDuQtHGuU.png

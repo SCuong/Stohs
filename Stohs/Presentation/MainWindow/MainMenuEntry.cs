@@ -51,6 +51,7 @@ internal sealed class MainMenuEntry
     public string Icon { get; }
     public byte[]? BitmapIcon { get; }
     public Func<Task>? ExecuteAsync { get; }
+    public Action<bool>? SetChecked { get; }
     public Func<IReadOnlyList<MainMenuEntry>>? CreateChildren { get; }
     public Func<IReadOnlyList<MainMenuCategory>>? CreateCategories { get; }
     public string? Id { get; }
@@ -81,7 +82,8 @@ internal sealed class MainMenuEntry
         Func<string>? createAccentText = null,
         bool boldWhenChecked = false,
         string? id = null,
-        string? badgeText = null)
+        string? badgeText = null,
+        Action<bool>? setChecked = null)
     {
         _header = header;
         _createHeader = createHeader;
@@ -94,6 +96,7 @@ internal sealed class MainMenuEntry
             execute();
             return Task.CompletedTask;
         };
+        SetChecked = setChecked;
         CreateChildren = createChildren;
         CreateCategories = createCategories;
         Id = id;
@@ -123,7 +126,8 @@ internal sealed class MainMenuEntry
         Func<string>? createAccentText = null,
         bool boldWhenChecked = false,
         string? id = null,
-        string? badgeText = null)
+        string? badgeText = null,
+        Action<bool>? setChecked = null)
     {
         _header = header;
         _createHeader = createHeader;
@@ -132,6 +136,7 @@ internal sealed class MainMenuEntry
         BitmapIcon = bitmapIcon;
         BadgeText = badgeText;
         ExecuteAsync = executeAsync;
+        SetChecked = setChecked;
         CreateChildren = createChildren;
         CreateCategories = createCategories;
         Id = id;

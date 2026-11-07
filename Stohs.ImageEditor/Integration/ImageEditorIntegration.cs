@@ -72,19 +72,23 @@ namespace Stohs.ImageEditor.Integration
         }
 
         public static SKBitmap? ShowEditorDialog(ImageEditorOptions options, ImageEditorCallbacks? events = null,
-            bool taskMode = false, string? imageFilePath = null, bool openBackgroundPanel = false)
+            bool taskMode = false, string? imageFilePath = null, bool openBackgroundPanel = false,
+            bool suppressAutoCopyImageToClipboard = false)
         {
-            return ShowEditorDialog(null, options, events, taskMode, imageFilePath, openBackgroundPanel);
+            return ShowEditorDialog(null, options, events, taskMode, imageFilePath, openBackgroundPanel,
+                suppressAutoCopyImageToClipboard);
         }
 
         public static SKBitmap? ShowEditorDialog(SKBitmap? imageBitmap, ImageEditorOptions options, ImageEditorCallbacks? events = null,
-            bool taskMode = false, string? imageFilePath = null, bool openBackgroundPanel = false)
+            bool taskMode = false, string? imageFilePath = null, bool openBackgroundPanel = false,
+            bool suppressAutoCopyImageToClipboard = false)
         {
-            return ShowEditorDialogCore(imageBitmap, options, events, taskMode, imageFilePath, openBackgroundPanel);
+            return ShowEditorDialogCore(imageBitmap, options, events, taskMode, imageFilePath, openBackgroundPanel,
+                suppressAutoCopyImageToClipboard);
         }
 
         private static SKBitmap? ShowEditorDialogCore(SKBitmap? imageBitmap, ImageEditorOptions options, ImageEditorCallbacks? events,
-            bool taskMode, string? imageFilePath, bool openBackgroundPanel)
+            bool taskMode, string? imageFilePath, bool openBackgroundPanel, bool suppressAutoCopyImageToClipboard)
         {
             Initialize();
 
@@ -93,11 +97,6 @@ namespace Stohs.ImageEditor.Integration
             Dispatcher.UIThread.Post(() =>
             {
                 EditorWindow window = new EditorWindow(options);
-
-                if (imageBitmap != null)
-                {
-                    window.LoadImage(imageBitmap);
-                }
 
                 if (window.DataContext is MainViewModel vm)
                 {
@@ -113,11 +112,17 @@ namespace Stohs.ImageEditor.Integration
                     vm.UseContinueWorkflow = taskMode;
                     vm.ShowBottomToolbar = true;
                     vm.ShowStartScreen = !taskMode;
+                    vm.SuppressAutoCopyImageToClipboard = suppressAutoCopyImageToClipboard;
 
                     if (openBackgroundPanel)
                     {
                         vm.IsSettingsPanelOpen = true;
                     }
+                }
+
+                if (imageBitmap != null)
+                {
+                    window.LoadImage(imageBitmap);
                 }
 
                 SetupEvents(window, events);

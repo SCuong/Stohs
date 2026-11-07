@@ -1,0 +1,103 @@
+Clipboard evidence
+==================
+Case 1: Copy OFF + Save ON (default task)
+  sentinel: seq=412 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\I0GXDx1k97.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\1-capture.png
+  final: seq=412 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 7b: Restart persistence (Copy OFF + Save ON)
+  sentinel: seq=421 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\mdubqehl9U.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7b-capture.png
+  final: seq=421 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 7c: UI toggle via TogglePattern - next capture
+  sentinel: seq=430 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\07FOyopcCH.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-capture.png
+  final: seq=435 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 7c: UI toggle via TogglePattern - after restart
+  sentinel: seq=444 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\a6lfc60AoB.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7c-capture.png
+  final: seq=449 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 7d: UI toggle via InvokePattern or mouse - next capture
+  sentinel: seq=458 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\ROjhb9VOFV.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-capture.png
+  final: seq=463 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 7d: UI toggle via InvokePattern or mouse - after restart
+  sentinel: seq=472 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\v07oOu3SRz.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\7d-capture.png
+  final: seq=477 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 2: Copy ON + Save OFF (default task)
+  sentinel: seq=486 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  final: seq=491 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 3: Copy OFF + Save OFF (default task)
+  sentinel: seq=500 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  final: seq=500 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 4: Copy ON + Save ON (default task)
+  sentinel: seq=509 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\Q5VyVEhFeV.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\4-capture.png
+  final: seq=514 dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+
+Case 10: AfterCaptureWindow: uncheck Copy, Continue
+  sentinel: seq=523 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\wqDuQtHGuU.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\10-capture.png
+  final: seq=523 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 5: Annotate ON + Copy OFF (editor auto-copy OFF)
+  sentinel: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  while editor open: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  after editor close: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  final: seq=532 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 6a: Editor AutoCopy ON + after-capture Copy OFF (suppressed)
+  sentinel: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  while editor open: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  after editor close: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  final: seq=541 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 6b: Editor AutoCopy OFF + after-capture Copy OFF
+  sentinel: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  while editor open: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  after editor close: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  final: seq=550 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 8: Hotkey inherits default Copy OFF; stale Copy|Save ignored
+  sentinel: seq=559 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\glxgTO9gH7.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\8-capture.png
+  final: seq=559 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+
+Case 9: Hotkey task overrides default (Copy OFF + Save ON)
+  sentinel: seq=568 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+  reference: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d
+  png: dims=321x181 hash=311b52b8c18de2c338aba40f48f5cee69cf2672b82ba60833b7674ed2befd99d path=V:\repos\Stohs\Stohs\bin\Release\win-x64\Stohs\Screenshots\after-capture-copy-regression-20261107-171239\WClRBXk2HE.png
+  png artifact: V:\repos\Stohs\artifacts\after-capture-copy-regression\9-capture.png
+  final: seq=568 dims=64x48 hash=9b9647bf712136121e5bafca944e7426abbd64468379d57b046bb5a84a0e3e96
+

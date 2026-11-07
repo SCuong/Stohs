@@ -69,6 +69,21 @@ mouse-automation scripts. Capture/save/clipboard is covered by
 `region-capture-smoke.ps1`; editor annotation/crop was verified manually and is
 recorded in `docs/simplified-ui.md`.
 
+### After-capture copy/save regression
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\after-capture-copy-regression.ps1
+```
+
+This is the regression harness for the after-capture checkboxes. It backs up
+and restores the portable config, then verifies Copy/Save/Annotate combinations,
+the AfterCaptureWindow choice, editor `AutoCopyImageToClipboard`, hotkey
+inherit/override resolution, UI `TogglePattern`/mouse toggles and restart
+persistence. It uses a sentinel clipboard image plus sequence number, dimensions
+and pixel hash so an old clipboard image cannot be mistaken for a new capture.
+See `tests/after-capture-copy-regression-README.md` and
+`docs/after-capture-copy-regression.md`.
+
 ### Region capture hover/click smoke test
 
 ```powershell
