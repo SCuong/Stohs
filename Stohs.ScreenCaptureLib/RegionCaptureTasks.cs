@@ -115,13 +115,11 @@ public static class RegionCaptureTasks
             ? CaptureHelpers.GetActiveScreenBounds()
             : CaptureHelpers.GetScreenBounds();
 
-        SKBitmap frozenScreenshot;
-        using (Bitmap canvas = options.ActiveMonitorMode
+        // Transfer ownership of the captured bitmap to the request instead of
+        // allocating a second full-screen copy.
+        SKBitmap frozenScreenshot = options.ActiveMonitorMode
             ? screenshot.CaptureActiveMonitor()
-            : screenshot.CaptureFullscreen())
-        {
-            frozenScreenshot = canvas.Copy();
-        }
+            : screenshot.CaptureFullscreen();
 
         AvaloniaRegionCaptureRequest request = new AvaloniaRegionCaptureRequest
         {
@@ -132,6 +130,16 @@ public static class RegionCaptureTasks
             EnableAnnotations = false
         };
 
-        return await RegionCaptureIntegration.CaptureAsync(request);
+        try
+        {
+            return await RegionCaptureIntegration.CaptureAsync(request);
+        }
+        catch
+        {
+            // Release the capture if the integration throws before the window
+            // takes ownership. SKBitmap.Dispose is idempotent.
+            frozenScreenshot.Dispose();
+            throw;
+        }
     }
 }

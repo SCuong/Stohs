@@ -89,6 +89,12 @@ namespace Stohs.ImageEditor.Presentation.Views
 
             // Release the view model and its bitmap references from the closed visual tree.
             DataContext = null;
+
+            // Release the disposed EditorView from the window. This does not by
+            // itself remove the single bounded editor retention observed through
+            // Avalonia's shared style / Transitions / NameScope path, but it
+            // avoids keeping the view reachable through the closed window.
+            Content = null;
         }
 
         private void InitializeComponent()

@@ -89,6 +89,12 @@ public class EditorInputController
     // Cached SKBitmap for effect updates
     private SKBitmap? _cachedSkBitmap;
 
+    public void Dispose()
+    {
+        _cachedSkBitmap?.Dispose();
+        _cachedSkBitmap = null;
+    }
+
     // Crop handle state: after drawing the crop rect, before confirming
     private bool _cropActive;
     private List<Control> _cropHandles = new();

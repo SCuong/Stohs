@@ -61,11 +61,28 @@ public static class AnnotationEffectVisualUpdater
             return;
         }
 
-        shapeControl.Fill = new ImageBrush(BitmapConversionHelpers.ToAvaloniBitmap(annotation.EffectBitmap))
+        ImageBrush? previousBrush = shapeControl.Fill as ImageBrush;
+
+        // Create the replacement first. If bitmap conversion throws, keep the
+        // old fill visible instead of leaving the shape blank.
+        ImageBrush newBrush = new(BitmapConversionHelpers.ToAvaloniBitmap(annotation.EffectBitmap))
         {
             Stretch = Stretch.Fill,
             SourceRect = new RelativeRect(0, 0, 1, 1, RelativeUnit.Relative)
         };
+
+        shapeControl.Fill = newBrush;
+
+        // Effect updates replace the brush on every drag. The old Avalonia bitmap
+        // is owned by this visual and must be released, not left to the finalizer.
+        if (previousBrush != null)
+        {
+            IDisposable? previousSource = previousBrush.Source as IDisposable;
+            if (previousSource != null && !ReferenceEquals(previousSource, newBrush.Source))
+            {
+                previousSource.Dispose();
+            }
+        }
     }
 
     private static Rect GetBounds(Control shape, BaseEffectAnnotation annotation)

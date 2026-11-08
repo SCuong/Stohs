@@ -554,7 +554,7 @@ namespace Stohs.ImageEditor.Presentation.Views
                 var container = this.FindControl<Grid>("CanvasContainer");
                 if (container == null || container.Width <= 0 || container.Height <= 0) return null;
 
-                var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
                     new PixelSize((int)container.Width, (int)container.Height),
                     new Vector(96, 96));
 

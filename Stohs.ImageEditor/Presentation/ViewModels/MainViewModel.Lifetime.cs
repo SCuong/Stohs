@@ -63,6 +63,11 @@ namespace Stohs.ImageEditor.Presentation.ViewModels
             _latestEffectPreviewImage = null;
             _rotateCustomAngleOriginalBitmap = null;
             foreach (var resource in resources) resource.Dispose();
+
+            if (ReferenceEquals(Current, this))
+            {
+                Current = null!;
+            }
         }
     }
 }

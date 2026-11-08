@@ -1062,6 +1062,7 @@ namespace Stohs.ImageEditor.Presentation.Views
             ClearEffectPreviewCache();
             this.FindControl<SpotlightOverlayControl>("SpotlightOverlayControl")?.Dispose();
             ReleaseAnnotationDisplayBitmaps();
+            _inputController.Dispose();
             _canvasControl?.Dispose();
             _editorCore.Dispose();
         }
@@ -1086,6 +1087,32 @@ namespace Stohs.ImageEditor.Presentation.Views
                         rectangle.Fill = null;
                         (brush.Source as IDisposable)?.Dispose();
                     }
+                    else if (control is global::Avalonia.Controls.Shapes.Shape shape)
+                    {
+                        // Effect annotations use ImageBrush sources created for the visual;
+                        // release them when the workspace closes. Fill and Stroke can
+                        // theoretically share a source, so dispose it only once.
+                        IDisposable? fillSource = null;
+
+                        if (shape.Fill is ImageBrush fill)
+                        {
+                            shape.Fill = null;
+                            fillSource = fill.Source as IDisposable;
+                        }
+
+                        if (shape.Stroke is ImageBrush stroke)
+                        {
+                            shape.Stroke = null;
+                            IDisposable? strokeSource = stroke.Source as IDisposable;
+
+                            if (strokeSource != null && !ReferenceEquals(strokeSource, fillSource))
+                            {
+                                strokeSource.Dispose();
+                            }
+                        }
+
+                        fillSource?.Dispose();
+                    }
                 }
             }
         }
@@ -1099,19 +1126,37 @@ namespace Stohs.ImageEditor.Presentation.Views
             {
                 _isSyncingFromVM = true;
 
-                using var skBitmap = !vm.IsEffectPreviewActive
+                SKBitmap? skBitmap = !vm.IsEffectPreviewActive
                     ? vm.CreateSourceImageCopyForCore() ?? BitmapConversionHelpers.ToSKBitmap(vm.PreviewImage)
                     : BitmapConversionHelpers.ToSKBitmap(vm.PreviewImage);
+
                 if (skBitmap != null)
                 {
-                    // We must copy because ToSKBitmap might return a disposable wrapper or we need ownership
-                    // ISSUE-FIX: Use UpdateSourceImage to preserve existing history/annotations
-                    // This allows VM-driven updates (Effects, Undo) to not wipe Core state.
-                    // New file loads should be preceded by Clear() from the VM/Host.
-                    _skipNextCoreImageChanged = true;
-                    _editorCore.UpdateSourceImage(skBitmap.Copy());
+                    int width = skBitmap.Width;
+                    int height = skBitmap.Height;
 
-                    _canvasControl.Initialize(skBitmap.Width, skBitmap.Height);
+                    try
+                    {
+                        // Transfer this owned bitmap to EditorCore; do not make
+                        // another full-size copy. UpdateSourceImage preserves
+                        // existing history/annotations for VM-driven updates.
+                        _skipNextCoreImageChanged = true;
+                        _editorCore.UpdateSourceImage(skBitmap);
+                        skBitmap = null; // ownership transferred to EditorCore
+                    }
+                    finally
+                    {
+                        // UpdateSourceImage assigns SourceImage before raising
+                        // InvalidateRequested/ImageChanged. If a handler throws,
+                        // the core still owns the bitmap; do not dispose it out
+                        // from under the core.
+                        if (skBitmap != null && !ReferenceEquals(_editorCore.SourceImage, skBitmap))
+                        {
+                            skBitmap.Dispose();
+                        }
+                    }
+
+                    _canvasControl.Initialize(width, height);
                     RenderCore();
                     QueueZoomToFitOnOpenIfNeeded(vm);
                 }
@@ -1130,14 +1175,32 @@ namespace Stohs.ImageEditor.Presentation.Views
         {
             if (vm.PreviewImage == null || _canvasControl == null) return;
 
-            using var skBitmap = !vm.IsEffectPreviewActive
+            SKBitmap? skBitmap = !vm.IsEffectPreviewActive
                 ? vm.CreateSourceImageCopyForCore() ?? BitmapConversionHelpers.ToSKBitmap(vm.PreviewImage)
                 : BitmapConversionHelpers.ToSKBitmap(vm.PreviewImage);
+
             if (skBitmap != null)
             {
-                _skipNextCoreImageChanged = true;
-                _editorCore.UpdateSourceImage(skBitmap.Copy());
-                _canvasControl.Initialize(skBitmap.Width, skBitmap.Height);
+                int width = skBitmap.Width;
+                int height = skBitmap.Height;
+
+                try
+                {
+                    _skipNextCoreImageChanged = true;
+                    _editorCore.UpdateSourceImage(skBitmap);
+                    skBitmap = null; // ownership transferred to EditorCore
+                }
+                finally
+                {
+                    // See LoadImageFromViewModel: never dispose a bitmap that
+                    // EditorCore already assigned as its SourceImage.
+                    if (skBitmap != null && !ReferenceEquals(_editorCore.SourceImage, skBitmap))
+                    {
+                        skBitmap.Dispose();
+                    }
+                }
+
+                _canvasControl.Initialize(width, height);
                 RenderCore();
             }
         }

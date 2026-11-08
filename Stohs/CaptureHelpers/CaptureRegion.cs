@@ -55,13 +55,12 @@ namespace Stohs
                 ? CaptureHelpers.GetActiveScreenBounds()
                 : CaptureHelpers.GetScreenBounds();
 
-            SKBitmap frozenScreenshot;
-            using (Bitmap canvas = activeMonitorMode
+            // Transfer ownership of the captured bitmap to the region-capture request.
+            // Copying it here would double the full-screen native allocation for every
+            // capture (about 14.7 MB at 2560x1440) with no quality benefit.
+            SKBitmap frozenScreenshot = activeMonitorMode
                 ? screenshot.CaptureActiveMonitor()
-                : screenshot.CaptureFullscreen())
-            {
-                frozenScreenshot = canvas.Copy();
-            }
+                : screenshot.CaptureFullscreen();
 
             SKBitmap cursorBitmap = null;
             Point cursorPosition = Point.Empty;
@@ -91,15 +90,34 @@ namespace Stohs
                 CursorPosition = cursorPosition
             };
 
-            AvaloniaRegionCaptureResult result = await RegionCaptureIntegration.CaptureAsync(request);
+            AvaloniaRegionCaptureResult result;
+
+            try
+            {
+                result = await RegionCaptureIntegration.CaptureAsync(request);
+            }
+            catch
+            {
+                // The window owns these bitmaps once it has been created. If the
+                // call throws synchronously before that, release them here.
+                // SKBitmap.Dispose is idempotent, so a window-side dispose is
+                // safe too.
+                frozenScreenshot.Dispose();
+                cursorBitmap?.Dispose();
+                throw;
+            }
+
             if (result == null)
             {
                 return null;
             }
 
-            using (result.Image)
+            // The result bitmap is caller-owned. Transfer it directly to the
+            // task metadata instead of making another output-sized copy.
+            Bitmap output = result.Image;
+
+            try
             {
-                Bitmap output = result.Image.Copy();
                 TaskMetadata metadata = new TaskMetadata(output);
 
                 if (result.ImageModified)
@@ -113,6 +131,13 @@ namespace Stohs
                 }
 
                 return metadata;
+            }
+            catch
+            {
+                // TaskMetadata construction/UpdateInfo is not expected to fail,
+                // but the result image must not leak if it does.
+                output.Dispose();
+                throw;
             }
         }
     }

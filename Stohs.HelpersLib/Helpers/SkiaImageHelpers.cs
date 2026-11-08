@@ -147,8 +147,49 @@ public static partial class SkiaImageHelpers
         return SkiaPixelBuffer.Compare(firstPixels, secondPixels);
     }
 
-    public static bool IsImageTransparent(SKBitmap bitmap)
+    public static unsafe bool IsImageTransparent(SKBitmap bitmap)
     {
+        if (bitmap == null)
+        {
+            return false;
+        }
+
+        // Captures are normally Bgra8888/Rgba8888. Scan their alpha bytes in
+        // place instead of allocating a full-size SKBitmap copy just to check
+        // whether any pixel is translucent. Other color types keep the old
+        // readback path.
+        if (bitmap.AlphaType == SKAlphaType.Opaque)
+        {
+            return false;
+        }
+
+        using SKPixmap pixmap = bitmap.PeekPixels();
+
+        if (pixmap != null &&
+            pixmap.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888 &&
+            pixmap.GetPixels() != IntPtr.Zero)
+        {
+            byte* pixelBytes = (byte*)pixmap.GetPixels();
+            int rowBytes = pixmap.RowBytes;
+            int width = pixmap.Width;
+            int height = pixmap.Height;
+
+            for (int y = 0; y < height; y++)
+            {
+                byte* row = pixelBytes + y * rowBytes;
+
+                for (int x = 0; x < width; x++)
+                {
+                    if (row[x * 4 + 3] < 255)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         using SkiaPixelBuffer pixels = new(bitmap, true, PixelAccess.ReadOnly);
         return pixels.IsTransparent();
     }
@@ -440,39 +481,79 @@ public static partial class SkiaImageHelpers
     public static bool SavePNG(SKBitmap bitmap, Stream stream, PNGBitDepth depth, long sizeLimit, SKPngEncoderOptions options)
     {
         using SizeLimitedWStream output = new(stream, sizeLimit);
-        bool encoded;
+        bool encoded = false;
+        bool handled = false;
 
+        bool hasTransparency = bitmap.AlphaType != SKAlphaType.Opaque && IsImageTransparent(bitmap);
         bool opaqueOutput = depth == PNGBitDepth.Bit24 || depth == PNGBitDepth.Automatic &&
-            (bitmap.AlphaType == SKAlphaType.Opaque || !IsImageTransparent(bitmap));
-        if (opaqueOutput && (bitmap.AlphaType != SKAlphaType.Opaque ||
-            bitmap.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888)))
+            (bitmap.AlphaType == SKAlphaType.Opaque || !hasTransparency);
+
+        // For the common Bgra8888/Rgba8888 screenshot case, encode through an
+        // opaque view of the existing pixels. This preserves 24-bit PNG output
+        // without allocating a second full-size SKBitmap.
+        //
+        // A premultiplied bitmap with translucent pixels cannot be declared
+        // opaque: its RGB is already multiplied by alpha, so the 24-bit output
+        // would darken. Straight-alpha (Unpremul) pixels can be declared opaque
+        // because forcing alpha to 255 leaves the straight RGB unchanged.
+        bool canUseOpaqueView = opaqueOutput && bitmap.AlphaType != SKAlphaType.Opaque &&
+            bitmap.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888 &&
+            (bitmap.AlphaType == SKAlphaType.Unpremul || !hasTransparency);
+
+        if (canUseOpaqueView)
         {
-            using SKBitmap opaque = new(new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
-            using (SkiaPixelBuffer source = new(bitmap, true, PixelAccess.ReadOnly))
-            using (SkiaPixelBuffer target = new(opaque, true, PixelAccess.WriteOnly))
+            using SKPixmap sourcePixels = bitmap.PeekPixels();
+
+            if (sourcePixels != null && sourcePixels.GetPixels() != IntPtr.Zero)
             {
-                for (int index = 0; index < source.PixelCount; index++)
+                using SKBitmap opaqueView = new();
+                SKImageInfo opaqueInfo = new(bitmap.Width, bitmap.Height, bitmap.ColorType,
+                    SKAlphaType.Opaque, bitmap.ColorSpace);
+
+                if (opaqueView.InstallPixels(opaqueInfo, sourcePixels.GetPixels(), sourcePixels.RowBytes))
                 {
-                    ColorBgra pixel = source.GetPixel(index); pixel.Alpha = 255; target.SetPixel(index, pixel);
+                    using SKPixmap opaquePixels = opaqueView.PeekPixels();
+                    if (opaquePixels != null)
+                    {
+                        encoded = opaquePixels.Encode(output, options);
+                        handled = true;
+                    }
                 }
             }
-            using SKPixmap pixels = opaque.PeekPixels();
-            encoded = pixels.Encode(output, options);
         }
-        else if (depth == PNGBitDepth.Bit32)
+
+        if (!handled)
         {
-            using SKBitmap rgba = new(new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888,
-                SKAlphaType.Unpremul, bitmap.ColorSpace));
-            using SKPixmap source = bitmap.PeekPixels();
-            if (!source.ReadPixels(rgba.Info, rgba.GetPixels(), rgba.RowBytes))
-                throw new InvalidDataException("Unable to read image pixels.");
-            using SKPixmap pixels = rgba.PeekPixels();
-            encoded = pixels.Encode(output, options);
-        }
-        else
-        {
-            using SKPixmap pixels = bitmap.PeekPixels();
-            encoded = pixels.Encode(output, options);
+            if (opaqueOutput && (bitmap.AlphaType != SKAlphaType.Opaque ||
+                bitmap.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888)))
+            {
+                using SKBitmap opaque = new(new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+                using (SkiaPixelBuffer source = new(bitmap, true, PixelAccess.ReadOnly))
+                using (SkiaPixelBuffer target = new(opaque, true, PixelAccess.WriteOnly))
+                {
+                    for (int index = 0; index < source.PixelCount; index++)
+                    {
+                        ColorBgra pixel = source.GetPixel(index); pixel.Alpha = 255; target.SetPixel(index, pixel);
+                    }
+                }
+                using SKPixmap pixels = opaque.PeekPixels();
+                encoded = pixels.Encode(output, options);
+            }
+            else if (depth == PNGBitDepth.Bit32)
+            {
+                using SKBitmap rgba = new(new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888,
+                    SKAlphaType.Unpremul, bitmap.ColorSpace));
+                using SKPixmap source = bitmap.PeekPixels();
+                if (!source.ReadPixels(rgba.Info, rgba.GetPixels(), rgba.RowBytes))
+                    throw new InvalidDataException("Unable to read image pixels.");
+                using SKPixmap pixels = rgba.PeekPixels();
+                encoded = pixels.Encode(output, options);
+            }
+            else
+            {
+                using SKPixmap pixels = bitmap.PeekPixels();
+                encoded = pixels.Encode(output, options);
+            }
         }
 
         if (!encoded && !output.SizeLimitExceeded) throw new InvalidDataException("Image encoding failed: Png.");

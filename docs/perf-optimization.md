@@ -1,6 +1,6 @@
 # Performance optimization and measurement
 
-Date: 2026-11-07
+Date: 2026-11-07/08
 Build: `Stohs.sln -c Release -p:Platform=x64` (0 warnings, 0 errors)
 
 ## What was changed
@@ -72,7 +72,7 @@ much less affected. ShareX 22.2 baseline: 1207 ms startup, 227.7 MB idle WS,
 | Stress gen2 | 55.4 MB** | 104.6 MB | 103.7 MB |
 | Stress assemblies | 118** | 102 | **95** |
 | Stress handles | 1510** | 988 | **963** |
-| Stress live GC heap | 20.15 MB** | 15.52 MB | 16.66 MB |
+| Stress live GC heap | 20.15 MB** | 15.52 MB | 17.47 MB |
 
 `*` The after-2 idle CPU sample had build-server/dotnet activity; 0.013–0.043%
 is noise-level and not a confirmed regression.
@@ -80,7 +80,7 @@ is noise-level and not a confirmed regression.
 
 ### Verdict
 
-- **Startup improved:** 1214 → 1099 ms (−9.5%); WS at 60 s −24.2%; managed
+- **Startup improved:** 1214 → 1099 ms (−9.5%); WS at 60 s −24.3%; managed
   assemblies 97 → 85; timers 4 → 2. Private at 60 s is 7.8 MB above baseline
   but 8 MB below after-1.
 - **Fresh idle improved:** WS −20.5%, committed heap −29%, gen2 −77%; private
@@ -89,11 +89,84 @@ is noise-level and not a confirmed regression.
   the desktop resolution differs. No capture-memory target is claimed.
 - **Stress retention is not proven improved.** After 10 captures + 3 editor
   cycles, after-2 is 382 MB WS / 464 MB private / 119 MB committed / 104 MB
-  gen2, versus after-1 361/468/115/105. Live managed heap is only 16.66 MB, so
-  the retained amount is mostly native/allocator high-water, not live managed
-  objects. The user-visible ~400 MB state is therefore **not solved** by this
-  pass; the app is stable at that level, but it does not return to fresh-idle
-  memory after heavy capture/editor use.
+  gen2, versus after-1 361/468/115/105. Live managed heap is only 17.47 MB
+  (16.66 MiB), so the retained amount is mostly native/allocator high-water,
+  not live managed objects. The user-visible ~400 MB state is therefore **not
+  solved** by this pass; the app is stable at that level, but it does not return
+  to fresh-idle memory after heavy capture/editor use.
+
+## Round 2: controlled 1920x1200 before/after
+
+The 2560x1440 after-2 numbers above came from a different-resolution run and
+are not directly comparable to the current 1920x1200 desktop. A controlled
+3-cycle run was therefore repeated on the same panel, with the same script,
+config and main-window position (`388, 165`). Each cycle is 10 region captures
+(301x201 output) plus 3 image-editor open/close cycles, then a 10 s settle. The
+"before" binary was the 2026-11-07 21:47 build; the "after" binary contains the
+copy and lifetime fixes in `docs/perf-native-audit.md`.
+
+| 10 s after cycle | Before WS | After WS | Before private | After private | Before committed | After committed | Before gen2 | After gen2 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Fresh idle 60 s | 196.4 | 200.6 | 124.5 | 126.6 | 16.80 | 16.74 | 2.14 | 2.17 |
+| 1 | 389.5 | 397.7 | 277.9 | 284.9 | 126.62 | 124.90 | 107.88 | 106.20 |
+| 2 | 521.2 | 517.5 | 406.6 | 403.5 | 230.25 | 223.73 | 211.04 | 204.65 |
+| 3 | 634.8 | 622.9 | 519.0 | 506.8 | 323.74 | 327.57 | 306.69 | 309.40 |
+
+The after run is 11.9 MB lower in WS and 12.2 MB lower in private at cycle 3,
+but 3.8 MB higher in committed heap and 2.7 MB higher in gen2. Cycle 2 is
+3-7 MB lower in all four metrics; cycle 1 is slightly higher in WS/private and
+slightly lower in committed/gen2. The differences are within run-to-run noise
+and the copy reductions did **not** materially change the 10 s high-water (no
+material high-water win). The reason is the finding above: the high-water is
+~300 MB of uncollected Avalonia visual-tree garbage, not the 9.2 MB full-screen
+copies. The copies are still removed because they are redundant and they reduce
+transient/native peak pressure.
+
+The "live managed heap" must be measured with a GC, not with a plain gcdump.
+The 279.75 MiB (293.34 MB) / 3.36 M-object gcdump in
+`round2/before/final.gcdump` is **not live**: the gcdump did not trigger a gen2
+collection (gen2 stayed at 306.69 MB). `dumpheap -live` on a one-cycle full
+dump found 23.29 MB live (264,390 objects); a three-cycle gcdump after a GC
+left 34.26 MB live (389,561 objects). The live heap grows about 5 MB/cycle,
+consistent with task-list/history/cache growth rather than 10 retained capture
+windows. `dumpheap -live` found 0 live RegionCaptureWindow and 0 live
+NotificationWindow instances; only 1 EditorWindow and 1 EditorView were live
+after both one and three cycles.
+
+GC policy was tested and neither setting shipped: `System.GC.ConserveMemory=5`
+did not reduce the high-water, and `System.GC.HeapHardLimit=192 MB` caused an
+`OutOfMemoryException` while loading `AnnotationToolbar.axaml`. See
+`docs/perf-native-audit.md` for the exact evidence.
+
+### Round-2 regression verification
+
+- `tests/region-capture-smoke.ps1`: **PASS** - hover/click control capture,
+  marching-ants animation, hover-frame animation, magnifier tracking, 300x200
+  drag, and Escape-cancel all passed.
+- `tests/after-capture-copy-regression.ps1`: **192/192 PASS**, 0 FAIL, 0 WARN.
+- `tests/simplified-ui-smoke.ps1`: **PASS** - navigation, Capture menu,
+  Task/Application settings, 300x200 save and clipboard checks.
+
+The final review-fix build (PNG premultiplied-alpha guard, editor ownership on
+handler exceptions, capture exception disposal, effect-brush swap order) was
+re-run: after-capture **192/192 PASS**, region smoke **PASS**, simplified UI
+**PASS**. These are edge-path fixes; the normal benchmark path is unchanged.
+
+### Round-2 follow-ups
+
+- The dominant RAM cost is gen2 garbage from creating a fresh
+  RegionCaptureWindow, NotificationWindow and EditorWindow per use. Reusing
+  those windows (or reducing their visual-tree churn) is the highest-leverage
+  next step; it is a larger change than this pass.
+- The single bounded EditorWindow/EditorView retention is rooted through
+  Avalonia's shared style/Transitions/NameScope path. Clearing the window
+  content on close did not remove it. A targeted Avalonia-side fix or a
+  different window-reuse design is needed.
+- A safe GC hard limit would need to be at least 256 MB and tested with large
+  editor images; 192 MB is not safe.
+- Handle counts still rise over cycles: before 799 → 1130 → 1131 → 1138;
+  after 834 → 1146 → 1146 → 1149 (fresh idle → cycles 1-3). Threads and
+  windows stay flat; a separate handle audit is still worthwhile.
 
 ## Regression verification
 
@@ -117,6 +190,9 @@ is noise-level and not a confirmed regression.
 - `artifacts/perf/baseline/` — baseline CSVs, traces, gcdumps.
 - `artifacts/perf/after-1/`, `artifacts/perf/after-2/` — before/after runs and
   stress gcdumps.
+- `artifacts/perf/round2/` — controlled 1920x1200 before/after, gc5/gc192.
+- `artifacts/perf/native-profile/` — one-cycle dump/gcdump, gcroot chains,
+  three-cycle gcdump.
 - `artifacts/after-capture-copy-regression/`, `artifacts/region-capture-smoke/`,
   `artifacts/simplified-ui-smoke/`, `artifacts/ui-smoke/`,
   `artifacts/removed-capture-features/` — final regression evidence.
@@ -127,5 +203,6 @@ is noise-level and not a confirmed regression.
   render-target and allocator retention; the live GC heap is small.
 - The 2 MB `Byte[]` seen in the stress gcdump and the LOH increase after PNG
   encoding.
-- A controlled same-resolution stress run for baseline vs optimized builds.
+- A longer (5+ cycle) same-resolution run to confirm the ~5 MB/cycle live-heap
+  slope and whether it plateaus.
 - Completed-task `TaskSettings` retention and optional task-count caps.
