@@ -1,6 +1,8 @@
 # Window reuse plan: region capture, notifications, and image editor
 
-Status: design proposal only. No code was changed by this investigation.
+Status: implemented on 2026-11-08 (Option B + Option A2). See
+`docs/perf-window-reuse-results.md` for the measured before/after. Option C is
+still not implemented.
 Date: 2026-11-08
 Scope: `Stohs.ScreenCaptureLib`, `Stohs`, `Stohs.ImageEditor`
 Constraints: no architecture rewrite, no user-visible capture/editor behavior change,

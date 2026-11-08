@@ -934,9 +934,9 @@ namespace Stohs.HelpersLib
             }
         }
 
-        public static void LockCursorToWindow(Avalonia.Controls.Window window)
+        public static IDisposable LockCursorToWindow(Avalonia.Controls.Window window)
         {
-            window.Activated += (sender, e) =>
+            EventHandler activated = (sender, e) =>
             {
                 IntPtr handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
                 if (OperatingSystem.IsWindows() && handle != IntPtr.Zero)
@@ -948,8 +948,59 @@ namespace Stohs.HelpersLib
                     }
                 }
             };
-            window.Deactivated += (sender, e) => { if (OperatingSystem.IsWindows()) NativeMethods.ClipCursor(IntPtr.Zero); };
-            window.Closed += (sender, e) => { if (OperatingSystem.IsWindows()) NativeMethods.ClipCursor(IntPtr.Zero); };
+            EventHandler deactivated = (sender, e) =>
+            {
+                if (OperatingSystem.IsWindows()) NativeMethods.ClipCursor(IntPtr.Zero);
+            };
+            EventHandler closed = (sender, e) =>
+            {
+                if (OperatingSystem.IsWindows()) NativeMethods.ClipCursor(IntPtr.Zero);
+            };
+
+            window.Activated += activated;
+            window.Deactivated += deactivated;
+            window.Closed += closed;
+
+            return new CursorLockScope(window, activated, deactivated, closed);
+        }
+
+        private sealed class CursorLockScope : IDisposable
+        {
+            private Avalonia.Controls.Window _window = null!;
+            private readonly EventHandler _activated;
+            private readonly EventHandler _deactivated;
+            private readonly EventHandler _closed;
+
+            public CursorLockScope(
+                Avalonia.Controls.Window window,
+                EventHandler activated,
+                EventHandler deactivated,
+                EventHandler closed)
+            {
+                _window = window;
+                _activated = activated;
+                _deactivated = deactivated;
+                _closed = closed;
+            }
+
+            public void Dispose()
+            {
+                Avalonia.Controls.Window window = _window;
+                if (window == null)
+                {
+                    return;
+                }
+
+                _window = null;
+                window.Activated -= _activated;
+                window.Deactivated -= _deactivated;
+                window.Closed -= _closed;
+
+                if (OperatingSystem.IsWindows())
+                {
+                    NativeMethods.ClipCursor(IntPtr.Zero);
+                }
+            }
         }
 
         public static bool IsDefaultSettings<T>(IEnumerable<T> current, IEnumerable<T> source, Func<T, T, bool> predicate)

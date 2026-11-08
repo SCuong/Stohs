@@ -27,6 +27,7 @@
 
 using Avalonia.Threading;
 using Stohs.AvaloniaUI.Integration;
+using Stohs.HelpersLib;
 using Stohs.ImageEditor.Integration;
 using System;
 using System.Collections.Generic;
@@ -43,6 +44,17 @@ public static class RegionCaptureIntegration
 
     /// <summary>Screen rectangles of the last captured regions. Holds more than one item after a multi region capture.</summary>
     public static IReadOnlyList<Rectangle> LastRegionRectangles { get; private set; } = [];
+
+    private static RegionCaptureWindow? _idleWindow;
+    private static DispatcherTimer? _idleTrimTimer;
+
+    /// <summary>
+    /// Reuses one hidden RegionCaptureWindow across captures. Set
+    /// STOHS_REGION_WINDOW_REUSE=0 to force the old create-per-capture path.
+    /// </summary>
+    internal static bool WindowReuseEnabled { get; set; } =
+        !string.Equals(Environment.GetEnvironmentVariable("STOHS_REGION_WINDOW_REUSE"), "0",
+            StringComparison.OrdinalIgnoreCase);
 
     internal static void SetLastRegion(Rectangle bounds, IReadOnlyList<Rectangle> regions)
     {
@@ -71,16 +83,48 @@ public static class RegionCaptureIntegration
         Dispatcher.UIThread.Post(async () =>
         {
             RegionCaptureWindow? window = null;
+            _idleTrimTimer?.Stop();
 
             try
             {
                 ImageEditorIntegration.Initialize();
-                window = new RegionCaptureWindow(request);
-                completion.TrySetResult(await window.CaptureAsync());
+
+                if (!WindowReuseEnabled && _idleWindow != null)
+                {
+                    RegionCaptureWindow stale = _idleWindow;
+                    _idleWindow = null;
+                    stale.DisposePooled();
+                    DebugHelper.WriteLine("RegionCaptureWindow discarded (reuse disabled).");
+                }
+
+                if (WindowReuseEnabled && _idleWindow != null)
+                {
+                    if (_idleWindow.CanReuseFor(request))
+                    {
+                        window = _idleWindow;
+                        _idleWindow = null;
+                        DebugHelper.WriteLine("RegionCaptureWindow reused.");
+                    }
+                    else
+                    {
+                        RegionCaptureWindow stale = _idleWindow;
+                        _idleWindow = null;
+                        stale.DisposePooled();
+                        DebugHelper.WriteLine("RegionCaptureWindow discarded (screen/DPI changed).");
+                    }
+                }
+
+                if (window == null)
+                {
+                    window = new RegionCaptureWindow();
+                    DebugHelper.WriteLine("RegionCaptureWindow created.");
+                }
+
+                completion.TrySetResult(await window.CaptureAsync(request));
             }
             catch (Exception ex)
             {
-                if (window == null || !window.IsVisible)
+                if (window == null)
                 {
                     request.Screenshot.Dispose();
                     request.CursorBitmap?.Dispose();
@@ -88,9 +132,59 @@ public static class RegionCaptureIntegration
 
                 completion.TrySetException(ex);
             }
+            finally
+            {
+                if (window != null)
+                {
+                    if (WindowReuseEnabled && window.TryReleaseForReuse())
+                    {
+                        if (_idleWindow == null)
+                        {
+                            _idleWindow = window;
+                            ScheduleIdleTrim();
+                        }
+                        else
+                        {
+                            window.DisposePooled();
+                        }
+                    }
+                    else
+                    {
+                        window.DisposePooled();
+                    }
+                }
+            }
         });
 
         return completion.Task;
+    }
+
+    private static void ScheduleIdleTrim()
+    {
+        if (!WindowReuseEnabled)
+        {
+            return;
+        }
+
+        if (_idleTrimTimer == null)
+        {
+            _idleTrimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+            _idleTrimTimer.Tick += (_, _) =>
+            {
+                _idleTrimTimer?.Stop();
+                RegionCaptureWindow? idle = _idleWindow;
+                _idleWindow = null;
+
+                if (idle != null)
+                {
+                    DebugHelper.WriteLine("RegionCaptureWindow idle trim.");
+                    idle.DisposePooled();
+                }
+            };
+        }
+
+        _idleTrimTimer.Stop();
+        _idleTrimTimer.Start();
     }
 
     /// <summary>

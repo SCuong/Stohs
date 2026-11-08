@@ -58,8 +58,19 @@ namespace Stohs.ScreenCaptureLib.Presentation.RegionCapture;
 
 public partial class RegionCaptureWindow : Window
 {
-    private readonly TaskCompletionSource<AvaloniaRegionCaptureResult?> _completionSource =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource<AvaloniaRegionCaptureResult?>? _completionSource;
+    private CancellationTokenSource? _captureCts;
+    private int _captureGeneration;
+    private bool _captureActive;
+    private bool _openStarted;
+    private bool _initialized;
+    private bool _workspaceInitialized;
+    private bool _cursorBitmapInserted;
+    private bool _requestScreenshotDisposed;
+    private bool _requestCursorDisposed;
+    private IDisposable? _cursorLock;
+    private DrawingRectangle _lastScreenBounds;
+    private double _lastScaling = 1;
 
     private AvaloniaRegionCaptureRequest? _request;
     private AvaloniaRegionCaptureResult? _pendingResult;
@@ -117,6 +128,7 @@ public partial class RegionCaptureWindow : Window
     private bool _annotationMiddleButtonPressed;
     private bool _annotationRightButtonPressed;
     private bool _workspaceOwnsScreenshot;
+    private bool _resourcesDisposed;
     private bool _closing;
     private Exception? _startupException;
 
@@ -131,66 +143,56 @@ public partial class RegionCaptureWindow : Window
         AddHandler(PointerPressedEvent, OnCaptureHostPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerMovedEvent, OnCaptureHostPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, OnCaptureHostPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Opened += OnOpened;
     }
 
     public RegionCaptureWindow(AvaloniaRegionCaptureRequest request) : this()
     {
-        _request = request ?? throw new ArgumentNullException(nameof(request));
-        _imageWidth = Math.Max(1, request.ScreenBounds.Width);
-        _imageHeight = Math.Max(1, request.ScreenBounds.Height);
-        if (request.RegionCaptureOptions.ActiveMonitorMode)
-        {
-            Helpers.LockCursorToWindow(this);
-        }
-        InitializeCaptureWorkspace();
-        Opened += OnOpened;
+        BeginCapture(request);
     }
 
     public Task<AvaloniaRegionCaptureResult?> CaptureAsync()
     {
-        if (_request == null)
+        if (_request == null || _completionSource == null)
         {
             throw new InvalidOperationException("A capture request is required.");
         }
 
         ConfigureInitialPixelBounds();
         Show();
+
+        // Avalonia does not reliably re-raise Opened for a hidden reused
+        // window. Start the per-capture open path explicitly; OnOpened is a
+        // no-op when it already started for this capture.
+        if (!_openStarted)
+        {
+            _ = OpenCaptureAsync();
+        }
+
         return _completionSource.Task;
+    }
+
+    /// <summary>
+    /// Begins a capture on a pooled window. The window is shown and the returned
+    /// task completes when the capture is finished or cancelled.
+    /// </summary>
+    public Task<AvaloniaRegionCaptureResult?> CaptureAsync(AvaloniaRegionCaptureRequest request)
+    {
+        BeginCapture(request);
+        return CaptureAsync();
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        _closing = true;
+        _captureCts?.Cancel();
+        _captureCts?.Dispose();
+        _captureCts = null;
         Exception? closeException = _startupException;
 
         try
         {
-            _closing = true;
-            CancelAllUiaCacheBuilds();
-            _uiaControlLists.Clear();
-            _uiaCacheFailed.Clear();
-            CancelPressUia();
-            _magnifierBitmap?.Dispose();
-            _magnifierBitmap = null;
-            _captureToolbar.LayoutUpdated -= OnCaptureToolbarLayoutUpdated;
-            _editorWorkspace.DetachHostAnnotationToolbar(_annotationToolbar);
-
-            if (_viewModel != null)
-            {
-                _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
-                _viewModel.ToolSelectionRequested -= OnAnnotationToolSelected;
-            }
-
-            if (_workspaceOwnsScreenshot)
-            {
-                _editorWorkspace.DisposeWorkspace();
-            }
-            else
-            {
-                _request?.Screenshot.Dispose();
-            }
-
-            _viewModel?.Dispose();
-            _request?.CursorBitmap?.Dispose();
+            DisposeResources();
         }
         catch (Exception ex)
         {
@@ -200,15 +202,114 @@ public partial class RegionCaptureWindow : Window
         {
             if (closeException != null)
             {
-                _completionSource.TrySetException(closeException);
+                _completionSource?.TrySetException(closeException);
             }
             else
             {
-                _completionSource.TrySetResult(_pendingResult);
+                _completionSource?.TrySetResult(_pendingResult);
             }
 
+            _completionSource = null;
             base.OnClosed(e);
         }
+    }
+
+    /// <summary>
+    /// Releases the resources owned by this window. Safe to call more than once
+    /// and from both the real close path and the pooled discard path.
+    /// </summary>
+    private void DisposeResources()
+    {
+        if (_resourcesDisposed)
+        {
+            return;
+        }
+
+        _resourcesDisposed = true;
+        _captureActive = false;
+        CancelAllUiaCacheBuilds();
+        _uiaControlLists.Clear();
+        _uiaCacheFailed.Clear();
+        CancelPressUia();
+        _cursorLock?.Dispose();
+        _cursorLock = null;
+        _magnifierBitmap?.Dispose();
+        _magnifierBitmap = null;
+        _captureToolbar.LayoutUpdated -= OnCaptureToolbarLayoutUpdated;
+        _editorWorkspace.DetachHostAnnotationToolbar(_annotationToolbar);
+
+        if (_viewModel != null)
+        {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.ToolSelectionRequested -= OnAnnotationToolSelected;
+        }
+
+        if (!_workspaceOwnsScreenshot && !_requestScreenshotDisposed)
+        {
+            _request?.Screenshot.Dispose();
+            _requestScreenshotDisposed = true;
+        }
+
+        if (_workspaceInitialized)
+        {
+            _editorWorkspace.DisposeWorkspace();
+        }
+
+        _viewModel?.Dispose();
+        _viewModel = null;
+
+        if (!_cursorBitmapInserted && !_requestCursorDisposed)
+        {
+            _request?.CursorBitmap?.Dispose();
+            _requestCursorDisposed = true;
+        }
+
+        _request = null;
+        _pendingResult = null;
+    }
+
+    internal bool TryReleaseForReuse()
+    {
+        if (!_initialized || _captureActive || IsVisible || _resourcesDisposed ||
+            _startupException != null)
+        {
+            return false;
+        }
+
+        _lastScreenBounds = _request?.ScreenBounds ?? default;
+        _lastScaling = GetInitialScaling();
+        return true;
+    }
+
+    internal bool CanReuseFor(AvaloniaRegionCaptureRequest request)
+    {
+        if (_lastScreenBounds.Width <= 0 || _lastScreenBounds.Height <= 0)
+        {
+            return false;
+        }
+
+        double scaling = GetScalingFor(request.ScreenBounds);
+        return _lastScreenBounds == request.ScreenBounds &&
+            Math.Abs(_lastScaling - scaling) < 0.001;
+    }
+
+    internal void DisposePooled()
+    {
+        if (IsVisible)
+        {
+            Hide();
+        }
+
+        Close();
+        DisposeResources();
+        _completionSource?.TrySetResult(null);
+        _completionSource = null;
+    }
+
+    private double GetScalingFor(DrawingRectangle bounds)
+    {
+        PixelPoint topLeft = new PixelPoint(bounds.X, bounds.Y);
+        return Screens.ScreenFromPoint(topLeft)?.Scaling ?? Screens.Primary?.Scaling ?? 1;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -349,14 +450,123 @@ public partial class RegionCaptureWindow : Window
         _selectionInfoText = this.FindControl<TextBlock>("SelectionInfoText")!;
     }
 
-    private void InitializeCaptureWorkspace()
+    private void EnsureCaptureInitialized()
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        _initialized = true;
+
+        // Host toolbar event hookup is intentionally one-time: the toolbar
+        // instance survives across captures and its DataContext is swapped per
+        // capture.
+        _editorWorkspace.AttachHostAnnotationToolbar(_annotationToolbar);
+    }
+
+    /// <summary>
+    /// Sets up a new capture on this window. The window may be brand new or a
+    /// hidden pooled window; all per-capture state is reset here.
+    /// </summary>
+    private void BeginCapture(AvaloniaRegionCaptureRequest request)
+    {
+        _request = request ?? throw new ArgumentNullException(nameof(request));
+        _imageWidth = Math.Max(1, request.ScreenBounds.Width);
+        _imageHeight = Math.Max(1, request.ScreenBounds.Height);
+
+        _completionSource = new TaskCompletionSource<AvaloniaRegionCaptureResult?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _captureCts?.Cancel();
+        _captureCts?.Dispose();
+        _captureCts = new CancellationTokenSource();
+        _captureGeneration++;
+        _captureActive = true;
+        _openStarted = false;
+        _closing = false;
+        _startupException = null;
+        _pendingResult = null;
+        _workspaceOwnsScreenshot = false;
+        _cursorBitmapInserted = false;
+        _requestScreenshotDisposed = false;
+        _requestCursorDisposed = false;
+        _cursorLock?.Dispose();
+        _cursorLock = null;
+
+        EnsureCaptureInitialized();
+        ResetPerCaptureState();
+        ApplyCaptureOptions();
+
+        if (request.RegionCaptureOptions.ActiveMonitorMode)
+        {
+            _cursorLock = Helpers.LockCursorToWindow(this);
+        }
+    }
+
+    private void ResetPerCaptureState()
+    {
+        CancelAllUiaCacheBuilds();
+        _uiaControlLists.Clear();
+        _uiaCacheFailed.Clear();
+        CancelPressUia();
+
+        _windows = Array.Empty<SimpleWindowInfo>();
+        _regions.Clear();
+        _hoverCandidate = null;
+        _selectedCandidate = null;
+        _interaction = RegionInteraction.None;
+        _resizeNode = null;
+        _pressPoint = default;
+        _lastPointerPoint = default;
+        _lastCreationPoint = default;
+        _interactionStartRectangle = default;
+        _captureToolbarCenterX = double.NaN;
+        _captureToolbarTop = double.NaN;
+        _positionedCaptureToolbarSize = default;
+        _draggingCaptureToolbar = false;
+        _captureToolbarDragOffset = default;
+        _regionToolActive = true;
+        _keyboardInputEnabled = false;
+        _isMovingSelectionDuringCreation = false;
+        _wasControlHeldDuringCreation = false;
+        _suppressNextRightButtonReleaseAction = false;
+        _annotationMiddleButtonPressed = false;
+        _annotationRightButtonPressed = false;
+
+        _captureToolbar.Classes.Set("hidden", false);
+        _annotationToolbar.IsCompact = false;
+        _annotationToolbar.MainToolbarCornerRadius = new CornerRadius(0, 0, 4, 4);
+        _annotationToolbar.ShowToolOptions = false;
+
+        _regionOverlay.SelectionRectangle = default;
+        _regionOverlay.HoverRectangle = default;
+        _regionOverlay.Regions = Array.Empty<Rect>();
+        _regionOverlay.IsSelectionPending = false;
+        _regionOverlay.ShowCursorCrosshair = false;
+        _regionOverlay.ShowCenterCrosshair = false;
+        SetRegionResizeNodesVisible(false);
+
+        _magnifierTransform.X = 0;
+        _magnifierTransform.Y = 0;
+        _selectionInfoPanel.IsVisible = false;
+        _selectionInfoText.Text = string.Empty;
+        _pointerInfoText.Text = string.Empty;
+
+        // Close transient editor state before the old view model is detached.
+        _editorWorkspace.CancelActiveInteractionOrSelection();
+    }
+
+    private void ApplyCaptureOptions()
     {
         if (_request == null)
         {
             return;
         }
 
-        _viewModel = new MainViewModel(_request.ImageEditorOptions)
+        MainViewModel? previousViewModel = _viewModel;
+
+        MainViewModel viewModel = new(_request.ImageEditorOptions)
         {
             ShowFileMenu = false,
             ShowTaskButtons = false,
@@ -365,15 +575,22 @@ public partial class RegionCaptureWindow : Window
             ShowStartScreen = false,
             UseContinueWorkflow = false
         };
-        _viewModel.SetHostToolbarItems(_request.EnableAnnotations
+        viewModel.SetHostToolbarItems(_request.EnableAnnotations
             ? RegionCaptureToolbar.CreateItems(_request.RegionCaptureOptions.ToolbarItems)
             : []);
-        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        _viewModel.ToolSelectionRequested += OnAnnotationToolSelected;
 
-        _editorWorkspace.DataContext = _viewModel;
-        _annotationToolbar.DataContext = _viewModel.ToolbarAdapter;
-        _editorWorkspace.AttachHostAnnotationToolbar(_annotationToolbar);
+        // A capture always starts in region-selection mode. Without this, a
+        // remembered annotation tool (for example Rectangle after the previous
+        // capture) would keep the editor canvas active and swallow the first
+        // selection drag.
+        viewModel.ActiveTool = EditorTool.Select;
+
+        viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        viewModel.ToolSelectionRequested += OnAnnotationToolSelected;
+
+        _editorWorkspace.DetachWorkspaceViewModel();
+        _editorWorkspace.DataContext = viewModel;
+        _annotationToolbar.DataContext = viewModel.ToolbarAdapter;
         _annotationToolbar.IsVisible = _request.EnableAnnotations;
         _annotationToolbar.ShowToolOptions = false;
 
@@ -383,6 +600,9 @@ public partial class RegionCaptureWindow : Window
             _annotationToolbar.MainToolbarCornerRadius = new CornerRadius(3);
         }
 
+        _viewModel = viewModel;
+        previousViewModel?.Dispose();
+
         _regionInputSurface.Width = _imageWidth;
         _regionInputSurface.Height = _imageHeight;
         _regionOverlay.DimAlpha = GetDimAlpha(_request.RegionCaptureOptions);
@@ -390,7 +610,11 @@ public partial class RegionCaptureWindow : Window
         _regionOverlay.ShowCenterCrosshair = _request.RegionCaptureOptions.ShowCenterCrosshair;
         _regionOverlay.ShowCursorCrosshair = _request.RegionCaptureOptions.ShowScreenCrosshair;
         _regionInputSurface.Cursor = CursorAssetLoader.GetCrosshairCursor(GetInitialScaling());
-        InitializeRegionResizeNodes();
+
+        if (_regionResizeNodes.Count == 0)
+        {
+            InitializeRegionResizeNodes();
+        }
 
         _magnifierView.IsVisible = _request.RegionCaptureOptions.ShowMagnifier;
         ApplyMagnifierShape();
@@ -398,6 +622,7 @@ public partial class RegionCaptureWindow : Window
         _magnifierPanel.IsVisible = _magnifierView.IsVisible || _pointerInfoPanel.IsVisible;
         _regionToolButton.Classes.Set("active", true);
         _viewModel.SetHostToolbarToolsActive(false);
+        RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         Title = Localization.Strings.BaseRegionForm_InitializeComponent_Region_capture;
     }
 
@@ -486,18 +711,40 @@ public partial class RegionCaptureWindow : Window
 
     private async void OnOpened(object? sender, EventArgs e)
     {
-        try
+        if (_openStarted)
+        {
+            return;
+        }
+
+        await OpenCaptureAsync();
+    }
+
+    private async Task OpenCaptureAsync()
+    {
+        if (_openStarted || _closing || _request == null || _viewModel == null)
         {
             if (_request == null || _viewModel == null)
             {
                 CancelCapture();
-                return;
             }
 
+            return;
+        }
+
+        _openStarted = true;
+        int generation = _captureGeneration;
+        CancellationToken token = _captureCts?.Token ?? CancellationToken.None;
+
+        try
+        {
+            // On a reused window OnLoaded may not run again, so attach the new
+            // view model explicitly before loading the screenshot.
+            _editorWorkspace.SetWorkspaceViewModel(_viewModel);
             ApplyPixelSize();
             Helpers.EnsureWindowPosition(this, _request.ScreenBounds.X, _request.ScreenBounds.Y);
             UpdatePixelTransforms();
             _editorWorkspace.ConfigureForFullscreenWorkspace();
+            _workspaceInitialized = true;
             _editorWorkspace.LoadWorkspaceImage(_request.Screenshot);
             _workspaceOwnsScreenshot = true;
 
@@ -506,8 +753,13 @@ public partial class RegionCaptureWindow : Window
                 _editorWorkspace.InsertWorkspaceImageAnnotation(
                     _request.CursorBitmap,
                     new Point(_request.CursorPosition.X, _request.CursorPosition.Y));
-                ActivateRegionTool();
+                _cursorBitmapInserted = true;
             }
+
+            // Every capture starts in region-selection mode. A previous
+            // annotation capture left the input surface non-hit-testable and
+            // the editor canvas active, so restore the region tool explicitly.
+            ActivateRegionTool();
 
             Activate();
             Focus();
@@ -520,18 +772,21 @@ public partial class RegionCaptureWindow : Window
             UpdateToolbarPosition(new PixelPoint(cursorPosition.X, cursorPosition.Y));
             UpdateHud(_lastPointerPoint);
 
-            _ = LoadWindowRegionsAsync();
+            _ = LoadWindowRegionsAsync(generation, token);
 
             int inputDelay = Math.Max(0, RegionCaptureOptions.InputDelay);
             if (inputDelay > 0)
             {
-                await Task.Delay(inputDelay);
+                await Task.Delay(inputDelay, token);
             }
 
-            if (!_closing)
+            if (!token.IsCancellationRequested && generation == _captureGeneration && !_closing)
             {
                 _keyboardInputEnabled = true;
             }
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -540,7 +795,7 @@ public partial class RegionCaptureWindow : Window
         }
     }
 
-    private async Task LoadWindowRegionsAsync()
+    private async Task LoadWindowRegionsAsync(int generation, CancellationToken token)
     {
         if (_request == null || !_request.RegionCaptureOptions.DetectWindows)
         {
@@ -562,12 +817,15 @@ public partial class RegionCaptureWindow : Window
             }
 
             IReadOnlyList<SimpleWindowInfo> result = await Task.Run(windows.GetWindowInfoList);
-            if (!_closing)
+
+            if (token.IsCancellationRequested || generation != _captureGeneration || _closing)
             {
-                _windows = result;
-                PrebuildUiaForCursorWindow();
-                UpdateHover(_lastPointerPoint);
+                return;
             }
+
+            _windows = result;
+            PrebuildUiaForCursorWindow();
+            UpdateHover(_lastPointerPoint);
         }
         catch (Exception ex)
         {
@@ -896,10 +1154,11 @@ public partial class RegionCaptureWindow : Window
         if (_interaction == RegionInteraction.PendingHover)
         {
             SimpleWindowInfo? fallback = _pressUiaFallback;
+            int generation = _captureGeneration;
             SimpleWindowInfo? pressControl = await WaitForPressUiaAsync();
             CancelPressUia();
 
-            if (_closing || _request == null)
+            if (_closing || _request == null || generation != _captureGeneration)
             {
                 return;
             }
@@ -1445,7 +1704,7 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        UiaCacheBuildState state = new();
+        UiaCacheBuildState state = new() { Generation = _captureGeneration };
         _uiaCacheBuilds[handle] = state;
         CancellationToken token = state.Cts.Token;
 
@@ -1515,7 +1774,7 @@ public partial class RegionCaptureWindow : Window
         bool canceled = state.Cts.IsCancellationRequested;
         state.Cts.Dispose();
 
-        if (_closing || _request == null)
+        if (_closing || _request == null || state.Generation != _captureGeneration)
         {
             return;
         }
@@ -2381,8 +2640,7 @@ public partial class RegionCaptureWindow : Window
             windowInfo,
             _viewModel?.IsDirty == true);
         RegionCaptureIntegration.SetLastRegion(screenRectangle, regions.Select(ToScreenRectangle).ToArray());
-        _closing = true;
-        Close();
+        FinishCapture(_pendingResult);
     }
 
     private DrawingRectangle ToScreenRectangle(DrawingRectangle imageRectangle)
@@ -2416,16 +2674,79 @@ public partial class RegionCaptureWindow : Window
         return _windows.FirstOrDefault(window => window.IsWindow && window.Rectangle.Contains(point))?.WindowInfo;
     }
 
-    private void CancelCapture()
+    private void FinishCapture(AvaloniaRegionCaptureResult? result, Exception? exception = null)
     {
-        if (_closing)
+        if (!_captureActive)
         {
             return;
         }
 
-        _closing = true;
+        _captureActive = false;
+        _captureCts?.Cancel();
+        _captureCts?.Dispose();
+        _captureCts = null;
+        CancelAllUiaCacheBuilds();
+        CancelPressUia();
+        _cursorLock?.Dispose();
+        _cursorLock = null;
+
+        _keyboardInputEnabled = false;
+        _interaction = RegionInteraction.None;
+        _resizeNode = null;
+        _regionOverlay.SelectionRectangle = default;
+        _regionOverlay.HoverRectangle = default;
+        _regionOverlay.Regions = Array.Empty<Rect>();
+        _regionOverlay.IsSelectionPending = false;
+        _regionOverlay.ShowCursorCrosshair = false;
+        _regionOverlay.ShowCenterCrosshair = false;
+        SetRegionResizeNodesVisible(false);
+        _magnifierPanel.IsVisible = false;
+        _pointerInfoPanel.IsVisible = false;
+        _selectionInfoPanel.IsVisible = false;
+        _selectionInfoText.Text = string.Empty;
+        _pointerInfoText.Text = string.Empty;
+        _editorWorkspace.CancelActiveInteractionOrSelection();
+
+        if (!_workspaceOwnsScreenshot && !_requestScreenshotDisposed)
+        {
+            _request?.Screenshot.Dispose();
+            _requestScreenshotDisposed = true;
+        }
+
+        if (!_cursorBitmapInserted && !_requestCursorDisposed)
+        {
+            _request?.CursorBitmap?.Dispose();
+            _requestCursorDisposed = true;
+        }
+
+        _lastScreenBounds = _request?.ScreenBounds ?? default;
+        _lastScaling = GetInitialScaling();
+
+        Hide();
+        _closing = false;
+        _openStarted = false;
+
+        if (exception != null)
+        {
+            _completionSource?.TrySetException(exception);
+        }
+        else
+        {
+            _completionSource?.TrySetResult(result);
+        }
+
         _pendingResult = null;
-        Close();
+    }
+
+    private void CancelCapture()
+    {
+        if (!_captureActive)
+        {
+            return;
+        }
+
+        _pendingResult = null;
+        FinishCapture(null, _startupException);
     }
 
     private bool HasValidSelection()
@@ -2607,6 +2928,8 @@ public partial class RegionCaptureWindow : Window
         public CancellationTokenSource Cts { get; } = new();
 
         public long StartedTicks { get; } = Environment.TickCount64;
+
+        public int Generation { get; init; }
     }
 
     private enum RegionInteraction

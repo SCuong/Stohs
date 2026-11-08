@@ -71,6 +71,7 @@ namespace Stohs.ImageEditor.Presentation.Views
         private bool _isSyncingToVM;
         private bool _skipNextCoreImageChanged;
         private bool _isWorkspaceHostMode;
+        private bool _hostModeLoaded;
         private bool _workspaceDisposed;
         private bool _suppressNextHistoryDirtyMark;
         private bool _pendingZoomToFitOnOpen;
@@ -495,24 +496,22 @@ namespace Stohs.ImageEditor.Presentation.Views
 
             if (_workspaceDisposed) return;
 
+            if (_isWorkspaceHostMode && _hostModeLoaded)
+            {
+                // A pooled host hid and re-showed the window. The view model,
+                // toolbar hooks and editor core stayed attached; only reattach
+                // the parent-window handlers if Avalonia unloaded the view.
+                AttachParentWindow();
+                _ = CheckClipboardStatus();
+                return;
+            }
+
             // Check clipboard initially
             _ = CheckClipboardStatus();
 
             // Attach key handlers to the parent Window so shortcuts work
             // regardless of which child control has focus (buttons, dropdowns, etc.).
-            DetachParentWindow();
-            _parentWindow = TopLevel.GetTopLevel(this) as Window;
-            if (_parentWindow != null)
-            {
-                _parentWindow.KeyDown += OnKeyDown;
-                _parentWindow.KeyUp += OnKeyUp;
-                _parentWindow.Activated += OnWindowActivated;
-                _parentWindow.PositionChanged += OnEditorWindowPositionChanged;
-                if (_parentWindow.Screens is { } screens)
-                {
-                    screens.Changed += OnEditorScreensChanged;
-                }
-            }
+            AttachParentWindow();
 
             // Give the editor initial focus
             this.Focus();
@@ -548,11 +547,39 @@ namespace Stohs.ImageEditor.Presentation.Views
                 vm.IsDirty = false;
             }
 
+            _hostModeLoaded = true;
+        }
+
+        private void AttachParentWindow()
+        {
+            DetachParentWindow();
+            _parentWindow = TopLevel.GetTopLevel(this) as Window;
+            if (_parentWindow != null)
+            {
+                _parentWindow.KeyDown += OnKeyDown;
+                _parentWindow.KeyUp += OnKeyUp;
+                _parentWindow.Activated += OnWindowActivated;
+                _parentWindow.PositionChanged += OnEditorWindowPositionChanged;
+                if (_parentWindow.Screens is { } screens)
+                {
+                    screens.Changed += OnEditorScreensChanged;
+                }
+            }
         }
 
         protected override void OnUnloaded(RoutedEventArgs e)
         {
             base.OnUnloaded(e);
+
+            if (_isWorkspaceHostMode && !_workspaceDisposed)
+            {
+                // A pooled host hides the window between captures. Keep the
+                // view-model/toolbar/parent-window hooks attached so the next
+                // Show() does not have to rebuild them.
+                StopEasterEggs();
+                ClearEffectPreviewCache();
+                return;
+            }
 
             DetachParentWindow();
             DetachViewModel();
@@ -940,6 +967,42 @@ namespace Stohs.ImageEditor.Presentation.Views
                 scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
                 scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
             }
+        }
+
+        /// <summary>
+        /// Reattaches a reused workspace to a fresh per-capture view model. The
+        /// previous view model is detached but not disposed here; the caller owns
+        /// it and disposes it after this method returns.
+        /// </summary>
+        public void SetWorkspaceViewModel(MainViewModel vm)
+        {
+            ArgumentNullException.ThrowIfNull(vm);
+
+            if (_workspaceDisposed)
+            {
+                return;
+            }
+
+            DetachViewModel();
+            DataContext = vm;
+            AttachViewModel(vm);
+            _editorCore.ActiveTool = vm.ActiveTool;
+            _zoomController.InitLastZoom(vm.Zoom);
+            UpdateCursorForTool();
+        }
+
+        /// <summary>
+        /// Detaches the current view model without disposing the workspace or
+        /// changing the visual tree. Used while a reused host swaps view models.
+        /// </summary>
+        public void DetachWorkspaceViewModel()
+        {
+            if (_workspaceDisposed)
+            {
+                return;
+            }
+
+            DetachViewModel();
         }
 
         /// <summary>

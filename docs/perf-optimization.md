@@ -154,10 +154,12 @@ re-run: after-capture **192/192 PASS**, region smoke **PASS**, simplified UI
 
 ### Round-2 follow-ups
 
-- The dominant RAM cost is gen2 garbage from creating a fresh
-  RegionCaptureWindow, NotificationWindow and EditorWindow per use. Reusing
-  those windows (or reducing their visual-tree churn) is the highest-leverage
-  next step; it is a larger change than this pass.
+- Implemented Option B + Option A2 window reuse: one NotificationWindow
+  (with a 5 s idle close) and one RegionCaptureWindow + EditorView (new
+  MainViewModel per capture). Controlled cycle-3 gen2 fell from 306.94 MB to
+  112.12 MB and private from 486.8 MB to 347.8 MB; warm overlay open is
+  40-50 ms faster. See `docs/perf-window-reuse-results.md`. Option C
+  (warm EditorWindow) is still not implemented.
 - The single bounded EditorWindow/EditorView retention is rooted through
   Avalonia's shared style/Transitions/NameScope path. Clearing the window
   content on close did not remove it. A targeted Avalonia-side fix or a
