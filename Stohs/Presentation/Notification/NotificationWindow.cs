@@ -59,9 +59,14 @@ public partial class NotificationWindow : Window
     private const double MinimumTextWidth = 240;
     private const double MaximumTextWidth = 520;
     private static NotificationWindow? _instance;
+    private static int _createdCount;
+
+    /// <summary>Number of NotificationWindow instances created in this process.</summary>
+    internal static int CreatedCount => _createdCount;
 
     private readonly DispatcherTimer _durationTimer;
     private readonly DispatcherTimer _fadeTimer;
+    private readonly DispatcherTimer _idleCloseTimer;
     private readonly Stopwatch _fadeStopwatch = new();
     private NotificationWindowConfig? _config;
     private Bitmap? _previewBitmap;
@@ -79,12 +84,16 @@ public partial class NotificationWindow : Window
     public NotificationWindow()
     {
         InitializeComponent();
+        _createdCount++;
+        DebugHelper.WriteLine($"NotificationWindow created (count={_createdCount}).");
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
 
         _durationTimer = new DispatcherTimer();
         _durationTimer.Tick += OnDurationElapsed;
         _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _fadeTimer.Tick += OnFadeTick;
+        _idleCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _idleCloseTimer.Tick += OnIdleCloseTick;
 
         NotificationCard.PointerEntered += OnCardPointerEntered;
         NotificationCard.PointerExited += OnCardPointerExited;
@@ -119,6 +128,8 @@ public partial class NotificationWindow : Window
                 _instance = new NotificationWindow();
                 _instance.LoadConfig(config);
                 _instance.Show();
+                Dispatcher.UIThread.Post(_instance.PositionWindow, DispatcherPriority.Loaded);
+                Dispatcher.UIThread.Post(_instance.UpdatePointerInside, DispatcherPriority.Loaded);
             }
             else
             {
@@ -127,6 +138,8 @@ public partial class NotificationWindow : Window
                 if (!_instance.IsVisible)
                 {
                     _instance.Show();
+                    Dispatcher.UIThread.Post(_instance.PositionWindow, DispatcherPriority.Loaded);
+                    Dispatcher.UIThread.Post(_instance.UpdatePointerInside, DispatcherPriority.Loaded);
                 }
             }
         });
@@ -139,16 +152,55 @@ public partial class NotificationWindow : Window
             return;
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() => _instance?.Close());
+        await Dispatcher.UIThread.InvokeAsync(() => _instance?.Dismiss());
     }
 
-    public void LoadConfig(NotificationWindowConfig config)
+    /// <summary>
+    /// Hides the toast and releases per-toast state while keeping the window and
+    /// its visual tree alive for the next notification.
+    /// </summary>
+    private void Dismiss()
     {
         _durationTimer.Stop();
         _fadeTimer.Stop();
         _fadeStopwatch.Reset();
         _durationEnded = false;
         _pointerInside = false;
+        _isFileDragActive = false;
+        ResetPointerInteraction();
+        Opacity = 1;
+        Hide();
+
+        // Keep the window warm for a short burst of notifications, then close
+        // it so the hidden window/compositor surface does not stay resident.
+        _idleCloseTimer.Stop();
+        _idleCloseTimer.Start();
+
+        _previewBitmap?.Dispose();
+        _previewBitmap = null;
+        PreviewImage.Source = null;
+        PreviewImage.Clip = null;
+        PreviewImage.IsVisible = false;
+
+        _config?.Dispose();
+        _config = null;
+
+        // Buttons are rebuilt per toast; clear them so their handlers and
+        // captured config do not keep the previous notification alive.
+        ActionButtons.Children.Clear();
+
+        DebugHelper.WriteLine("NotificationWindow dismissed for reuse.");
+    }
+
+    public void LoadConfig(NotificationWindowConfig config)
+    {
+        _idleCloseTimer.Stop();
+        _durationTimer.Stop();
+        _fadeTimer.Stop();
+        _fadeStopwatch.Reset();
+        _durationEnded = false;
+        _pointerInside = false;
+        _isFileDragActive = false;
         ResetPointerInteraction();
         Opacity = 1;
 
@@ -370,6 +422,17 @@ public partial class NotificationWindow : Window
         _ => area.Bottom - height - offset
     };
 
+    private void OnIdleCloseTick(object? sender, EventArgs e)
+    {
+        _idleCloseTimer.Stop();
+
+        if (!IsVisible && ReferenceEquals(_instance, this))
+        {
+            DebugHelper.WriteLine("NotificationWindow idle close.");
+            Close();
+        }
+    }
+
     private void OnDurationElapsed(object? sender, EventArgs e) => EndDuration();
 
     private void EndDuration()
@@ -392,7 +455,7 @@ public partial class NotificationWindow : Window
 
         if (_config.FadeDuration <= 0)
         {
-            Close();
+            Dismiss();
             return;
         }
 
@@ -411,7 +474,7 @@ public partial class NotificationWindow : Window
 
         if (progress >= 1)
         {
-            Close();
+            Dismiss();
         }
         else
         {
@@ -555,7 +618,7 @@ public partial class NotificationWindow : Window
         };
 
         NotificationWindowConfig config = _config;
-        Close();
+        Dismiss();
         ExecuteAction(action, config);
         e.Handled = true;
     }
@@ -572,7 +635,7 @@ public partial class NotificationWindow : Window
 
         if (definition.DismissNotification)
         {
-            Close();
+            Dismiss();
         }
 
         ExecuteAction(definition.Action, config);
@@ -692,6 +755,7 @@ public partial class NotificationWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _idleCloseTimer.Stop();
         _durationTimer.Stop();
         _fadeTimer.Stop();
         _previewBitmap?.Dispose();
