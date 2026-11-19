@@ -16,7 +16,7 @@
     Path to Stohs.exe. Defaults to ..\Stohs\bin\Release\win-x64\Stohs.exe.
 
 .PARAMETER OutDir
-    Artifact directory. Defaults to ..\artifacts\region-capture-smoke.
+    Artifact directory. Defaults to ..\artifacts\tests\region-capture-smoke.
 
 .PARAMETER ExistingProcessId
     Use this already-running Stohs process instead of searching for one. The process
@@ -108,7 +108,7 @@ if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
 }
 
 if (-not $OutDir) {
-    $OutDir = Join-Path $PSScriptRoot '..\artifacts\region-capture-smoke'
+    $OutDir = Join-Path $PSScriptRoot '..\artifacts\tests\region-capture-smoke'
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path

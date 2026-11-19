@@ -48,7 +48,7 @@ $script:ScreenshotsFolder = Join-Path $script:PortableDataDir 'Screenshots'
 $script:ConfigPath = Join-Path $script:PortableDataDir 'ApplicationConfig.json'
 
 if (-not $OutDir) {
-    $OutDir = Join-Path $PSScriptRoot '..\artifacts\simplified-ui-smoke'
+    $OutDir = Join-Path $PSScriptRoot '..\artifacts\tests\simplified-ui-smoke'
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $script:OutDir = (Resolve-Path -LiteralPath $OutDir).Path

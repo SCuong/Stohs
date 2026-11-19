@@ -7,7 +7,7 @@ Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'TranslationResources.psm1') -Force
 $helper = Join-Path $PSScriptRoot 'Resx.ps1'
 $repositoryDirectory = Split-Path -Parent $PSScriptRoot
-$testRoot = Join-Path $repositoryDirectory ('artifacts/resx-tests-' + [Guid]::NewGuid().ToString('N'))
+$testRoot = Join-Path $repositoryDirectory ('artifacts/tests/resx-tests-' + [Guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($testRoot)
 $encoding = [Text.UTF8Encoding]::new($false)
 $checks = 0

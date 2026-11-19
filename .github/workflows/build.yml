@@ -20,11 +20,14 @@ jobs:
       - name: Build Release x64
         run: dotnet build Stohs.sln -c Release -p:Platform=x64
 
+      - name: Test translation tools
+        run: ./Scripts/Test-ResxTools.ps1
+
       - name: Stage portable artifact
         shell: pwsh
         run: |
           $source = 'Stohs/bin/Release/win-x64'
-          $destination = 'artifacts/stohs'
+          $destination = 'artifacts/ci/stohs'
           New-Item -ItemType Directory -Force -Path $destination | Out-Null
           Get-ChildItem $source -Force | Where-Object { $_.Name -ne 'Stohs' } |
             Copy-Item -Destination $destination -Recurse -Force
@@ -36,5 +39,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: stohs-release-x64
-          path: artifacts/stohs
+          path: artifacts/ci/stohs
           if-no-files-found: error

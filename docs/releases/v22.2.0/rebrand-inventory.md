@@ -75,7 +75,7 @@ ShareX profile explicitly.
 
 ## Audit follow-up (2026-11-07)
 
-An independent audit (`docs/rebrand-audit.md`) found six real misses and several
+The [rebrand audit](rebrand-audit.md) found six misses and several
 packaging risks. The following were fixed:
 
 | Issue | Fix |

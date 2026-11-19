@@ -85,7 +85,7 @@ titles.
 | Test | Result | Evidence |
 | --- | --- | --- |
 | Build `Stohs.sln` Release x64 | **Pass** — 0 warnings, 0 errors | build log |
-| Hover over the first left-nav button | **Pass** — 272×39 button outlined, not the 1125×878 window | `verification/region-capture-v21/stohs-hover-control.png` |
+| Hover over the first left-nav button | **Pass** — 272×39 button outlined, not the 1125×878 window | `evidence/region-capture-v21/stohs-hover-control.png` |
 | Marching-ants animation | **Pass** — black/white dash phase changes between frames ~180 ms apart | `stohs-ants-frame1.png`, `stohs-ants-frame2.png` |
 | 200 ms hover morph | **Pass** — manual frames and the smoke-test frame at 156 ms show the border between the old and new rectangles | `stohs-hover-animation-000/050/100.png`, `stohs-hover-animation-intermediate.png` |
 | Fast click before the cache is ready | **Pass** — press-time query selects the 272×39 button | manual run |
@@ -93,11 +93,11 @@ titles.
 | Manual drag 300×200 | **Pass** — 301×201 (300×200 + pixel rounding) | smoke summary |
 | Hover over title bar | **Pass** — whole-window outline, no caption-button highlight | `stohs-hover-titlebar.png` |
 | Click title bar with a cold cache | **Pass** — whole window 1125×878, not a caption button | manual run |
-| `DetectControls = false` | **Pass** — whole-window hover, no UIA build | `artifacts/v22-controls-off.png` |
+| `DetectControls = false` | **Pass** — whole-window hover, no UIA build | manual run |
 | Magnifier crosshair/grid | **Pass** — light-blue arms, black grid, black/white center cell | `stohs-hover-control.png` |
 | Escape during selection | **Pass** — overlay closed, no new PNG | smoke summary |
 | Switch to annotation tool and back | **Pass** — annotation toolbar active; region hover returns | manual run |
-| End-to-end smoke script | **Pass** — see `verification/region-capture-v21/smoke-summary.txt` | smoke summary |
+| End-to-end smoke script | **Pass** — see `evidence/region-capture-v21/smoke-summary.txt` | smoke summary |
 
 The dedicated `tests/region-capture-smoke.ps1` covers the click-to-select,
 300×200 drag, Escape cancel, marching-ants animation, hover morph and magnifier
@@ -135,3 +135,10 @@ same 200 ms linear motion. The core capture checks are hard PASS/FAIL.
   pixels and a fixed 10 px cell.
 - `QuickCapture = false` keeps the selected control editable instead of closing
   immediately, matching the existing setting semantics.
+
+The [source comparison](https://github.com/SCuong/Stohs/blob/804cdd4/docs/region-capture-v21-analysis.md),
+[scope audit](https://github.com/SCuong/Stohs/blob/804cdd4/docs/region-capture-scope-audit.md)
+and [UIA cache review](https://github.com/SCuong/Stohs/blob/804cdd4/docs/region-capture-uia-cache-review.md)
+record the earlier designs. The cache is scoped to one capture. A background
+UIA result can update the overlay only if its capture and hover target are
+still current. A manual drag always takes priority over asynchronous refinement.

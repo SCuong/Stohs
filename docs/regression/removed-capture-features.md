@@ -83,16 +83,16 @@ Environment: Windows 11, 1920×1200 at 125%, .NET 10, Release x64, Vietnamese UI
 | Test | Result | Evidence |
 | --- | --- | --- |
 | Build `Stohs.sln` Release x64 | **Pass** — 0 warnings, 0 errors | build log |
-| `tests/removed-capture-features.ps1` | **Pass** — 8/8 checks | `verification/removed-capture-features/summary.txt` |
-| Hotkey tips hide removed hotkeys | **Pass** — no removed gesture or description; `Ctrl + Print Screen` still shown | `verification/removed-capture-features/01-main-window.png` |
-| Capture menu hides removed items | **Pass** — no Fullscreen, Region (Transparent) or Last region item | `verification/removed-capture-features/02-capture-menu.png` |
-| Hotkey task menu hides removed jobs | **Pass** — no fullscreen/active-window/transparent/last-region job | `verification/removed-capture-features/03-hotkey-settings.png` |
+| `tests/removed-capture-features.ps1` | **Pass** — 8/8 checks | `evidence/removed-capture-features/summary.txt` |
+| Hotkey tips hide removed hotkeys | **Pass** — no removed gesture or description; `Ctrl + Print Screen` still shown | `evidence/removed-capture-features/01-main-window.png` |
+| Capture menu hides removed items | **Pass** — no Fullscreen, Region (Transparent) or Last region item | `evidence/removed-capture-features/02-capture-menu.png` |
+| Hotkey task menu hides removed jobs | **Pass** — no fullscreen/active-window/transparent/last-region job | `evidence/removed-capture-features/03-hotkey-settings.png` |
 | Old `HotkeysConfig.json` cleaned | **Pass** — only RectangleRegion, ScreenRecorder, ScreenRecorderGIF remain | smoke summary |
 | Old `ApplicationConfig.json` cleaned | **Pass** — no removed actions or tray actions | smoke summary |
 | Removed hotkeys not registered | **Pass** — log contains no removed `Job:` line | smoke summary |
 | Region hotkey still registered | **Pass** — `Ctrl + Print Screen` / `RectangleRegion` registered | smoke summary |
-| `tests/ui-smoke.ps1` | **Pass** | `artifacts/ui-smoke/` |
-| `tests/region-capture-smoke.ps1` | **Pass** — 10/10, region capture unchanged | `artifacts/region-capture-smoke/summary.txt` |
+| `tests/ui-smoke.ps1` | **Pass** | `artifacts/tests/ui-smoke/` |
+| `tests/region-capture-smoke.ps1` | **Pass** — 10/10, region capture unchanged | `artifacts/tests/region-capture-smoke/summary.txt` |
 
 The focused test is:
 

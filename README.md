@@ -1,41 +1,17 @@
 # Stohs
 
-Stohs is a Windows screen capture, screen recording, file sharing and productivity
-application. It is a fork of [ShareX](https://github.com/ShareX/ShareX), rebuilt and
-rebranded with the goal of preserving the complete ShareX feature set before any
-redesign or simplification work is considered.
+Stohs is a Windows screenshot app for capturing regions, windows and monitors,
+annotating images, saving or copying captures, and recording the screen as video
+or GIF. It is derived from [ShareX](https://github.com/ShareX/ShareX).
 
-> **Project status:** feature-parity fork. The application is built from the ShareX
-> 22.2.0 source tree (upstream commit `6800f9cae2e070d412fc44cae09c9e1858fed008`) and
-> is being systematically rebranded, built and verified on Windows. The first
-> portable release is [v22.2.0](https://github.com/SCuong/Stohs/releases/tag/v22.2.0).
-> See [`docs/feature-parity.md`](docs/feature-parity.md) for the verification matrix
-> and [`docs/verification.md`](docs/verification.md) for the test evidence.
-
-## What Stohs includes
-
-Stohs inherits the full ShareX feature surface, including:
-
-- Fullscreen, active window, active monitor, region, last region, custom region,
-  transparent region, window, monitor and scrolling captures.
-- Screen recording, GIF recording, camera overlay and FFmpeg device support.
-- The region capture editor with every annotation tool, image effects, OCR, QR
-  scanning and the colour picker.
-- The image editor and the layer-based photo editor.
-- The complete task/workflow engine: after-capture and after-upload tasks, actions,
-  watch folders, hotkeys, quick task menu, actions toolbar, history and recent tasks.
-- The uploader library: file, image and text uploaders, URL shorteners, sharing
-  services, custom uploaders, S3/FTP/SFTP remote storage and the native messaging
-  host used by the browser extension.
-- Application, task and hotkey settings, themes, localisation, portable mode,
-  Windows shell integration, file associations and update checking.
-
-No feature has been intentionally removed. Items that cannot be exercised in the
-current environment are tracked as unverified rather than marked as complete.
+The November 2026 [v22.2.0 portable release](https://github.com/SCuong/Stohs/releases/tag/v22.2.0)
+was built before the screenshot-focused development changes now on `main`.
+See the [release documentation](docs/releases/v22.2.0/README.md) for the
+checksum, feature parity matrix and evidence from the tagged build.
 
 ## Requirements
 
-- Windows 10 22H2 or later (the main application targets
+- Windows 11 22H2 or later (the main application targets
   `net10.0-windows10.0.22621.0`).
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) for building.
 - FFmpeg is only needed for the FFmpeg-based recording paths; the bundled recording
@@ -62,7 +38,7 @@ then stored in a `Stohs` folder beside the executable instead of
 | `Stohs.HelpersLib` | Helpers, settings primitives, update checker, single instance |
 | `Stohs.HistoryLib` | Upload/capture history database |
 | `Stohs.Icons` | Vector icon system |
-| `Stohs.ImageEditor` | Screenshot annotation editor |
+| `Stohs.ImageEditor` / `Stohs.ImageEditor.App` | Screenshot annotation editor and standalone host |
 | `Stohs.PhotoEditor` | Layer-based photo editor |
 | `Stohs.ImageEffectsLib` | Image effect pipeline and editor |
 | `Stohs.ScreenCaptureLib` | Screen capture, region editor and recording UI |
@@ -72,6 +48,10 @@ then stored in a `Stohs` folder beside the executable instead of
 | `Stohs.NativeMessagingHost` | Browser extension native messaging host |
 | `Stohs.Setup` | Installer, portable and Microsoft Store packaging |
 | `Stohs.Steam` | Steam launcher wrapper |
+| [`docs/`](docs/README.md) | Architecture, release history, regression evidence and performance data |
+| [`tests/`](tests/README.md) | Windows smoke and regression harnesses |
+| `Scripts/` | Translation and license maintenance |
+| `artifacts/` | Ignored output. `release/` holds the verified portable ZIP and checksum locally, `tests/` holds test results, and `ci/` holds CI staging. |
 
 ## Licensing and attribution
 

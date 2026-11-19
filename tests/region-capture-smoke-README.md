@@ -46,7 +46,7 @@ Options:
 | Option | Meaning |
 | --- | --- |
 | `-Exe <path>` | Use a different `Stohs.exe`. Defaults to `Stohs\bin\Release\win-x64\Stohs.exe`. |
-| `-OutDir <path>` | Write artifacts somewhere else. Defaults to `artifacts\region-capture-smoke`. |
+| `-OutDir <path>` | Write artifacts somewhere else. Defaults to `artifacts\tests\region-capture-smoke`. |
 | `-ExistingProcessId <pid>` | Use a specific running Stohs process. It must be `Stohs.exe`. |
 | `-KeepRunning` | Do not send `-ExitStohs` at the end. |
 | `-FailOnStaleProcess` | Fail if a reused process started before the current `Stohs.exe` was written. |
@@ -127,7 +127,7 @@ do not fail the run, but they are listed in the summary.
 
 ## Artifacts
 
-Everything is written to `artifacts\region-capture-smoke\` by default:
+Everything is written to `artifacts\tests\region-capture-smoke\` by default:
 
 - `summary.txt` - human-readable result with every step, window titles, target
   rectangles, render scaling, magnifier configuration and all visual-check

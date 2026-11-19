@@ -102,13 +102,13 @@ Standalone editor auto-copy was also checked manually: with
 a capture task, the 64x48 sentinel was replaced by the 1143x810 editor image.
 Task-mode auto-copy is suppressed only when after-capture Copy is off.
 
-Evidence: [`verification/after-capture-copy/summary.txt`](verification/after-capture-copy/summary.txt),
-[`clipboard-evidence.txt`](verification/after-capture-copy/clipboard-evidence.txt),
-[`after-capture-window.png`](verification/after-capture-copy/after-capture-window.png),
-[`editor-annotate-copy-off.png`](verification/after-capture-copy/editor-annotate-copy-off.png),
-[`editor-auto-copy-on-suppressed.png`](verification/after-capture-copy/editor-auto-copy-on-suppressed.png),
-[`clipboard-sentinel-unchanged.png`](verification/after-capture-copy/clipboard-sentinel-unchanged.png),
-[`clipboard-new-image-copy-on.png`](verification/after-capture-copy/clipboard-new-image-copy-on.png).
+Evidence: [`evidence/after-capture-copy/summary.txt`](evidence/after-capture-copy/summary.txt),
+[`clipboard-evidence.txt`](evidence/after-capture-copy/clipboard-evidence.txt),
+[`after-capture-window.png`](evidence/after-capture-copy/after-capture-window.png),
+[`editor-annotate-copy-off.png`](evidence/after-capture-copy/editor-annotate-copy-off.png)
+(the auto-copy suppression test produced the same frame),
+[`clipboard-sentinel-unchanged.png`](evidence/after-capture-copy/clipboard-sentinel-unchanged.png),
+[`clipboard-new-image-copy-on.png`](evidence/after-capture-copy/clipboard-new-image-copy-on.png).
 
 ## Notes
 

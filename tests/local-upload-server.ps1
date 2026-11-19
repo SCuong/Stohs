@@ -1,5 +1,5 @@
 param(
-    [string]$OutputPath = 'V:\repos\Stohs-rebrand\artifacts\http-upload\request-body.bin',
+    [string]$OutputPath = (Join-Path $PSScriptRoot '..\artifacts\tests\http-upload\request-body.bin'),
     [int]$Port = 8099
 )
 

@@ -180,7 +180,7 @@ Window title: `Stohs - Image Editor - 256x256 - Stohs_Logo.png` (1938 x 1158). T
 4. Closed the window. The in-window `Exit Confirmation` asked `There are unsaved changes. Would you like to save the changes before closing the image editor?` with `Yes` / `No` / `Cancel`: [08-image-editor-exit-confirmation.png](verification-additional/08-image-editor-exit-confirmation.png).
 5. Clicked `No`; the editor closed without saving.
 
-The undo screenshot is byte-identical to the initial open screenshot (SHA-256 `97DEE147...`), confirming the rectangle was removed; the redo screenshot differs (`7B8B7D84...`). Full hashes are in [manifest.txt](verification-additional/manifest.txt).
+The initial and undo screenshots had the same SHA-256 (`97DEE147...`) and share the [undo evidence file](verification-additional/08-image-editor-undo.png). The redo screenshot differs (`7B8B7D84...`). Full hashes are in [manifest.txt](verification-additional/manifest.txt).
 
 ### 10. Photo editor — Pass
 
@@ -197,7 +197,7 @@ Escape cancelled the crop, and the window was closed without saving. No save pro
 - `ApplicationConfig.json` restored to its pre-test state (26,253 bytes): `AfterCaptureJob = "CopyImageToClipboard, SaveImageToFile"`, `ImageDestination=Imgur`, `ImageFileDestination=Dropbox`, `FileDestination=Dropbox`, `AutoCaptureRegion=0, 0, 0, 0`, `AutoCaptureMinimizeToTray=true`, `ActionsToolbarPosition=0, 0`.
 - `UploadersConfig.json` restored (`LocalhostAccountList` empty). `HotkeysConfig.json` restored.
 - Test history rows 3-5 were removed; `History.db` is back to its two pre-session rows (`8GYUIpECgk.png`, `ShareX_hP7N1DAOnx.gif`).
-- Test capture files created in the portable `Screenshots` folder were deleted. The only retained test outputs are the evidence copies under `docs/verification-additional/`.
+- Test capture files created in the portable `Screenshots` folder were deleted. The only retained test outputs are the evidence copies under `docs/releases/v22.2.0/verification-additional/`.
 - No Stohs process is left running. ShareX was not closed, killed, or reconfigured.
 
 ## Notes and limitations

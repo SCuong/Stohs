@@ -10,6 +10,9 @@ These scripts exercise the built `Stohs.exe` through Windows UI Automation and
   dotnet build Stohs.sln -c Release -p:Platform=x64
   ```
 - Run in an interactive desktop session, at the same integrity level as Stohs.
+- Use a disposable copy of the Release output with `-Exe` for tests that
+  change portable settings. Close any running Stohs instance before launching
+  the harness. Capture tests may move the mouse and replace the clipboard.
 - If another app owns the default hotkeys (for example the released ShareX),
   close it or expect the hotkey registration warning. The smoke script dismisses
   the warning automatically.
@@ -23,7 +26,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\ui-smoke.ps1
 The script launches `-portable`, captures the main window, Application settings,
 Task settings and About, runs a fullscreen capture through the CLI, checks the
 newest log for new exceptions, and exits the app. Artifacts are written to
-`artifacts\ui-smoke\`.
+`artifacts\tests\ui-smoke\`.
 
 ## Individual tools
 
@@ -37,7 +40,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\capture-window.ps1 -Li
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\capture-window.ps1 `
-  -TitleLike 'Stohs 22.*' -OutputPath artifacts\main.png
+  -TitleLike 'Stohs 22.*' -OutputPath artifacts\tests\main.png
 ```
 
 ### Open a navigation item and capture its window
@@ -46,7 +49,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\capture-window.ps1 `
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\invoke-and-capture.ps1 `
   -InvokeText 'Application settings...' `
   -WindowTitleLike 'Stohs - Application settings' `
-  -OutputPath artifacts\settings.png -CloseWindow
+  -OutputPath artifacts\tests\settings.png -CloseWindow
 ```
 
 ### Drive the recorder
@@ -67,7 +70,7 @@ buttons, Capture menu, Task Settings navigation and Application Settings
 navigation. It avoids mouse P/Invoke so it can run even when antivirus blocks
 mouse-automation scripts. Capture/save/clipboard is covered by
 `region-capture-smoke.ps1`; editor annotation/crop was verified manually and is
-recorded in `docs/simplified-ui.md`.
+recorded in [the simplified UI report](../docs/regression/simplified-ui.md).
 
 ### After-capture copy/save regression
 
@@ -82,7 +85,7 @@ inherit/override resolution, UI `TogglePattern`/mouse toggles and restart
 persistence. It uses a sentinel clipboard image plus sequence number, dimensions
 and pixel hash so an old clipboard image cannot be mistaken for a new capture.
 See `tests/after-capture-copy-regression-README.md` and
-`docs/after-capture-copy-regression.md`.
+[the after-capture report](../docs/regression/after-capture-copy-regression.md).
 
 ### Region capture hover/click smoke test
 
@@ -98,6 +101,15 @@ overlay border to confirm the black/white marching ants move, checks the 200 ms
 hover morph and confirms the magnifier follows the cursor. Those three visual
 checks are WARN-only when frame timing is unreliable. See
 [`region-capture-smoke-README.md`](region-capture-smoke-README.md).
+
+### Region capture window reuse smoke test
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\region-capture-reuse-smoke.ps1
+```
+
+Checks annotation reset, cancellation, capture at a second position, and the
+60-second idle trim. Results go to `artifacts\tests\region-capture-reuse-smoke\`.
 
 ### Removed capture entry-points test
 
@@ -119,11 +131,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\local-upload-server.ps
 ```
 
 The server listens on `http://127.0.0.1:8099/`, saves the raw request body to
-`artifacts\http-upload\request-body.bin`, writes request metadata, and returns
+`artifacts\tests\http-upload\request-body.bin`, writes request metadata, and returns
 `{"url":"http://127.0.0.1:8099/files/uploaded.bin"}`.
 
-A matching `.sxcu` file is at `artifacts\custom-uploader-local.sxcu` (generated
-during the verification run; recreate it if the artifacts folder is cleaned).
+The [release verification report](../docs/releases/v22.2.0/verification.md)
+records the custom uploader request and response used with this endpoint.
 
 ## Notes
 

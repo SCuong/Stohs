@@ -11,7 +11,7 @@ if (-not $Exe) {
 }
 $Exe = (Resolve-Path $Exe).Path
 if (-not $OutDir) {
-    $OutDir = Join-Path $PSScriptRoot '..\artifacts\ui-smoke'
+    $OutDir = Join-Path $PSScriptRoot '..\artifacts\tests\ui-smoke'
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 

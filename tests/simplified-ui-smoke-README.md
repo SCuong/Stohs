@@ -51,7 +51,7 @@ Optional parameters:
 - `-Exe <path>`: path to `Stohs.exe`. Default:
   `..\Stohs\bin\Release\win-x64\Stohs.exe`.
 - `-OutDir <path>`: artifact folder. Default:
-  `..\artifacts\simplified-ui-smoke`.
+  `..\artifacts\tests\simplified-ui-smoke`.
 - `-ReuseExisting`: use an already running Stohs process instead of starting a
   new one.
 - `-KeepRunning`: do not send `-ExitStohs` when the test finishes.
@@ -98,7 +98,7 @@ Exit code is `0` when every check passes and `1` when any check fails.
 
 ## Artifacts
 
-The default artifact folder is `artifacts\simplified-ui-smoke`:
+The default artifact folder is `artifacts\tests\simplified-ui-smoke`:
 
 - `01-main.png` - main window.
 - `02-capture-menu.png` - main window with the Capture menu open.

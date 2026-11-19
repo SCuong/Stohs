@@ -17,6 +17,7 @@
 [Dd]ebugPublic/
 [Rr]elease/
 [Rr]eleases/
+!/docs/releases/
 x64/
 x86/
 bld/
@@ -51,7 +52,6 @@ BenchmarkDotNet.Artifacts/
 # .NET Core
 project.lock.json
 project.fragment.lock.json
-artifacts/
 
 # StyleCop
 StyleCopReport.xml
@@ -328,8 +328,9 @@ ASALocalRun/
 # MFractors (Xamarin productivity tool) working folder
 .mfractor/
 
-# Stohs
-Output/
+# Stohs local output
+/artifacts/
+/Output/
 APIKeysLocal.cs
 ResXManager.config.xml
 .claude/skills

@@ -59,7 +59,7 @@ committed.
 | ACT-02 | After-upload window | **Pass** | `verification/after-upload.png`; upload URL, clipboard formats, preview and Close action |
 | ACT-03 | OCR | **Pass** | `-OCR <png>` opened `Stohs - Optical character recognition`; recognised the Stohs menu text in `verification/ocr.png` |
 | ACT-04 | QR generation | **Pass** | `-QRCode` generated a QR for `https://github.com/SCuong/Stohs` (`verification/qr-code.png`) |
-| ACT-05 | QR decode from image | **Pass** | `-QRCode <qr png>` decoded the same URL (`verification/qr-code-decoded.png`) |
+| ACT-05 | QR decode from image | **Pass** | `-QRCode <qr png>` decoded the same URL from [the QR image](verification/qr-code.png) |
 | UPL-01 | Shared-folder upload | **Pass** | Logo copied to `artifacts/upload-test`; URL `file:///.../Stohs_Logo.png`; task completed |
 | UPL-02 | Custom uploader import | **Pass** | `.sxcu` imported; confirmation dialog accepted; destinations switched to `CustomImageUploader` / `CustomFileUploader` / `CustomTextUploader` |
 | UPL-03 | Custom uploader HTTP multipart | **Pass** | Local server received `POST /upload`, `multipart/form-data`, 9,944 bytes; response `{json:url}` parsed to `http://127.0.0.1:8099/files/uploaded.bin`; request metadata: [`verification/custom-uploader-request-meta.json`](verification/custom-uploader-request-meta.json) |
@@ -173,95 +173,12 @@ to a local SharedFolder, URL upload UI, transparent region selection, window
 picker, auto-capture start/stop, scrolling-capture UI, image-editor
 rectangle/undo/redo/exit confirmation, and Photo Editor layers/crop tool.
 
-## Region Capture v21 behavior restoration
+## Development after v22.2.0
 
-The Region Capture hover/selection path was restored to the ShareX v21 model:
-hover auto-detects the native window/control, outlines it, and a click selects
-that component; manual drag still overrides it. The modern Avalonia toolbar,
-annotation tools and all other features are unchanged. UI Automation supplies
-control-level detection for Avalonia/WPF/WinUI controls that are not native
-HWNDs, while native child HWNDs keep the v21 fast path.
-
-Dedicated verification: [`region-capture-verification.md`](region-capture-verification.md),
-[`region-capture-v21-analysis.md`](region-capture-v21-analysis.md),
-[`region-capture-v21-rendering.md`](region-capture-v21-rendering.md),
-[`tests/region-capture-smoke.ps1`](../tests/region-capture-smoke.ps1), and
-[`verification/region-capture-v21/`](verification/region-capture-v21/). The
-end-to-end smoke test covers hover/click on a control-sized nav button, a
-300×200 drag, Escape cancel, marching-ants animation, the 200 ms hover morph and
-the cursor-following magnifier.
-
-## Removed capture entry points
-
-Fullscreen capture (`Print Screen`), active-window capture
-(`Alt + Print Screen`), transparent-region capture (`Region (Transparent)...`)
-and last-region capture (`Last region`) were removed from Stohs UI, menus, task
-pickers and hotkeys. Their core capture implementations and CLI commands remain,
-but the jobs are no longer selectable or registered. Old `HotkeysConfig.json`
-and `ApplicationConfig.json` entries are sanitized on load, and the reduced
-default hotkey list keeps `Ctrl + Print Screen` region capture plus the two
-region recording hotkeys.
-
-Verification: [`removed-capture-features.md`](removed-capture-features.md),
-[`tests/removed-capture-features.ps1`](../tests/removed-capture-features.ps1),
-and [`verification/removed-capture-features/`](verification/removed-capture-features/).
-The focused test passes all 8 checks; `ui-smoke.ps1` and
-`region-capture-smoke.ps1` still pass.
-
-## Simplified screenshot UI
-
-The main window and tray menu were reduced to Capture, After capture, Tools,
-History, Screenshots folder, Application/Task/Hotkey settings and About. The
-main screen has a compact capture header with Region/Window/Monitor/Screen
-recording/GIF actions, followed by recent thumbnails and a compact hotkey panel.
-Upload, destinations, upload workflows, stats, debug, social links and unrelated
-tools were removed from navigation and settings. Upload hotkeys/actions/tray
-actions and saved upload flags are filtered on load. Image Editor/Photo Editor
-upload actions, Actions toolbar drop upload, after-capture upload tabs, quick
-task upload flags, History upload/URL actions and watch-folder startup were also
-removed.
-
-Verification: [`simplified-ui.md`](simplified-ui.md),
-[`tests/simplified-ui-smoke.ps1`](../tests/simplified-ui-smoke.ps1),
-[`tests/region-capture-smoke.ps1`](../tests/region-capture-smoke.ps1), and
-[`tests/ui-smoke.ps1`](../tests/ui-smoke.ps1). The capture flow saved a 300×200
-PNG and put a 300×200 image on the clipboard; the Image Editor crop/annotation
-flow saved a 150×100 crop and a 300×200 annotated PNG.
-
-## After-capture copy/save regression
-
-The after-capture checkbox model is now driven by `MenuItem.IsChecked` (mouse,
-keyboard and UI Automation `TogglePattern`), not only by Click. Main-navigation
-toggles persist immediately, inherited hotkey tasks resolve the current default,
-and the AfterCaptureWindow records an explicit override when its inherited flags
-are changed. In task mode the Image Editor's `AutoCopyImageToClipboard` option
-cannot override the after-capture Copy flag; standalone editor auto-copy still
-works.
-
-Verification: [`after-capture-copy-regression.md`](after-capture-copy-regression.md),
-[`tests/after-capture-copy-regression.ps1`](../tests/after-capture-copy-regression.ps1)
-and [`verification/after-capture-copy/`](verification/after-capture-copy/).
-The final run passed 192/192 checks with 0 warnings, including Copy/Save/Annotate
-combinations, UI `TogglePattern` and mouse toggles, restart persistence,
-AfterCaptureWindow, editor auto-copy and hotkey inherit/override. The clipboard
-assertions use a sentinel image plus sequence number, dimensions and pixel hash
-so an old clipboard image cannot be mistaken for a new capture.
-
-## Performance optimization
-
-Startup, idle, capture and editor memory/CPU were measured before and after
-lazy-loading and lifecycle fixes. Startup improved from 1214 ms to 1099 ms;
-fresh idle WS dropped from 208.6 MB to 157.9 MB at 60 s, managed assemblies from
-97 to 85 and timers from 4 to 2. Idle CPU remains noise-level (0.013–0.043% of
-12 cores). Capture/editor working set improved, but heavy stress retention is
-not proven improved: after 10 captures + 3 editor cycles the app stabilizes
-around 382 MB WS / 464 MB private with only ~16.7 MB live managed heap, so most
-retained memory is native/allocator high-water. No retention target is claimed.
-
-Verification: [`perf-audit.md`](perf-audit.md), [`perf-baseline.md`](perf-baseline.md),
-[`perf-optimization.md`](perf-optimization.md) and `artifacts/perf/`.
-Regression: after-capture copy 192/192 PASS, simplified UI PASS, region capture
-10/10 PASS, UI smoke PASS, removed-capture features 8/8 PASS.
+The [regression reports](../../regression/README.md) cover the later changes
+to region capture, the simplified screenshot UI, and after-capture behavior.
+The [performance report](../../performance/README.md) covers startup, capture,
+editor memory, and window reuse.
 
 ## Release artifact
 

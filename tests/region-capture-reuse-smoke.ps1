@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $Exe) { $Exe = Join-Path $repo 'Stohs\bin\Release\win-x64\Stohs.exe' }
-if (-not $OutDir) { $OutDir = Join-Path $repo 'artifacts\perf\window-reuse\annotation-smoke' }
+if (-not $OutDir) { $OutDir = Join-Path $repo 'artifacts\tests\region-capture-reuse-smoke' }
 $appDir = Join-Path (Split-Path -Parent $Exe) 'Stohs'
 $cfgPath = Join-Path $appDir 'ApplicationConfig.json'
 $shotRoot = Join-Path $appDir 'Screenshots'

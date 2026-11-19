@@ -41,7 +41,7 @@ Options:
 | Option | Meaning |
 | --- | --- |
 | `-Exe <path>` | Use a different `Stohs.exe`. Defaults to `Stohs\bin\Release\win-x64\Stohs.exe`. |
-| `-OutDir <path>` | Artifact directory. Defaults to `artifacts\after-capture-copy-regression`. |
+| `-OutDir <path>` | Artifact directory. Defaults to `artifacts\tests\after-capture-copy-regression`. |
 | `-SkipUiChecks` | Skip UI Automation checkbox checks. Behavior and config checks still run. |
 | `-KeepExisting` | Fail instead of gracefully exiting an already-running Stohs instance. |
 | `-RelaxClipboardHash` | Downgrade a clipboard-image hash mismatch (against the saved PNG or the pre-capture reference crop) to WARN. Dimensions and sentinel-difference checks remain hard. |
@@ -224,7 +224,7 @@ the requested pattern fails or the state does not change, it is a FAIL.
 
 ## Artifacts
 
-Everything is written under `artifacts\after-capture-copy-regression\`:
+Everything is written under `artifacts\tests\after-capture-copy-regression\`:
 
 - `summary.txt` - human-readable results, expected vs actual clipboard
   sequence/dimensions/hash, PNG paths, and cleanup status.

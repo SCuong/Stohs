@@ -21,7 +21,7 @@
     Path to Stohs.exe. Defaults to ..\Stohs\bin\Release\win-x64\Stohs.exe.
 
 .PARAMETER OutDir
-    Artifact directory. Defaults to ..\artifacts\removed-capture-features.
+    Artifact directory. Defaults to ..\artifacts\tests\removed-capture-features.
 #>
 
 param(
@@ -43,7 +43,7 @@ $hotkeysConfigPath = Join-Path $dataDir 'HotkeysConfig.json'
 $applicationConfigPath = Join-Path $dataDir 'ApplicationConfig.json'
 
 if (-not $OutDir) {
-    $OutDir = Join-Path $PSScriptRoot '..\artifacts\removed-capture-features'
+    $OutDir = Join-Path $PSScriptRoot '..\artifacts\tests\removed-capture-features'
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
@@ -283,10 +283,7 @@ try {
     }
 
     # 3. Hotkey settings task menu: no removed jobs.
-    $hotkeyNavText = $texts | Where-Object { $_.Current.Name -match 'phím tắt|Hotkey' } | Select-Object -First 1
-    if (-not $hotkeyNavText) {
-        $hotkeyNavText = $texts.Item(10)
-    }
+    $hotkeyNavText = Find-TextByName $mainWindow @('Hotkey settings...', 'Cài đặt phím tắt...')
     $hotkeyNavButton = Get-ParentButton $hotkeyNavText
     if (-not $hotkeyNavButton) {
         Add-Result '4. Hotkey task menu hides removed jobs' 'FAIL' 'Could not find the Hotkey settings navigation button.'
@@ -305,21 +302,14 @@ try {
         } else {
             Save-Screen (Join-Path $OutDir '03-hotkey-settings.png')
 
-            $buttons = Get-Descendants $hotkeyWindow ([Windows.Automation.ControlType]::Button)
-            $taskCombo = $null
-            foreach ($button in $buttons) {
-                $buttonRect = $button.Current.BoundingRectangle
-                if ($buttonRect.Width -gt 100 -and $buttonRect.Width -lt 500 -and
-                    $buttonRect.Height -ge 30 -and $buttonRect.Height -lt 60) {
-                    $taskCombo = $button
-                    break
-                }
-            }
+            $regionTask = Find-TextByName $hotkeyWindow @('Capture region', 'Chụp theo vùng')
+            $taskCombo = Get-ParentButton $regionTask
 
             if (-not $taskCombo) {
                 Add-Result '4. Hotkey task menu hides removed jobs' 'FAIL' 'Could not find the task dropdown.'
             } else {
-                Invoke-Element $taskCombo
+                $rect = $taskCombo.Current.BoundingRectangle
+                Click-Point ([int]($rect.Left + $rect.Width / 2)) ([int]($rect.Top + $rect.Height / 2))
                 Start-Sleep -Milliseconds 700
 
                 $menuItems = Get-GlobalMenuItems
@@ -353,7 +343,9 @@ try {
                 )
                 $removedJobs = @($menuNames | Where-Object { Test-AnyName @($_) $removedJobPatterns })
 
-                if ($removedJobs.Count -gt 0) {
+                if (!$screenCaptureMenu) {
+                    Add-Result '4. Hotkey task menu hides removed jobs' 'FAIL' 'Screen capture tasks were not found in the open menu.'
+                } elseif ($removedJobs.Count -gt 0) {
                     Add-Result '4. Hotkey task menu hides removed jobs' 'FAIL' ("Found: " + ($removedJobs -join ', '))
                 } else {
                     Add-Result '4. Hotkey task menu hides removed jobs' 'PASS' 'No removed capture job in the task menu.'

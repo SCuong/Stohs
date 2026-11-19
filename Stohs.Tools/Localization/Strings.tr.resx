@@ -566,9 +566,6 @@ Dosya yolu: {0}</value>
   <data name="DirectoryIndexerWindow_Select_folder_to_index_dialog" xml:space="preserve">
     <value>Dizinlenecek klasörü seç</value>
   </data>
-  <data name="DirectoryIndexerWindow_Stohs_Directory_Indexer" xml:space="preserve">
-    <value>Stohs - Dizin Oluşturucu</value>
-  </data>
   <data name="DirectoryIndexerWindow_Show_sizes" xml:space="preserve">
     <value>Boyutları göster</value>
   </data>
@@ -577,6 +574,9 @@ Dosya yolu: {0}</value>
   </data>
   <data name="DirectoryIndexerWindow_Skip_hidden_folders" xml:space="preserve">
     <value>Gizli klasörleri atla</value>
+  </data>
+  <data name="DirectoryIndexerWindow_Stohs_Directory_Indexer" xml:space="preserve">
+    <value>Stohs - Dizin Oluşturucu</value>
   </data>
   <data name="DirectoryIndexerWindow_Text_output" xml:space="preserve">
     <value>Metin çıktısı</value>
@@ -779,11 +779,11 @@ Dosya yolu: {0}</value>
   <data name="IconConverterWindow_Save_icon_as_dialog" xml:space="preserve">
     <value>Simgeyi farklı kaydet</value>
   </data>
-  <data name="IconConverterWindow_Stohs_Icon_Converter" xml:space="preserve">
-    <value>Stohs - Simge Dönüştürücü</value>
-  </data>
   <data name="IconConverterWindow_Sizes" xml:space="preserve">
     <value>Boyutlar</value>
+  </data>
+  <data name="IconConverterWindow_Stohs_Icon_Converter" xml:space="preserve">
+    <value>Stohs - Simge Dönüştürücü</value>
   </data>
   <data name="IconConverterWindow_or_use_Browse_to_choose_a_file" xml:space="preserve">
     <value>veya dosya seçmek için Gözat'ı kullanın</value>
@@ -857,11 +857,11 @@ Dosya yolu: {0}</value>
   <data name="ImageCombinerWindow_Orientation" xml:space="preserve">
     <value>Yön</value>
   </data>
-  <data name="ImageCombinerWindow_Stohs_Image_Combiner" xml:space="preserve">
-    <value>Stohs - Görüntü Birleştirici</value>
-  </data>
   <data name="ImageCombinerWindow_Spacing" xml:space="preserve">
     <value>Aralık</value>
+  </data>
+  <data name="ImageCombinerWindow_Stohs_Image_Combiner" xml:space="preserve">
+    <value>Stohs - Görüntü Birleştirici</value>
   </data>
   <data name="ImageCombinerWindow_Vertical" xml:space="preserve">
     <value>Dikey</value>
@@ -908,11 +908,11 @@ Dosya yolu: {0}</value>
   <data name="ImageComparerWindow_Select_Image_1_and_Image_2_to_show_the_comparison_preview" xml:space="preserve">
     <value>Karşılaştırma önizlemesini göstermek için Görüntü 1 ve Görüntü 2'yi seçin.</value>
   </data>
-  <data name="ImageComparerWindow_Stohs_Image_Comparer" xml:space="preserve">
-    <value>Stohs - Görüntü Karşılaştırıcı</value>
-  </data>
   <data name="ImageComparerWindow_Slider" xml:space="preserve">
     <value>Kaydırıcı</value>
+  </data>
+  <data name="ImageComparerWindow_Stohs_Image_Comparer" xml:space="preserve">
+    <value>Stohs - Görüntü Karşılaştırıcı</value>
   </data>
   <data name="ImageConverterService_Failed_to_encode_image" xml:space="preserve">
     <value>Görsel {0} biçiminde kodlanamadı.</value>
@@ -1034,14 +1034,14 @@ Dosya yolu: {0}</value>
   <data name="ImageSplitterWindow_Rows" xml:space="preserve">
     <value>Satırlar</value>
   </data>
-  <data name="ImageSplitterWindow_Stohs_Image_Splitter" xml:space="preserve">
-    <value>Stohs - Görüntü Bölücü</value>
-  </data>
   <data name="ImageSplitterWindow_Split_image" xml:space="preserve">
     <value>Görüntüyü böl</value>
   </data>
   <data name="ImageSplitterWindow_Split_layout" xml:space="preserve">
     <value>Bölme düzeni</value>
+  </data>
+  <data name="ImageSplitterWindow_Stohs_Image_Splitter" xml:space="preserve">
+    <value>Stohs - Görüntü Bölücü</value>
   </data>
   <data name="ImageThumbnailerViewModel_Generated_many" xml:space="preserve">
     <value>{0} küçük resim oluşturuldu.</value>
@@ -1417,11 +1417,11 @@ Dosya yolu: {0}</value>
   <data name="MonitorTestWindow_Red" xml:space="preserve">
     <value>Kırmızı</value>
   </data>
-  <data name="MonitorTestWindow_Stohs_Monitor_Test" xml:space="preserve">
-    <value>Stohs - Monitör Testi</value>
-  </data>
   <data name="MonitorTestWindow_Speed" xml:space="preserve">
     <value>Hız</value>
+  </data>
+  <data name="MonitorTestWindow_Stohs_Monitor_Test" xml:space="preserve">
+    <value>Stohs - Monitör Testi</value>
   </data>
   <data name="MouseHighlighter_AlwaysColor" xml:space="preserve">
     <value>Her zaman rengi vurgulayın:</value>
@@ -1594,14 +1594,14 @@ Dosya yolu: {0}</value>
   <data name="NetworkMonitorWindow_Range" xml:space="preserve">
     <value>Aralık</value>
   </data>
-  <data name="NetworkMonitorWindow_Stohs_Network_Monitor" xml:space="preserve">
-    <value>Stohs - Ağ İzleyicisi</value>
-  </data>
   <data name="NetworkMonitorWindow_Start" xml:space="preserve">
     <value>Başlat</value>
   </data>
   <data name="NetworkMonitorWindow_Status" xml:space="preserve">
     <value>Durum</value>
+  </data>
+  <data name="NetworkMonitorWindow_Stohs_Network_Monitor" xml:space="preserve">
+    <value>Stohs - Ağ İzleyicisi</value>
   </data>
   <data name="NetworkMonitorWindow_Target" xml:space="preserve">
     <value>Hedef</value>
@@ -1693,11 +1693,11 @@ Dosya yolu: {0}</value>
   <data name="OCRWindow_Services" xml:space="preserve">
     <value>Hizmetler</value>
   </data>
-  <data name="OCRWindow_Stohs_Optical_character_recognition" xml:space="preserve">
-    <value>Stohs - Optik Karakter Tanıma</value>
-  </data>
   <data name="OCRWindow_Single_line" xml:space="preserve">
     <value>Tek satır</value>
+  </data>
+  <data name="OCRWindow_Stohs_Optical_character_recognition" xml:space="preserve">
+    <value>Stohs - Optik Karakter Tanıma</value>
   </data>
   <data name="OCRWindow_URL" xml:space="preserve">
     <value>Adres</value>
@@ -1795,11 +1795,11 @@ Dosya yolu: {0}</value>
   <data name="PinToScreenOptionsWindow_Screen_edge_offset" xml:space="preserve">
     <value>Ekran kenarı uzaklığı</value>
   </data>
-  <data name="PinToScreenOptionsWindow_Stohs_Pin_to_Screen_options" xml:space="preserve">
-    <value>Stohs - Ekrana Sabitleme seçenekleri</value>
-  </data>
   <data name="PinToScreenOptionsWindow_Size_and_opacity" xml:space="preserve">
     <value>Boyut ve opaklık</value>
+  </data>
+  <data name="PinToScreenOptionsWindow_Stohs_Pin_to_Screen_options" xml:space="preserve">
+    <value>Stohs - Ekrana Sabitleme seçenekleri</value>
   </data>
   <data name="PinToScreenOptionsWindow_Window_shadow" xml:space="preserve">
     <value>Pencere gölgesi</value>
@@ -2119,14 +2119,14 @@ Dosya yolu: {0}</value>
   <data name="VideoConverterWindow_Quality" xml:space="preserve">
     <value>Kalite</value>
   </data>
-  <data name="VideoConverterWindow_Stohs_Video_Converter" xml:space="preserve">
-    <value>Stohs - Video Dönüştürücü</value>
-  </data>
   <data name="VideoConverterWindow_Smaller_file" xml:space="preserve">
     <value>Daha küçük dosya</value>
   </data>
   <data name="VideoConverterWindow_Start_encoding" xml:space="preserve">
     <value>Kodlamayı başlat</value>
+  </data>
+  <data name="VideoConverterWindow_Stohs_Video_Converter" xml:space="preserve">
+    <value>Stohs - Video Dönüştürücü</value>
   </data>
   <data name="VideoConverterWindow_Stop_encoding" xml:space="preserve">
     <value>Kodlamayı durdur</value>
@@ -2248,11 +2248,11 @@ Dosya yolu: {0}</value>
   <data name="VideoThumbnailerWindow_Select_video_dialog" xml:space="preserve">
     <value>Video seç</value>
   </data>
-  <data name="VideoThumbnailerWindow_Stohs_Video_Thumbnailer" xml:space="preserve">
-    <value>Stohs - Video Küçük Resim Oluşturucu</value>
-  </data>
   <data name="VideoThumbnailerWindow_Show_timestamps" xml:space="preserve">
     <value>Zaman damgalarını göster</value>
+  </data>
+  <data name="VideoThumbnailerWindow_Stohs_Video_Thumbnailer" xml:space="preserve">
+    <value>Stohs - Video Küçük Resim Oluşturucu</value>
   </data>
   <data name="VideoThumbnailerWindow_Thumbnail_spacing" xml:space="preserve">
     <value>Küçük resim aralığı</value>

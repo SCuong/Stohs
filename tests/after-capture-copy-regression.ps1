@@ -28,7 +28,7 @@
     Path to Stohs.exe. Defaults to ..\Stohs\bin\Release\win-x64\Stohs.exe.
 
 .PARAMETER OutDir
-    Artifact directory. Defaults to ..\artifacts\after-capture-copy-regression.
+    Artifact directory. Defaults to ..\artifacts\tests\after-capture-copy-regression.
 
 .PARAMETER SkipUiChecks
     Do not attempt UI Automation checkbox checks. Behavior checks still run.
@@ -115,7 +115,7 @@ $script:Exe = $Exe
 $script:ExeDir = Split-Path -Parent $Exe
 
 if (-not $OutDir) {
-    $OutDir = Join-Path $PSScriptRoot '..\artifacts\after-capture-copy-regression'
+    $OutDir = Join-Path $PSScriptRoot '..\artifacts\tests\after-capture-copy-regression'
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path

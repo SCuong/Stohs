@@ -111,14 +111,14 @@ Environment: Windows 11, 1920×1200 at 125%, .NET 10, Release x64.
 | Test | Result | Evidence |
 | --- | --- | --- |
 | Build `Stohs.sln` Release x64 | **Pass** — 0 warnings, 0 errors | build log |
-| `tests/simplified-ui-smoke.ps1` | **Pass** — main nav, home buttons, Capture menu, Task Settings, Application Settings, 300×200 capture save + clipboard | `verification/simplified-ui/summary.txt`, `verification/simplified-ui/main-window.png`, `verification/simplified-ui/capture-menu.png` |
-| `tests/region-capture-smoke.ps1` | **Pass** — 10/10; region hover/ants/magnifier, control click, 300×200 drag, Escape | `artifacts/region-capture-smoke/summary.txt`, `verification/region-capture-v21/smoke-summary.txt` |
-| `tests/ui-smoke.ps1` | **Pass** — general UI and CLI capture path | `artifacts/ui-smoke/` |
-| `tests/removed-capture-features.ps1` | **Pass** — removed capture jobs absent | `artifacts/removed-capture-features/summary.txt` |
-| Capture → save | **Pass** — 300×200 PNG saved | `verification/simplified-ui/summary.txt` (7a) |
-| Capture → clipboard | **Pass** — clipboard image 300×200 | `verification/simplified-ui/summary.txt` (7b) |
-| Annotation → save | **Pass** — rectangle annotation saved into a 300×200 PNG | `verification/simplified-ui/editor-annotation.png` |
-| Crop → save | **Pass** — crop tool saved a 150×100 PNG | `verification/simplified-ui/editor-crop-150x100.png` |
+| `tests/simplified-ui-smoke.ps1` | **Pass** — main nav, home buttons, Capture menu, Task Settings, Application Settings, 300×200 capture save + clipboard | `evidence/simplified-ui/summary.txt`, `evidence/simplified-ui/main-window.png`, `evidence/simplified-ui/capture-menu.png` |
+| `tests/region-capture-smoke.ps1` | **Pass** — 10/10; region hover/ants/magnifier, control click, 300×200 drag, Escape | `artifacts/tests/region-capture-smoke/summary.txt`, `evidence/region-capture-v21/smoke-summary.txt` |
+| `tests/ui-smoke.ps1` | **Pass** — general UI and CLI capture path | `artifacts/tests/ui-smoke/` |
+| `tests/removed-capture-features.ps1` | **Pass** — removed capture jobs absent | `artifacts/tests/removed-capture-features/summary.txt` |
+| Capture → save | **Pass** — 300×200 PNG saved | `evidence/simplified-ui/summary.txt` (7a) |
+| Capture → clipboard | **Pass** — clipboard image 300×200 | `evidence/simplified-ui/summary.txt` (7b) |
+| Annotation → save | **Pass** — rectangle annotation saved into a 300×200 PNG | `evidence/simplified-ui/editor-annotation.png` |
+| Crop → save | **Pass** — crop tool saved a 150×100 PNG | `evidence/simplified-ui/editor-crop-150x100.png` |
 
 ## Notes
 
