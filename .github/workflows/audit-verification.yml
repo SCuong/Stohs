@@ -1,57 +1,11 @@
-name: Stohs audit verification
+name: Stohs region reuse diagnostics
 
 on:
   push:
-    branches: [codex/stohs-audit-9249760-ci]
+    branches: [codex/stohs-audit-reuse-ci]
 
 jobs:
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Build and test translation tools
-        run: |
-          dotnet build Stohs.sln -c Release -p:Platform=x64
-          ./Scripts/Test-ResxTools.ps1
-
-      - name: Verify the Windows desktop
-        timeout-minutes: 19
-        run: |
-          $exe = (Resolve-Path 'Stohs/bin/Release/win-x64/Stohs.exe').Path
-          $report = Join-Path $PWD 'artifacts/tests/audit-ci'
-          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/ui-smoke.ps1 -Exe $exe -OutDir "$report/ui"
-          if ($LASTEXITCODE) { throw 'The desktop smoke test could not initialize a portable profile.' }
-
-          $configPath = Join-Path (Split-Path -Parent $exe) 'Stohs/ApplicationConfig.json'
-          $settings = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-          $settings.ShowStartScreen = $false
-          $settings.Language = 'English'
-          $settings.AutoCheckUpdate = $false
-          $settings.DefaultTaskSettings.AfterCaptureJob = 'CopyImageToClipboard, SaveImageToFile'
-          $settings | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $configPath -Encoding utf8
-
-          $failed = @()
-          foreach ($test in @('removed-capture-features', 'simplified-ui-smoke', 'region-capture-smoke', 'region-capture-reuse-smoke', 'after-capture-copy-regression')) {
-            powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "tests/$test.ps1" -Exe $exe -OutDir "$report/$test"
-            if ($LASTEXITCODE) { $failed += $test }
-          }
-          if ($failed) { throw "Regression failures: $($failed -join ', ')" }
-
-      - name: Upload desktop test summaries
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: audit-test-summaries
-          path: artifacts/tests/audit-ci/**/summary.txt
-          if-no-files-found: ignore
-
-
-  reproduce:
+  reuse:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -59,24 +13,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-
-      - name: Build and run focused Release regressions
+      - name: Build Release
+        run: dotnet build Stohs.sln -c Release -p:Platform=x64
+      - name: Check region capture reuse in a fresh portable profile
         run: |
-          $checks = @(
-            @{ Project = 'AuditPhotoEditor'; Case = 'duplicate-masks' },
-            @{ Project = 'AuditPhotoEditor'; Case = 'disabled-preview' },
-            @{ Project = 'AuditWorker'; Case = 'locked-delete' }
-          )
-          foreach ($project in ($checks.Project | Select-Object -Unique)) {
-            dotnet build "tests/$project/$project.csproj" -c Release -p:Platform=x64
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          $assets = Get-Content Stohs/obj/project.assets.json -Raw | ConvertFrom-Json
-          $assets.libraries.PSObject.Properties.Name | Where-Object { $_ -match '^(Avalonia(|\..+)|SkiaSharp(|\..+)|Vortice\..+)/' } | Sort-Object
-          $failed = @()
-          foreach ($check in $checks) {
-            Write-Host "Running $($check.Case)"
-            dotnet run --project "tests/$($check.Project)/$($check.Project).csproj" --no-build -c Release -p:Platform=x64 -- $check.Case
-            if ($LASTEXITCODE) { $failed += $check.Case }
-          }
-          if ($failed) { throw "Focused regressions failed: $($failed -join ', ')" }
+          $exe = (Resolve-Path 'Stohs/bin/Release/win-x64/Stohs.exe').Path
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/ui-smoke.ps1 -Exe $exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/region-capture-reuse-smoke.ps1 -Exe $exe
+          exit $LASTEXITCODE

@@ -186,7 +186,24 @@ function Start-Capture {
     $forwarder = Start-Process -FilePath $Exe -ArgumentList @('-portable', '-NoHotkeys', '-RectangleRegion') -PassThru
     if (-not $forwarder.WaitForExit(15000)) { throw 'Region capture forwarder did not exit.' }
     $h = Wait-Overlay 20
-    if ($h -eq [IntPtr]::Zero) { throw 'Region capture overlay did not appear.' }
+    if ($h -eq [IntPtr]::Zero) {
+        Write-Host "Display: $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
+        Write-Host "Forwarder exit code: $($forwarder.ExitCode)"
+        Write-Host "FindWindow (null string): $([RegionCaptureReuseNative]::FindWindow([NullString]::Value, 'Region capture'))"
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $condition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id)
+        $root.FindAll([System.Windows.Automation.TreeScope]::Children, $condition) | ForEach-Object {
+            $hwnd = [IntPtr]$_.Current.NativeWindowHandle
+            Write-Host "Window: '$($_.Current.Name)' $($_.Current.BoundingRectangle) hwnd=$hwnd visible=$([RegionCaptureReuseNative]::IsWindowVisible($hwnd))"
+        }
+        $log = Get-ChildItem -LiteralPath (Join-Path $appDir 'Logs') -Filter 'Stohs-Log-*.txt' |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($log) {
+            Get-Content -LiteralPath $log.FullName -Tail 55 | ForEach-Object { Write-Host $_ }
+        }
+        throw 'Region capture overlay did not appear.'
+    }
     $script:OverlayHandle = $h
     Focus-Overlay $h
     Start-Sleep -Milliseconds 1000
