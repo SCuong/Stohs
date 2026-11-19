@@ -332,6 +332,9 @@ namespace Stohs.HelpersLib
         [DllImport("user32.dll", SetLastError = true)]
         public static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern IntPtr GetClipboardData(uint uFormat);
+
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         public static extern uint RegisterClipboardFormat(string lpszFormat);
 
@@ -367,6 +370,9 @@ namespace Stohs.HelpersLib
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern UIntPtr GlobalSize(IntPtr hMem);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern IntPtr GlobalLock(IntPtr hMem);

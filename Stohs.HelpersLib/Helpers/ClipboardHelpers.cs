@@ -155,8 +155,15 @@ namespace Stohs.HelpersLib
         {
             try
             {
-                Bitmap image = DecodeClipboardImage(AvaloniaClipboard.GetPng()) ??
-                    DecodeClipboardImage(AvaloniaClipboard.GetBitmapAsPng());
+                Bitmap image = DecodeClipboardImage(AvaloniaClipboard.GetPng());
+                if (image != null) return image;
+                if (OperatingSystem.IsWindows())
+                {
+                    image = ClipboardHelpersEx.ImageFromClipboardDib(WindowsClipboard.GetDib());
+                    if (image != null) return image;
+                }
+
+                image = DecodeClipboardImage(AvaloniaClipboard.GetBitmapAsPng());
                 if (image != null) return image;
                 ClipboardData data = CaptureData();
                 foreach (string format in new[] { FORMAT_PNG, "image/png", FORMAT_17, ClipboardDataFormats.Dib })

@@ -152,7 +152,7 @@ function Send-Key([byte]$VirtualKey) {
 function Wait-Overlay([int]$TimeoutSec = 20) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
-        $h = [RegionCaptureReuseNative]::FindWindow($null, 'Region capture')
+        $h = [RegionCaptureReuseNative]::FindWindow([NullString]::Value, 'Region capture')
         if ($h -ne [IntPtr]::Zero -and [RegionCaptureReuseNative]::IsWindowVisible($h)) {
             [void][RegionCaptureReuseNative]::SetForegroundWindow($h)
             Start-Sleep -Milliseconds 300
@@ -165,8 +165,7 @@ function Wait-Overlay([int]$TimeoutSec = 20) {
                 [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id)
             $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
             foreach ($w in $wins) {
-                $rect = $w.Current.BoundingRectangle
-                if ($rect.Width -ge 1500 -and $rect.Height -ge 900) {
+                if ($w.Current.Name -eq 'Region capture' -or $w.Current.ClassName -eq 'RegionCaptureWindow') {
                     $native = [IntPtr]$w.Current.NativeWindowHandle
                     if ($native -ne [IntPtr]::Zero -and [RegionCaptureReuseNative]::IsWindowVisible($native)) {
                         [void][RegionCaptureReuseNative]::SetForegroundWindow($native)
@@ -220,7 +219,7 @@ $cfg.DefaultTaskSettings.CaptureSettings.RegionCaptureOptions.ShowInfo = $false
 $cfg.DefaultTaskSettings.AdvancedSettings.RegionCaptureDisableAnnotation = $false
 $cfg | ConvertTo-Json -Depth 100 | Set-Content $cfgPath -Encoding UTF8
 
-$logPath = Join-Path $appDir 'Logs\Stohs-Log-2026-11.txt'
+$logPath = Join-Path $appDir ('Logs\Stohs-Log-{0:yyyy-MM}.txt' -f (Get-Date))
 $logStartLine = if (Test-Path $logPath) { @(Get-Content $logPath).Count } else { 0 }
 
 $app = $null
@@ -234,8 +233,9 @@ try {
     if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Stohs main window did not appear.' }
     Start-Sleep -Seconds 2
 
-    # Fixed 300x200 area outside the main window (main window is ~388,165 1143x810).
-    $x1 = 1550; $y1 = 900; $x2 = 1850; $y2 = 1100
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $x1 = $screen.Right - 330; $y1 = $screen.Bottom - 260
+    $x2 = $x1 + 300; $y2 = $y1 + 200
     $referencePath = Join-Path $OutDir 'reference.png'
     $refBmp = New-Object System.Drawing.Bitmap 300, 200
     $g = [System.Drawing.Graphics]::FromImage($refBmp)
@@ -266,9 +266,9 @@ try {
     [void][RegionCaptureReuseNative]::GetWindowRect($h2, [ref]$r2)
     Add-Result '2a. Second overlay state' 'PASS' "handle=$h2 rect=$($r2.Left),$($r2.Top),$($r2.Right),$($r2.Bottom) visible=$([RegionCaptureReuseNative]::IsWindowVisible($h2))"
     try {
-        $dbg = New-Object System.Drawing.Bitmap 1920, 1200
+        $dbg = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
         $g2 = [System.Drawing.Graphics]::FromImage($dbg)
-        try { $g2.CopyFromScreen(0, 0, 0, 0, $dbg.Size) } finally { $g2.Dispose() }
+        try { $g2.CopyFromScreen($screen.Left, $screen.Top, 0, 0, $dbg.Size) } finally { $g2.Dispose() }
         Save-Bmp $dbg (Join-Path $OutDir 'second-overlay.png')
         $dbg.Dispose()
     } catch { }
@@ -292,7 +292,7 @@ try {
     Send-Key 0x1B  # Escape
     Start-Sleep -Seconds 1
     $h4 = Start-Capture
-    Invoke-Drag 1000 900 1300 1100
+    Invoke-Drag ($screen.Left + 30) ($screen.Top + 50) ($screen.Left + 330) ($screen.Top + 250)
     Send-Key 0x0D
     $png3 = Get-NewPng $before3 (Get-Date).AddSeconds(-30) 25
     if (-not $png3) {
@@ -304,7 +304,7 @@ try {
     # Capture 4: two different positions.
     $before4 = Get-PngSnapshotHelper
     $h5 = Start-Capture
-    Invoke-Drag 900 700 1200 900
+    Invoke-Drag ($screen.Left + 80) $y1 ($screen.Left + 380) $y2
     Send-Key 0x0D
     $png4 = Get-NewPng $before4 (Get-Date).AddSeconds(-30) 25
     if (-not $png4) {
@@ -337,7 +337,8 @@ try {
         $created = @($newLines | Select-String -Pattern 'RegionCaptureWindow created').Count
         $reused = @($newLines | Select-String -Pattern 'RegionCaptureWindow reused').Count
         $discarded = @($newLines | Select-String -Pattern 'RegionCaptureWindow discarded').Count
-        Add-Result '6. Reuse evidence' 'PASS' "created=$created reused=$reused discarded=$discarded (this test batch)"
+        $status = if ($created -ge 2 -and $reused -ge 1) { 'PASS' } else { 'FAIL' }
+        Add-Result '6. Reuse evidence' $status "created=$created reused=$reused discarded=$discarded (this test batch)"
     }
 } catch {
     Add-Result 'Test run' 'FAIL' $_.Exception.Message

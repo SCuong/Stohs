@@ -42,6 +42,35 @@ internal static class WindowsClipboard
     private const int OpenRetryCount = 10;
     private const int OpenRetryDelay = 50;
 
+    public static byte[] GetDib()
+    {
+        Open(IntPtr.Zero);
+        try
+        {
+            IntPtr handle = NativeMethods.GetClipboardData(CF_DIB);
+            if (handle == IntPtr.Zero) return null;
+            ulong length = NativeMethods.GlobalSize(handle).ToUInt64();
+            if (length < 40 || length > (ulong)Array.MaxLength) return null;
+
+            IntPtr pointer = NativeMethods.GlobalLock(handle);
+            if (pointer == IntPtr.Zero) throw new Win32Exception();
+            try
+            {
+                byte[] bytes = new byte[(int)length];
+                Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                return bytes;
+            }
+            finally
+            {
+                NativeMethods.GlobalUnlock(handle);
+            }
+        }
+        finally
+        {
+            NativeMethods.CloseClipboard();
+        }
+    }
+
     public static void SetImage(IntPtr owner, byte[] png, byte[] dib, string html)
     {
         // A null owner makes SetClipboardData fail after EmptyClipboard.
