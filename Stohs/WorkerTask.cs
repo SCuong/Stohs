@@ -58,7 +58,6 @@ namespace Stohs
         public bool IsWorking => Status == TaskStatus.Preparing || Status == TaskStatus.Working || Status == TaskStatus.Stopping;
         public bool StopRequested { get; private set; }
         public bool RequestSettingUpdate { get; private set; }
-        public bool EarlyURLCopied { get; private set; }
         public Stream Data { get; private set; }
         public Bitmap Image { get; private set; }
         public bool KeepImage { get; set; }
@@ -330,15 +329,18 @@ namespace Stohs
 
                 Dispose();
 
-                if (EarlyURLCopied && (StopRequested || Info.Result == null || string.IsNullOrEmpty(Info.Result.URL)) && ClipboardHelpers.ContainsText())
-                {
-                    ClipboardHelpers.Clear();
-                }
-
                 if ((Info.Job == TaskJob.Job || (Info.Job == TaskJob.FileUpload && Info.TaskSettings.AdvancedSettings.UseAfterCaptureTasksDuringFileUpload))
                     && Info.TaskSettings.AfterCaptureJob.HasFlag(AfterCaptureTasks.DeleteFile) && !string.IsNullOrEmpty(Info.FilePath) && File.Exists(Info.FilePath))
                 {
-                    File.Delete(Info.FilePath);
+                    try
+                    {
+                        File.Delete(Info.FilePath);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        DebugHelper.WriteException(e, $"Unable to delete task file: {Info.FilePath}");
+                        AddErrorMessage(e.Message);
+                    }
                 }
             }
 
@@ -921,11 +923,7 @@ namespace Stohs
                 {
                     uploader.EarlyURLCopyRequested += url =>
                     {
-                        threadWorker.Invoke(() =>
-                        {
-                            ClipboardHelpers.CopyText(url);
-                            EarlyURLCopied = true;
-                        });
+                        threadWorker.Invoke(() => ClipboardHelpers.CopyText(url));
                     };
                 }
 
@@ -1069,23 +1067,18 @@ namespace Stohs
             }
 
             string screenshotsFolder = TaskHelpers.GetScreenshotsFolder(Info.TaskSettings);
-            Info.FilePath = TaskHelpers.HandleExistsFile(screenshotsFolder, Info.FileName, Info.TaskSettings);
+            string filePath = TaskHelpers.HandleExistsFile(screenshotsFolder, Info.FileName, Info.TaskSettings);
 
-            if (!string.IsNullOrEmpty(Info.FilePath))
+            if (!string.IsNullOrEmpty(filePath))
             {
                 Info.Status = Strings.UploadTask_DownloadAndUpload_Downloading;
                 OnStatusChanged();
 
                 try
                 {
-                    WebHelpers.DownloadFileAsync(url, Info.FilePath).GetAwaiter().GetResult();
-
-                    if (upload)
-                    {
-                        LoadFileStream();
-                    }
-
-                    return true;
+                    WebHelpers.DownloadFileAsync(url, filePath).GetAwaiter().GetResult();
+                    Info.FilePath = filePath;
+                    return !upload || LoadFileStream();
                 }
                 catch (Exception e)
                 {

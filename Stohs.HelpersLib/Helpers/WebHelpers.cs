@@ -46,13 +46,11 @@ namespace Stohs.HelpersLib
 
                 using (HttpResponseMessage responseMessage = await client.GetAsync(url))
                 {
-                    if (responseMessage.IsSuccessStatusCode)
+                    responseMessage.EnsureSuccessStatusCode();
+                    using (Stream responseStream = await responseMessage.Content.ReadAsStreamAsync())
+                    using (FileStream fileStream = new FileStream(filePath, FileMode.Create, FileAccess.Write))
                     {
-                        using (Stream responseStream = await responseMessage.Content.ReadAsStreamAsync())
-                        using (FileStream fileStream = new FileStream(filePath, FileMode.Create, FileAccess.Write))
-                        {
-                            await responseStream.CopyToAsync(fileStream);
-                        }
+                        await responseStream.CopyToAsync(fileStream);
                     }
                 }
             }

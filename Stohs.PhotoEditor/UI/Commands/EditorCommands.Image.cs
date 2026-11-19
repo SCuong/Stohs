@@ -335,6 +335,11 @@ public static partial class EditorCommands
         PhotoDocument source = w.Document!;
         PhotoDocument copy = new(source.Width, source.Height, source.Resolution, createBackground: false);
         copy.RestoreState(source.CaptureState());
+        copy.SetSelectionLive(copy.Selection?.Clone());
+        foreach (AlphaChannel channel in copy.Channels)
+        {
+            channel.Mask = channel.Mask.Clone();
+        }
         foreach (Layer layer in copy.Root.Children.ToList())
         {
             copy.Root.Remove(layer);

@@ -39,9 +39,10 @@ namespace Stohs;
 public partial class FileExistWindow : Window
 {
     private readonly string _originalFileName;
+    private readonly string _originalFilePath;
     private readonly string _uniqueFilePath;
 
-    public string FilePath { get; private set; }
+    public string FilePath { get; private set; } = string.Empty;
 
     public FileExistWindow() : this(Path.Combine(Path.GetTempPath(), "Stohs.png"))
     {
@@ -49,7 +50,7 @@ public partial class FileExistWindow : Window
 
     public FileExistWindow(string filePath)
     {
-        FilePath = filePath;
+        _originalFilePath = filePath;
         _originalFileName = Path.GetFileNameWithoutExtension(filePath);
         _uniqueFilePath = FileHelpers.GetUniqueFilePath(filePath);
 
@@ -82,7 +83,7 @@ public partial class FileExistWindow : Window
     private string GetNewFileName()
     {
         string newFileName = NewNameTextBox.Text ?? string.Empty;
-        return string.IsNullOrEmpty(newFileName) ? string.Empty : newFileName + Path.GetExtension(FilePath);
+        return string.IsNullOrEmpty(newFileName) ? string.Empty : newFileName + Path.GetExtension(_originalFilePath);
     }
 
     private void UpdateNewNameAction()
@@ -104,14 +105,14 @@ public partial class FileExistWindow : Window
         string newFileName = GetNewFileName();
         if (!string.IsNullOrEmpty(newFileName))
         {
-            FilePath = Path.Combine(Path.GetDirectoryName(FilePath)!, newFileName);
+            FilePath = Path.Combine(Path.GetDirectoryName(_originalFilePath)!, newFileName);
             Close();
         }
     }
 
-    private void Cancel()
+    private void Overwrite()
     {
-        FilePath = string.Empty;
+        FilePath = _originalFilePath;
         Close();
     }
 
@@ -119,7 +120,7 @@ public partial class FileExistWindow : Window
 
     private void OnUseNewNameClick(object? sender, RoutedEventArgs e) => UseNewFileName();
 
-    private void OnOverwriteClick(object? sender, RoutedEventArgs e) => Close();
+    private void OnOverwriteClick(object? sender, RoutedEventArgs e) => Overwrite();
 
     private void OnUseUniqueNameClick(object? sender, RoutedEventArgs e)
     {
@@ -127,7 +128,7 @@ public partial class FileExistWindow : Window
         Close();
     }
 
-    private void OnCancelClick(object? sender, RoutedEventArgs e) => Cancel();
+    private void OnCancelClick(object? sender, RoutedEventArgs e) => Close();
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
@@ -138,7 +139,7 @@ public partial class FileExistWindow : Window
             {
                 if (newName.Equals(_originalFileName, StringComparison.OrdinalIgnoreCase))
                 {
-                    Close();
+                    Overwrite();
                 }
                 else
                 {
@@ -150,7 +151,7 @@ public partial class FileExistWindow : Window
         }
         else if (e.Key == Key.Escape)
         {
-            Cancel();
+            Close();
             e.Handled = true;
         }
     }

@@ -61,7 +61,7 @@ public sealed class PreviewSession
         _debounce.Tick += (_, _) =>
         {
             _debounce.Stop();
-            if (_pending != null) _ = RunAsync(_pending);
+            if (PreviewEnabled && _pending != null) _ = RunAsync(_pending);
         };
     }
 
@@ -74,27 +74,26 @@ public sealed class PreviewSession
     public void Preview(Func<SKBitmap, SKBitmap> filter)
     {
         _pending = filter;
+        _version++;
+        _debounce.Stop();
         if (!PreviewEnabled)
         {
             Restore();
             return;
         }
-        _debounce.Stop();
         _debounce.Start();
     }
 
     private async Task RunAsync(Func<SKBitmap, SKBitmap> filter)
     {
         int version = ++_version;
-        SKBitmap? result = await Task.Run(() => Compute(filter));
+        using SKBitmap? result = await Task.Run(() => Compute(filter));
         if (result == null) return;
-        if (version != _version || _finished)
+        if (version != _version || _finished || !PreviewEnabled)
         {
-            result.Dispose();
             return;
         }
         WriteBack(result);
-        result.Dispose();
     }
 
     private SKBitmap? Compute(Func<SKBitmap, SKBitmap> filter)

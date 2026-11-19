@@ -534,13 +534,12 @@ public class EditorCore : IDisposable
             return false;
         }
 
-        _history.CreateCanvasMemento();
-
         if (endPos - startPos >= imageLength)
         {
             return false;
         }
 
+        _history.CreateCanvasMemento();
         ApplyCutOut(SourceImage, startPos, endPos, isVertical);
 
         AnnotationsRestored?.Invoke();
@@ -1540,7 +1539,6 @@ public class EditorCore : IDisposable
         }
 
         SKRect bounds = cutOutAnnotation.GetBounds();
-        _history.CreateCanvasMemento();
 
         bool isVertical = cutOutAnnotation.IsVertical;
         int imageLength = isVertical ? SourceImage.Width : SourceImage.Height;
@@ -1559,6 +1557,7 @@ public class EditorCore : IDisposable
             return;
         }
 
+        _history.CreateCanvasMemento();
         ApplyCutOut(SourceImage, startPos, startPos + cutLength, isVertical);
         _annotations.Remove(cutOutAnnotation);
 

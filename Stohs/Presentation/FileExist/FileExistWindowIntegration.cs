@@ -39,7 +39,7 @@ public static class FileExistWindowIntegration
 
         if (Dispatcher.UIThread.CheckAccess())
         {
-            string result = filePath;
+            string result = string.Empty;
             DispatcherFrame frame = new();
             ShowCore(filePath, value =>
             {
@@ -66,7 +66,7 @@ public static class FileExistWindowIntegration
         catch (Exception exception)
         {
             DebugHelper.WriteException(exception);
-            completed(filePath);
+            completed(string.Empty);
         }
     }
 }

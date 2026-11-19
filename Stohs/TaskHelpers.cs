@@ -728,6 +728,11 @@ namespace Stohs
                     ImageEffectsDialogResult result = ImageEffectsIntegration.ShowDialog(bmp,
                         taskSettingsImage.ImageEffectPresets, taskSettingsImage.SelectedImageEffectPreset,
                         ImageEffectsWindowMode.Editor);
+                    if (!result.Accepted)
+                    {
+                        return bmp;
+                    }
+
                     taskSettingsImage.SelectedImageEffectPreset = result.SelectedPresetIndex;
                 }
 
