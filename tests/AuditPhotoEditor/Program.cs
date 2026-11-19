@@ -22,7 +22,8 @@ internal static class Program
             ("duplicate-masks", DuplicateMasksAsync),
             ("disabled-preview", DisabledPreviewAsync),
             ("clipboard-dib-fallback", VerifyClipboardFallback),
-            ("overwrite-dialog-cancel", VerifyOverwriteDialogCancel)
+            ("overwrite-dialog-cancel", VerifyOverwriteDialogCancel),
+            ("ffmpeg-abort-overwrite", VerifyFfmpegAbortAsync)
         ];
         if (args.Length > 1 || args.Length == 1 && !tests.Any(test => test.Name == args[0]))
         {
@@ -220,6 +221,65 @@ internal static class Program
             directory.Delete(recursive: true);
         }
         return Task.CompletedTask;
+    }
+
+    private static async Task VerifyFfmpegAbortAsync()
+    {
+        var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        Assembly host = typeof(Stohs.ScreenRecordManager).Assembly;
+        Stohs.ApplicationConfig config = new();
+        Type state = host.GetType("Stohs.ApplicationState", throwOnError: true)!;
+        state.GetProperty("Settings", flags)!.SetValue(null, config);
+        state.GetProperty("DefaultTaskSettings", flags)!.SetValue(null, config.DefaultTaskSettings);
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("stohs-audit-recorder-");
+        string destination = Path.Combine(directory.FullName, "preserve.mp4");
+        string stub = Path.Combine(directory.FullName, "ffmpeg.exe");
+        try
+        {
+            File.WriteAllText(destination, "existing recording");
+            File.WriteAllBytes(stub, []);
+            Stohs.TaskSettings settings = new()
+            {
+                OverrideScreenshotsFolder = true,
+                ScreenshotsFolder = directory.FullName,
+                UseDefaultGeneralSettings = false,
+                UseDefaultImageSettings = false,
+                UseDefaultCaptureSettings = false,
+                UseDefaultUploadSettings = false
+            };
+            settings.GeneralSettings.ToastWindowAutoHide = false;
+            settings.ImageSettings.FileExistAction = Stohs.FileExistAction.Overwrite;
+            settings.UploadSettings.NameFormatPattern = "preserve";
+            settings.CaptureSettings.CaptureCustomRegion = new System.Drawing.Rectangle(80, 80, 200, 120);
+            settings.CaptureSettings.ScreenRecordUseNative = false;
+            settings.CaptureSettings.ScreenRecordStartDelayEnabled = true;
+            settings.CaptureSettings.ScreenRecordStartDelay = 90;
+            settings.CaptureSettings.ScreenRecordAskConfirmationOnAbort = false;
+            settings.CaptureSettings.FFmpegOptions.OverrideCLIPath = true;
+            settings.CaptureSettings.FFmpegOptions.CLIPath = stub;
+            Stohs.ScreenRecordManager.StartStopRecording(
+                Stohs.ScreenCaptureLib.ScreenRecordOutput.FFmpeg, Stohs.ScreenRecordStartMethod.CustomRegion, settings);
+            FieldInfo recorder = typeof(Stohs.ScreenRecordManager).GetField("recordForm", flags)!;
+            using CancellationTokenSource deadline = new(Timeout);
+            try
+            {
+                while (recorder.GetValue(null) is not Stohs.ScreenCaptureLib.ScreenRecordWindow { IsCountdown: true })
+                    await Task.Delay(30, deadline.Token);
+            }
+            finally
+            {
+                Stohs.ScreenRecordManager.AbortRecording();
+            }
+
+            while (Stohs.ScreenRecordManager.IsRecording)
+                await Task.Delay(30, deadline.Token);
+            if (!File.Exists(destination) || File.ReadAllText(destination) != "existing recording")
+                throw new InvalidOperationException("Aborting during countdown damaged the existing recording.");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     private static T Require<T>(T? value, string message) where T : class =>
