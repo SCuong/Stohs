@@ -65,6 +65,8 @@ jobs:
           $checks = @(
             @{ Project = 'AuditPhotoEditor'; Case = 'duplicate-masks' },
             @{ Project = 'AuditPhotoEditor'; Case = 'disabled-preview' },
+            @{ Project = 'AuditPhotoEditor'; Case = 'clipboard-dib-fallback' },
+            @{ Project = 'AuditPhotoEditor'; Case = 'overwrite-dialog-cancel' },
             @{ Project = 'AuditWorker'; Case = 'locked-delete' }
           )
           foreach ($project in ($checks.Project | Select-Object -Unique)) {

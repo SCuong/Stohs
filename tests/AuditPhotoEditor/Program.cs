@@ -1,5 +1,7 @@
 using System.Reflection;
+using Avalonia.Controls;
 using Avalonia.Threading;
+using Stohs.HelpersLib;
 using SkiaSharp;
 using Stohs.AvaloniaUI.Integration;
 using Stohs.PhotoEditor.Core;
@@ -18,11 +20,13 @@ internal static class Program
         (string Name, Func<Task> Test)[] tests =
         [
             ("duplicate-masks", DuplicateMasksAsync),
-            ("disabled-preview", DisabledPreviewAsync)
+            ("disabled-preview", DisabledPreviewAsync),
+            ("clipboard-dib-fallback", VerifyClipboardFallback),
+            ("overwrite-dialog-cancel", VerifyOverwriteDialogCancel)
         ];
         if (args.Length > 1 || args.Length == 1 && !tests.Any(test => test.Name == args[0]))
         {
-            Console.Error.WriteLine("Expected zero arguments or one of: duplicate-masks, disabled-preview.");
+            Console.Error.WriteLine("Expected zero arguments or one of: duplicate-masks, disabled-preview, clipboard-dib-fallback, overwrite-dialog-cancel.");
             return 2;
         }
 
@@ -161,6 +165,61 @@ internal static class Program
         {
             window.Close();
         }
+    }
+
+    private static Task VerifyClipboardFallback()
+    {
+        using SKBitmap bitmap = new(16, 12);
+        bitmap.Erase(SKColors.Lime);
+        Assembly helpers = typeof(ClipboardHelpers).Assembly;
+        byte[] dib = (byte[])helpers.GetType("Stohs.HelpersLib.ClipboardHelpersEx")!
+            .GetMethod("ConvertToDib")!.Invoke(null, [bitmap])!;
+        MethodInfo setImage = helpers.GetType("Stohs.HelpersLib.AvaloniaClipboard")!.GetMethod("SetImage")!;
+        try
+        {
+            setImage.Invoke(null, [new byte[] { 1, 2, 3, 4 }, dib, null]);
+            using SKBitmap read = Require(ClipboardHelpers.GetImage(), "Invalid PNG prevented reading the valid DIB.");
+            if (read.Width != 16 || read.Height != 12 || read.GetPixel(5, 5) != SKColors.Lime)
+                throw new InvalidOperationException("The fallback returned incorrect DIB data.");
+        }
+        finally
+        {
+            ClipboardHelpers.Clear();
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task VerifyOverwriteDialogCancel()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("stohs-audit-overwrite-");
+        try
+        {
+            string existing = Path.Combine(directory.FullName, "original.png");
+            File.WriteAllText(existing, "do not overwrite");
+            File.WriteAllText(Path.Combine(directory.FullName, "other.png"), "do not overwrite either");
+            Stohs.FileExistWindow window = new(existing);
+            try
+            {
+                window.Show();
+                window.FindControl<TextBox>("NewNameTextBox")!.Text = "other";
+                typeof(Stohs.FileExistWindow).GetMethod("UseNewFileName", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(window, null);
+                if (window.FilePath.Length != 0 || !window.IsVisible)
+                    throw new InvalidOperationException("An existing alternate filename was accepted.");
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            if (window.FilePath.Length != 0)
+                throw new InvalidOperationException("Closing the dialog authorized overwriting an existing file.");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+        return Task.CompletedTask;
     }
 
     private static T Require<T>(T? value, string message) where T : class =>

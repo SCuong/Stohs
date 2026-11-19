@@ -31,7 +31,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using SkiaSharp;
 using AvaloniaBitmap = Avalonia.Media.Imaging.Bitmap;
 
 namespace Stohs.HelpersLib;
@@ -115,25 +114,17 @@ internal static class AvaloniaClipboard
         };
     });
 
-    public static SKBitmap GetImage() => DesktopServices.Run(async () =>
+    public static byte[] GetPng() => DesktopServices.Run(() =>
+        Clipboard.TryGetValueAsync(DataFormat.CreateBytesPlatformFormat(OperatingSystem.IsWindows() ? "PNG" : "image/png")));
+
+    public static byte[] GetBitmapAsPng() => DesktopServices.Run(async () =>
     {
-        byte[] png = await Clipboard.TryGetValueAsync(DataFormat.CreateBytesPlatformFormat(OperatingSystem.IsWindows() ? "PNG" : "image/png"));
-        SKBitmap image = DecodeImage(png);
-        if (image != null) return image;
         using AvaloniaBitmap bitmap = await Clipboard.TryGetBitmapAsync();
         if (bitmap == null) return null;
         using MemoryStream stream = new();
         bitmap.Save(stream, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
-        stream.Position = 0;
-        return SkiaImageHelpers.Decode(stream);
+        return stream.ToArray();
     });
-
-    public static SKBitmap DecodeImage(byte[] bytes)
-    {
-        if (bytes == null) return null;
-        try { return SkiaImageHelpers.ByteArrayToBitmap(bytes); }
-        catch (InvalidDataException exception) { DebugHelper.WriteException(exception); return null; }
-    }
 
     public static ClipboardData Capture() => DesktopServices.Run(async () =>
     {

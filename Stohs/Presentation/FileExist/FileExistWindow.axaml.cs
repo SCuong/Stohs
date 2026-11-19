@@ -94,10 +94,12 @@ public partial class FileExistWindow : Window
         }
 
         string newName = NewNameTextBox.Text ?? string.Empty;
+        string newFileName = GetNewFileName();
         NewNameButton.IsEnabled = !string.IsNullOrEmpty(newName) &&
-            !newName.Equals(_originalFileName, StringComparison.OrdinalIgnoreCase);
-        NewNameFileText.Text = GetNewFileName();
-        ToolTip.SetTip(NewNameFileText, GetNewFileName());
+            !newName.Equals(_originalFileName, StringComparison.OrdinalIgnoreCase) &&
+            !File.Exists(Path.Combine(Path.GetDirectoryName(_originalFilePath)!, newFileName));
+        NewNameFileText.Text = newFileName;
+        ToolTip.SetTip(NewNameFileText, newFileName);
     }
 
     private void UseNewFileName()
@@ -105,8 +107,12 @@ public partial class FileExistWindow : Window
         string newFileName = GetNewFileName();
         if (!string.IsNullOrEmpty(newFileName))
         {
-            FilePath = Path.Combine(Path.GetDirectoryName(_originalFilePath)!, newFileName);
-            Close();
+            string newFilePath = Path.Combine(Path.GetDirectoryName(_originalFilePath)!, newFileName);
+            if (!File.Exists(newFilePath))
+            {
+                FilePath = newFilePath;
+                Close();
+            }
         }
     }
 

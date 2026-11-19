@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\Stohs.PhotoEditor\Stohs.PhotoEditor.csproj" />
+    <ProjectReference Include="..\..\Stohs\Stohs.csproj" />
   </ItemGroup>
 </Project>

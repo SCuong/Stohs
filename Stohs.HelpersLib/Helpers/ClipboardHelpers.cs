@@ -155,19 +155,27 @@ namespace Stohs.HelpersLib
         {
             try
             {
-                Bitmap image = AvaloniaClipboard.GetImage();
+                Bitmap image = DecodeClipboardImage(AvaloniaClipboard.GetPng()) ??
+                    DecodeClipboardImage(AvaloniaClipboard.GetBitmapAsPng());
                 if (image != null) return image;
                 ClipboardData data = CaptureData();
                 foreach (string format in new[] { FORMAT_PNG, "image/png", FORMAT_17, ClipboardDataFormats.Dib })
                 {
                     if (data.GetData(format) is not byte[] bytes) continue;
-                    image = format is FORMAT_PNG or "image/png" ? AvaloniaClipboard.DecodeImage(bytes) :
+                    image = format is FORMAT_PNG or "image/png" ? DecodeClipboardImage(bytes) :
                         ClipboardHelpersEx.ImageFromClipboardDib(bytes);
                     if (image != null) return image;
                 }
             }
             catch (Exception e) { DebugHelper.WriteException(e, "Clipboard get image failed."); }
             return null;
+        }
+
+        private static Bitmap DecodeClipboardImage(byte[] bytes)
+        {
+            if (bytes == null) return null;
+            try { return SkiaImageHelpers.ByteArrayToBitmap(bytes); }
+            catch (InvalidDataException exception) { DebugHelper.WriteException(exception); return null; }
         }
 
         public static Bitmap GetImageAlternative2() => GetImage();
