@@ -1,0 +1,52 @@
+name: Stohs audit verification
+
+on:
+  push:
+    branches: [codex/stohs-audit-9249760-ci]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and test translation tools
+        run: |
+          dotnet build Stohs.sln -c Release -p:Platform=x64
+          ./Scripts/Test-ResxTools.ps1
+
+      - name: Verify the Windows desktop
+        timeout-minutes: 19
+        run: |
+          $exe = (Resolve-Path 'Stohs/bin/Release/win-x64/Stohs.exe').Path
+          $report = Join-Path $PWD 'artifacts/tests/audit-ci'
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/ui-smoke.ps1 -Exe $exe -OutDir "$report/ui"
+          if ($LASTEXITCODE) { throw 'The desktop smoke test could not initialize a portable profile.' }
+
+          $configPath = Join-Path (Split-Path -Parent $exe) 'Stohs/ApplicationConfig.json'
+          $settings = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+          $settings.ShowStartScreen = $false
+          $settings.Language = 'English'
+          $settings.AutoCheckUpdate = $false
+          $settings.DefaultTaskSettings.AfterCaptureJob = 'CopyImageToClipboard, SaveImageToFile'
+          $settings | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $configPath -Encoding utf8
+
+          $failed = @()
+          foreach ($test in @('removed-capture-features', 'simplified-ui-smoke', 'region-capture-smoke', 'region-capture-reuse-smoke', 'after-capture-copy-regression')) {
+            powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "tests/$test.ps1" -Exe $exe -OutDir "$report/$test"
+            if ($LASTEXITCODE) { $failed += $test }
+          }
+          if ($failed) { throw "Regression failures: $($failed -join ', ')" }
+
+      - name: Upload desktop test summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-test-summaries
+          path: artifacts/tests/audit-ci/**/summary.txt
+          if-no-files-found: ignore
+
