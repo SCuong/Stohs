@@ -50,3 +50,33 @@ jobs:
           path: artifacts/tests/audit-ci/**/summary.txt
           if-no-files-found: ignore
 
+
+  reproduce:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and run focused Release regressions
+        run: |
+          $checks = @(
+            @{ Project = 'AuditPhotoEditor'; Case = 'duplicate-masks' },
+            @{ Project = 'AuditPhotoEditor'; Case = 'disabled-preview' },
+            @{ Project = 'AuditWorker'; Case = 'locked-delete' }
+          )
+          foreach ($project in ($checks.Project | Select-Object -Unique)) {
+            dotnet build "tests/$project/$project.csproj" -c Release -p:Platform=x64
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $assets = Get-Content Stohs/obj/project.assets.json -Raw | ConvertFrom-Json
+          $assets.libraries.PSObject.Properties.Name | Where-Object { $_ -match '^(Avalonia(|\..+)|SkiaSharp(|\..+)|Vortice\..+)/' } | Sort-Object
+          $failed = @()
+          foreach ($check in $checks) {
+            Write-Host "Running $($check.Case)"
+            dotnet run --project "tests/$($check.Project)/$($check.Project).csproj" --no-build -c Release -p:Platform=x64 -- $check.Case
+            if ($LASTEXITCODE) { $failed += $check.Case }
+          }
+          if ($failed) { throw "Focused regressions failed: $($failed -join ', ')" }

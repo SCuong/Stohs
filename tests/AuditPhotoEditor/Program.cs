@@ -1,0 +1,168 @@
+using System.Reflection;
+using Avalonia.Threading;
+using SkiaSharp;
+using Stohs.AvaloniaUI.Integration;
+using Stohs.PhotoEditor.Core;
+using Stohs.PhotoEditor.Imaging;
+using Stohs.PhotoEditor.Integration;
+using Stohs.PhotoEditor.UI;
+using Stohs.PhotoEditor.UI.Commands;
+
+internal static class Program
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        (string Name, Func<Task> Test)[] tests =
+        [
+            ("duplicate-masks", DuplicateMasksAsync),
+            ("disabled-preview", DisabledPreviewAsync)
+        ];
+        if (args.Length > 1 || args.Length == 1 && !tests.Any(test => test.Name == args[0]))
+        {
+            Console.Error.WriteLine("Expected zero arguments or one of: duplicate-masks, disabled-preview.");
+            return 2;
+        }
+
+        AvaloniaBootstrapper.EnsureInitialized();
+        DispatcherFrame frame = new();
+        int exitCode = 0;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                foreach (var test in tests.Where(test => args.Length == 0 || test.Name == args[0]))
+                {
+                    try
+                    {
+                        await test.Test();
+                        Console.WriteLine($"PASS {test.Name}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"FAIL {test.Name}: {ex}");
+                        exitCode = 1;
+                    }
+                }
+            }
+            finally
+            {
+                frame.Continue = false;
+            }
+        });
+        Dispatcher.UIThread.PushFrame(frame);
+        return exitCode;
+    }
+
+    private static async Task DuplicateMasksAsync()
+    {
+        PhotoEditorWindow window = new(new PhotoEditorServices());
+        string project = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ImageIO.ProjectExtension);
+        try
+        {
+            PhotoDocument source = new(8, 8);
+            source.SetSelection(MaskOps.FromRect(source.Bounds, source.Width, source.Height));
+            source.Channels.Add(new AlphaChannel("Saved selection", PixelSurface.CreateMask(8, 8, 71)));
+            window.OpenDocument(source);
+            DocumentView sourceView = Require(window.View, "Source did not open.");
+
+            window.Execute("image.duplicate");
+            PhotoDocument duplicate = Require(window.Document, "Duplicate did not open.");
+            if (ReferenceEquals(source, duplicate) || window.Views.Count != 2)
+                throw new InvalidOperationException("Image > Duplicate did not add a separate tab.");
+
+            PixelSurface selection = Require(duplicate.Selection, "Duplicate lost its selection.");
+            PixelSurface channel = duplicate.Channels.Single().Mask;
+            if (MaskOps.Get(selection, 1, 1) != 255 || MaskOps.Get(channel, 1, 1) != 71)
+                throw new InvalidOperationException("Duplicate had incorrect masks before closing the source.");
+
+            if (!await window.CloseViewAsync(sourceView))
+                throw new InvalidOperationException("Source tab did not close.");
+            Console.WriteLine($"Duplicate after source close: selection disposed={selection.IsDisposed}, channel disposed={channel.IsDisposed}");
+
+            ImageIO.Save(duplicate, project);
+            using PhotoDocument reloaded = ImageIO.Open(project);
+            if (MaskOps.Get(Require(reloaded.Selection, "Saved project lost its selection."), 1, 1) < 254 ||
+                Math.Abs(MaskOps.Get(reloaded.Channels.Single().Mask, 1, 1) - 71) > 1)
+            {
+                throw new InvalidOperationException("Saved project mask pixels did not survive the round trip.");
+            }
+        }
+        finally
+        {
+            window.Close();
+            File.Delete(project);
+        }
+    }
+
+    private static async Task DisabledPreviewAsync()
+    {
+        PhotoEditorWindow window = new(new PhotoEditorServices());
+        try
+        {
+            PhotoDocument doc = new(8, 8, background: SKColors.White);
+            window.OpenDocument(doc);
+            RasterLayer layer = Require(doc.ActiveLayer as RasterLayer, "Raster layer did not open.");
+            PreviewSession preview = new(window, layer, 0);
+            try
+            {
+                TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                using ManualResetEventSlim release = new();
+                SKBitmap Red(SKBitmap input)
+                {
+                    SKBitmap output = ImageOps.CreateBitmap(input.Width, input.Height);
+                    output.Erase(SKColors.Red);
+                    return output;
+                }
+                SKBitmap Filter(SKBitmap input)
+                {
+                    started.TrySetResult();
+                    if (!release.Wait(Timeout))
+                        throw new TimeoutException("Filter did not receive the release signal.");
+                    return Red(input);
+                }
+
+                preview.Preview(Red);
+                using CancellationTokenSource deadline = new(Timeout);
+                while (layer.Surface.Bitmap.GetPixel(1, 1) != SKColors.Red)
+                    await Task.Delay(20, deadline.Token);
+                preview.Restore();
+                if (layer.Surface.Bitmap.GetPixel(1, 1) != SKColors.White)
+                    throw new InvalidOperationException("Preview control could not restore the original pixel.");
+
+                // Start the same worker the debounce tick starts and hold it through the checkbox handler.
+                MethodInfo run = Require(typeof(PreviewSession).GetMethod("RunAsync", BindingFlags.NonPublic | BindingFlags.Instance),
+                    "PreviewSession.RunAsync was not found.");
+                Task worker = Require((Task?)run.Invoke(preview, [(Func<SKBitmap, SKBitmap>)Filter]), "Preview worker did not return a task.");
+                try
+                {
+                    await started.Task.WaitAsync(Timeout);
+                    preview.PreviewEnabled = false;
+                    preview.Preview(Filter);
+                }
+                finally
+                {
+                    release.Set();
+                    await worker.WaitAsync(Timeout);
+                }
+
+                SKColor actual = layer.Surface.Bitmap.GetPixel(1, 1);
+                if (actual != SKColors.White)
+                    throw new InvalidOperationException($"Preview was unchecked but the raster changed from {SKColors.White} to {actual}.");
+            }
+            finally
+            {
+                preview.Cancel();
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static T Require<T>(T? value, string message) where T : class =>
+        value ?? throw new InvalidOperationException(message);
+}
