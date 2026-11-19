@@ -51,7 +51,7 @@ namespace Stohs.ImageEffectsLib
                         result = effect.Apply(previous);
                         if (!ReferenceEquals(previous, result))
                         {
-                            previous.Dispose();
+                            previous?.Dispose();
                         }
 
                         if (result == null)

@@ -28,6 +28,7 @@ using Newtonsoft.Json;
 using Stohs.HelpersLib;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Stohs.HistoryLib
 {
@@ -215,6 +216,32 @@ WHERE Id = @Id;";
             {
                 Append(items);
             }
+        }
+
+        public void RestoreFromBackup(string backupPath)
+        {
+            using SqliteConnection source = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = backupPath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString());
+            source.Open();
+            using (SqliteCommand cmd = source.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA quick_check;";
+                if (!string.Equals(cmd.ExecuteScalar() as string, "ok", StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("The history backup failed SQLite integrity checks.");
+                }
+
+                cmd.CommandText = "SELECT Id, FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags FROM History LIMIT 0;";
+                using SqliteDataReader reader = cmd.ExecuteReader();
+            }
+
+            using SqliteConnection destination = new(new SqliteConnectionStringBuilder { DataSource = FilePath }.ToString());
+            destination.Open();
+            source.BackupDatabase(destination);
         }
 
         public void Dispose()

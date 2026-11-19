@@ -155,13 +155,13 @@ namespace Stohs.HelpersLib
         {
             try
             {
-                byte[] png = AvaloniaClipboard.GetImage();
-                if (png != null) return SkiaImageHelpers.ByteArrayToBitmap(png);
+                Bitmap image = AvaloniaClipboard.GetImage();
+                if (image != null) return image;
                 ClipboardData data = CaptureData();
                 foreach (string format in new[] { FORMAT_PNG, "image/png", FORMAT_17, ClipboardDataFormats.Dib })
                 {
                     if (data.GetData(format) is not byte[] bytes) continue;
-                    Bitmap image = format is FORMAT_PNG or "image/png" ? SkiaImageHelpers.ByteArrayToBitmap(bytes) :
+                    image = format is FORMAT_PNG or "image/png" ? AvaloniaClipboard.DecodeImage(bytes) :
                         ClipboardHelpersEx.ImageFromClipboardDib(bytes);
                     if (image != null) return image;
                 }

@@ -237,9 +237,12 @@ namespace Stohs.ImageEditor.Presentation.ViewModels
 
         private async Task SaveAndCloseAfterConfirmationAsync()
         {
-            await RequestSaveAsync();
+            string? savedPath = await RequestSaveAsync();
             CloseModal();
-            CloseRequested?.Invoke(this, EventArgs.Empty);
+            if (!string.IsNullOrEmpty(savedPath))
+            {
+                CloseRequested?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         // Export events
@@ -1293,7 +1296,7 @@ namespace Stohs.ImageEditor.Presentation.ViewModels
         {
             string? savedPath = await RequestSaveAsync();
             ShowSaveNotification(savedPath, EditorIcons.ActionSave);
-            CloseAfterTaskActionIfEnabled();
+            if (!string.IsNullOrEmpty(savedPath)) CloseAfterTaskActionIfEnabled();
         }
 
         [RelayCommand(CanExecute = nameof(CanSaveAs))]
@@ -1301,7 +1304,7 @@ namespace Stohs.ImageEditor.Presentation.ViewModels
         {
             string? savedPath = await RequestSaveAsAsync();
             ShowSaveNotification(savedPath, EditorIcons.ActionSaveAs);
-            CloseAfterTaskActionIfEnabled();
+            if (!string.IsNullOrEmpty(savedPath)) CloseAfterTaskActionIfEnabled();
         }
 
         [RelayCommand(CanExecute = nameof(CanPrint))]

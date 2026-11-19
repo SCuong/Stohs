@@ -142,25 +142,27 @@ namespace Stohs.ScreenCaptureLib
             frameCount = (int)(fps * durationSeconds);
         }
 
-        public void StartRecording()
+        public bool StartRecording()
         {
-            if (!IsRecording)
-            {
-                IsRecording = true;
-                stopRequested = false;
+            if (IsRecording) return false;
 
+            IsRecording = true;
+            stopRequested = false;
+            try
+            {
                 if (OutputType == ScreenRecordOutput.FFmpeg)
                 {
-                    ffmpeg.Run(Options.GetFFmpegCommands());
+                    return ffmpeg.Run(Options.GetFFmpegCommands());
                 }
-                else
-                {
-                    OnRecordingStarted();
-                    RecordUsingCache();
-                }
-            }
 
-            IsRecording = false;
+                OnRecordingStarted();
+                RecordUsingCache();
+                return true;
+            }
+            finally
+            {
+                IsRecording = false;
+            }
         }
 
         private void RecordUsingCache()

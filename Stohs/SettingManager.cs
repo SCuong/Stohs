@@ -640,12 +640,40 @@ namespace Stohs
         {
             try
             {
-                HistoryClose();
-
-                ZipManager.Extract(archivePath, AppPaths.PersonalFolder, true, entry =>
+                DirectoryInfo staging = Directory.CreateTempSubdirectory("stohs-history-");
+                try
                 {
-                    return FileHelpers.CheckExtension(entry.Name, new string[] { "json", "xml" });
-                }, 1_000_000_000);
+                    string historyBackup = Path.Combine(staging.FullName, AppPaths.HistoryFileName);
+                    if (AppPaths.HistoryFilePath != null)
+                    {
+                        ZipManager.Extract(archivePath, staging.FullName, true,
+                            entry => entry.FullName == AppPaths.HistoryFileName, 1_000_000_000);
+                    }
+
+                    lock (historyLock)
+                    {
+                        HistoryCloseCore();
+                        try
+                        {
+                            ZipManager.Extract(archivePath, AppPaths.PersonalFolder, true,
+                                entry => FileHelpers.CheckExtension(entry.Name, new string[] { "json", "xml" }), 1_000_000_000);
+                        }
+                        finally
+                        {
+                            HistoryConnect();
+                        }
+
+                        if (File.Exists(historyBackup))
+                        {
+                            EnsureHistoryManager().RestoreFromBackup(historyBackup);
+                        }
+                    }
+                }
+                finally
+                {
+                    try { staging.Delete(recursive: true); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DebugHelper.WriteException(e); }
+                }
 
                 return true;
             }
@@ -653,10 +681,6 @@ namespace Stohs
             {
                 DebugHelper.WriteException(e);
                 MessageBox.Show(string.Format(Strings.SettingManager_ImportBackupError, e), Strings.SettingManager_ErrorTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                HistoryConnect();
             }
 
             return false;

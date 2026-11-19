@@ -261,6 +261,9 @@ namespace Stohs
 
             _ = Task.Run(async () =>
             {
+                string recordingPath = null;
+                string encodedPath = null;
+                bool preserveRecording = false;
                 try
                 {
                     string extension;
@@ -268,7 +271,7 @@ namespace Stohs
                     {
                         extension = "gif";
                     }
-                    else if (useNative || taskSettings.CaptureSettings.ScreenRecordTwoPassEncoding)
+                    else if (useNative)
                     {
                         extension = "mp4";
                     }
@@ -279,9 +282,9 @@ namespace Stohs
                     string screenshotsFolder = TaskHelpers.GetScreenshotsFolder(taskSettings, metadata);
                     string fileName = TaskHelpers.GetFileName(taskSettings, extension, metadata);
                     string requestedPath = Path.Combine(screenshotsFolder, fileName);
-                    bool nativeOverwriteCandidate = useNative && File.Exists(requestedPath);
+                    bool overwriteCandidate = File.Exists(requestedPath);
                     path = TaskHelpers.HandleExistsFile(requestedPath, taskSettings);
-                    bool replaceNativeOutput = nativeOverwriteCandidate && string.Equals(path, requestedPath, StringComparison.OrdinalIgnoreCase);
+                    bool replaceExisting = overwriteCandidate && string.Equals(path, requestedPath, StringComparison.OrdinalIgnoreCase);
 
                     if (string.IsNullOrEmpty(path))
                     {
@@ -289,15 +292,19 @@ namespace Stohs
                     }
                     else if (!useNative)
                     {
-                        concatPath = FileHelpers.AppendTextToFileName(path, "-concat");
-                        FileHelpers.DeleteFile(concatPath);
-                        tempPath = FileHelpers.AppendTextToFileName(path, "-temp");
-                        FileHelpers.DeleteFile(tempPath);
+                        recordingPath = CreateRecordingPath(path);
+                        if (taskSettings.CaptureSettings.ScreenRecordTwoPassEncoding)
+                        {
+                            recordingPath = Path.ChangeExtension(recordingPath, ".mp4");
+                            encodedPath = FileHelpers.AppendTextToFileName(CreateRecordingPath(path), "-encoded");
+                        }
+                        concatPath = FileHelpers.AppendTextToFileName(recordingPath, "-concat");
+                        tempPath = FileHelpers.AppendTextToFileName(recordingPath, "-temp");
                     }
 
                     if (useNative && !abortRequested)
                     {
-                        abortRequested = await RecordNativeAsync(path, captureWindow, taskSettings, replaceNativeOutput, isGif);
+                        abortRequested = await RecordNativeAsync(path, captureWindow, taskSettings, replaceExisting, isGif);
                     }
 
                     while (!useNative && !abortRequested && (recordForm.Status == ScreenRecordingStatus.Waiting || recordForm.Status == ScreenRecordingStatus.Paused))
@@ -330,16 +337,16 @@ namespace Stohs
                         {
                             screenRecorder?.Dispose();
                             screenRecorder = null;
-                            FileHelpers.DeleteFile(path);
+                            FileHelpers.DeleteFile(recordingPath);
                             FileHelpers.DeleteFile(concatPath);
                             FileHelpers.DeleteFile(tempPath);
                         }
 
                         if (recordForm.Status == ScreenRecordingStatus.Waiting || recordForm.Status == ScreenRecordingStatus.Paused)
                         {
-                            if (recordForm.Status == ScreenRecordingStatus.Paused && File.Exists(path))
+                            if (recordForm.Status == ScreenRecordingStatus.Paused && File.Exists(recordingPath))
                             {
-                                FileHelpers.RenameFile(path, concatPath);
+                                File.Move(recordingPath, concatPath);
                             }
 
                             recordForm.ChangeState(ScreenRecordState.AfterStart);
@@ -353,7 +360,7 @@ namespace Stohs
                                 FFmpeg = taskSettings.CaptureSettings.FFmpegOptions,
                                 FPS = fps,
                                 Duration = duration,
-                                OutputPath = path,
+                                OutputPath = recordingPath,
                                 CaptureArea = captureRectangle,
                                 DrawCursor = taskSettings.CaptureSettings.ScreenRecordShowCursor
                             };
@@ -371,7 +378,11 @@ namespace Stohs
                             {
                                 if (recordForm.Status != ScreenRecordingStatus.Aborted && recordForm.Status != ScreenRecordingStatus.Stopped)
                                 {
-                                    screenRecorder.StartRecording();
+                                    bool recorded = screenRecorder.StartRecording();
+                                    if (!recorded && !recordForm.RestartRequested)
+                                    {
+                                        abortRequested = true;
+                                    }
                                 }
                             }
                             recordForm.ChangeState(ScreenRecordState.RecordingEnd);
@@ -389,13 +400,41 @@ namespace Stohs
 
                         TaskHelpers.PlayNotificationSoundAsync(NotificationSound.ActionCompleted, taskSettings);
 
-                        if (File.Exists(concatPath))
+                        if (!abortRequested && File.Exists(concatPath))
                         {
                             using (FFmpegCLIManager ffmpeg = new FFmpegCLIManager(taskSettings.CaptureSettings.FFmpegOptions.FFmpegPath))
                             {
                                 ffmpeg.ShowError = true;
-                                ffmpeg.ConcatenateVideos(new string[] { concatPath, path }, tempPath, true);
-                                FileHelpers.RenameFile(tempPath, path);
+                                if (ffmpeg.ConcatenateVideos(new string[] { concatPath, recordingPath }, tempPath, true))
+                                {
+                                    File.Move(tempPath, recordingPath);
+                                }
+                                else
+                                {
+                                    abortRequested = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!useNative && !abortRequested)
+                    {
+                        abortRequested = !File.Exists(recordingPath);
+                        if (!abortRequested && encodedPath != null)
+                        {
+                            recordForm.ChangeState(ScreenRecordState.Encoding);
+                            abortRequested = taskSettings.CaptureSettings.FFmpegOptions.VideoCodec == FFmpegVideoCodec.gif
+                                ? !screenRecorder.FFmpegEncodeAsGIF(recordingPath, encodedPath)
+                                : !screenRecorder.FFmpegEncodeVideo(recordingPath, encodedPath);
+                        }
+
+                        if (!abortRequested)
+                        {
+                            string completedPath = encodedPath ?? recordingPath;
+                            try { File.Move(completedPath, path, replaceExisting); }
+                            catch (Exception e)
+                            {
+                                preserveRecording = true;
+                                throw new IOException($"The completed recording is available at '{completedPath}'.", e);
                             }
                         }
                     }
@@ -403,18 +442,8 @@ namespace Stohs
                 catch (Exception e)
                 {
                     DebugHelper.WriteException(e);
-                    if (useNative)
-                    {
-                        abortRequested = true;
-                        recordForm.InvokeSafe(() => MessageBox.Show(e.Message, "Stohs", MessageBoxButtons.OK, MessageBoxIcon.Error));
-                    }
-                }
-
-                if (!useNative && taskSettings.CaptureSettings.ScreenRecordTwoPassEncoding && !abortRequested && screenRecorder != null && File.Exists(path))
-                {
-                    recordForm.ChangeState(ScreenRecordState.Encoding);
-
-                    path = ProcessTwoPassEncoding(path, metadata, taskSettings);
+                    abortRequested = true;
+                    recordForm.InvokeSafe(() => MessageBox.Show(e.Message, "Stohs", MessageBoxButtons.OK, MessageBoxIcon.Error));
                 }
 
                 if (recordForm != null)
@@ -438,9 +467,13 @@ namespace Stohs
                     nativeRecorder = null;
                 }
 
-                if (abortRequested && !useNative)
+                if (!preserveRecording || encodedPath != null)
                 {
-                    FileHelpers.DeleteFile(path);
+                    FileHelpers.DeleteFile(recordingPath);
+                }
+                if (!preserveRecording)
+                {
+                    FileHelpers.DeleteFile(encodedPath);
                 }
 
                 FileHelpers.DeleteFile(concatPath);
@@ -484,11 +517,14 @@ namespace Stohs
             });
         }
 
+        private static string CreateRecordingPath(string path) =>
+            FileHelpers.AppendTextToFileName(path, $"-recording-{Guid.NewGuid():N}");
+
         private static async Task<bool> RecordNativeAsync(string path, IntPtr captureWindow, TaskSettings settings, bool replaceExisting, bool isGif)
         {
             // HandleExistsFile has already applied the user's overwrite policy. Commit a completed
             // recording afterward so aborts, restarts and startup errors preserve an existing file.
-            string recordingPath = Path.Combine(Path.GetDirectoryName(path), $"{Path.GetFileNameWithoutExtension(path)}-recording-{Guid.NewGuid():N}{Path.GetExtension(path)}");
+            string recordingPath = CreateRecordingPath(path);
             while (true)
             {
                 bool completed = false;
@@ -617,32 +653,5 @@ namespace Stohs
             recordForm.ChangeStateProgress(progress);
         }
 
-        private static string ProcessTwoPassEncoding(string input, TaskMetadata metadata, TaskSettings taskSettings, bool deleteInputFile = true)
-        {
-            string screenshotsFolder = TaskHelpers.GetScreenshotsFolder(taskSettings, metadata);
-            string fileName = TaskHelpers.GetFileName(taskSettings, taskSettings.CaptureSettings.FFmpegOptions.Extension, metadata);
-            string output = Path.Combine(screenshotsFolder, fileName);
-
-            try
-            {
-                if (taskSettings.CaptureSettings.FFmpegOptions.VideoCodec == FFmpegVideoCodec.gif)
-                {
-                    screenRecorder.FFmpegEncodeAsGIF(input, output);
-                }
-                else
-                {
-                    screenRecorder.FFmpegEncodeVideo(input, output);
-                }
-            }
-            finally
-            {
-                if (deleteInputFile && !input.Equals(output, StringComparison.OrdinalIgnoreCase) && File.Exists(input))
-                {
-                    File.Delete(input);
-                }
-            }
-
-            return output;
-        }
     }
 }

@@ -100,7 +100,8 @@ public sealed class PreviewSession
     {
         try
         {
-            using SKBitmap input = ImageOps.Crop(_backup, _region);
+            using SKBitmap? input = CopyBackupRegion();
+            if (input == null) return null;
             SKBitmap output = filter(input);
             if (output.Width != input.Width || output.Height != input.Height || output.ColorType != SKColorType.Bgra8888 || output.AlphaType != SKAlphaType.Premul)
             {
@@ -110,11 +111,19 @@ public sealed class PreviewSession
                 output.Dispose();
                 output = converted;
             }
-            return output;
+            return ReferenceEquals(output, input) ? output.Copy() : output;
         }
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    private SKBitmap? CopyBackupRegion()
+    {
+        lock (_backup)
+        {
+            return _backup.Handle == IntPtr.Zero ? null : ImageOps.Crop(_backup, _region);
         }
     }
 
@@ -177,7 +186,7 @@ public sealed class PreviewSession
             WriteBack(result);
             result.Dispose();
         }
-        _backup.Dispose();
+        lock (_backup) _backup.Dispose();
         _editor.Commit(historyName);
     }
 
@@ -187,6 +196,6 @@ public sealed class PreviewSession
         _version++;
         _finished = true;
         Restore();
-        _backup.Dispose();
+        lock (_backup) _backup.Dispose();
     }
 }

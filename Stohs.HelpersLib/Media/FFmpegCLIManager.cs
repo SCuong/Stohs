@@ -279,7 +279,7 @@ namespace Stohs.HelpersLib
             return devices;
         }
 
-        public void ConcatenateVideos(string[] inputFiles, string outputFile, bool autoDeleteInputFiles = false)
+        public bool ConcatenateVideos(string[] inputFiles, string outputFile, bool autoDeleteInputFiles = false)
         {
             string listFile = outputFile + ".txt";
             string contents = string.Join(Environment.NewLine, inputFiles.Select(inputFile => $"file '{inputFile}'"));
@@ -299,6 +299,8 @@ namespace Stohs.HelpersLib
                         }
                     }
                 }
+
+                return result;
             }
             finally
             {

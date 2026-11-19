@@ -1454,8 +1454,7 @@ namespace Stohs
                         newFilePath = Path.Combine(screenshotsFolder, fileName);
                     }
 
-                    SkiaImageHelpers.SaveImage(img, newFilePath);
-                    return newFilePath;
+                    return SkiaImageHelpers.SaveImage(img, newFilePath) ? newFilePath : null;
                 },
                 SaveImageAsRequested = (skBitmap, newFilePath) =>
                 {

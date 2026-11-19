@@ -41,6 +41,8 @@ finally
     directory.Delete();
 }
 
+await AuditChecks.RunAsync();
+
 static async Task<WorkerTask> RunCleanupAsync(string path)
 {
     TaskSettings settings = new()
