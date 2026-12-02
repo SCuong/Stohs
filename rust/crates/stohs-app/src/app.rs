@@ -239,7 +239,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
     #[cfg(feature = "sqlite")]
     if let Some(ref store) = history_store
-        && let Ok(items) = store.recent(100)
+        && let Ok(items) = store.list_recent(100)
     {
         initial_view.history_items = items;
     }
@@ -839,7 +839,7 @@ fn handle_ui_command(
         #[cfg(feature = "sqlite")]
         UiCommand::RefreshHistory => {
             if let Some(ref mut store) = history_store
-                && let Ok(items) = store.recent(100)
+                && let Ok(items) = store.list_recent(100)
             {
                 bridge.borrow_mut().view.history_items = items;
                 main_win.request_repaint();
@@ -1222,6 +1222,15 @@ unsafe extern "system" fn ctrl_wnd_proc(
     // SAFETY: Reads `ControllerState` pointer attached to `hwnd`.
     let sp = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ControllerState;
     if !sp.is_null() {
+        if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+            // SAFETY: Reclaims owned `ControllerState` once on teardown with no live `&mut` alias.
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                drop(Box::from_raw(sp));
+            }
+            // SAFETY: Standard Win32 fallback.
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        }
         // SAFETY: Single GUI thread owns `sp`.
         let st = unsafe { &mut *sp };
         if msg == WM_HOTKEY {
@@ -1248,13 +1257,6 @@ unsafe extern "system" fn ctrl_wnd_proc(
         if st.taskbar_created_msg != 0 && msg == st.taskbar_created_msg {
             st.pending_taskbar_recreate = true;
             return LRESULT(0);
-        }
-        if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
-            // SAFETY: Reclaims owned `ControllerState` once on teardown.
-            unsafe {
-                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                drop(Box::from_raw(sp));
-            }
         }
     }
     // SAFETY: Standard Win32 fallback.

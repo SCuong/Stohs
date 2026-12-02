@@ -408,7 +408,7 @@ fn process_captured_image(
         let mut item = HistoryItem::new_image(&saved_name, p.to_string_lossy(), &now_str);
         #[cfg(feature = "sqlite")]
         if let Some(ref mut store) = env.history_store
-            && let Ok(id) = store.insert(&item)
+            && let Ok(id) = store.insert(&mut item)
         {
             item.id = id;
             history_id = Some(id);

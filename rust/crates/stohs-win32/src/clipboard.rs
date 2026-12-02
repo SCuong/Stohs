@@ -15,7 +15,7 @@ use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::core::PCWSTR;
 
 use crate::raii::{ClipboardGuard, OwnedHGlobal, last_win32_error};
-use crate::single_instance::to_wide;
+use crate::single_instance::{to_wide, wide_as_le_bytes};
 use crate::{Win32Error, Win32Result};
 
 const CF_UNICODETEXT: u32 = 13;
@@ -78,8 +78,7 @@ pub fn set_clipboard_text(owner: HWND, text: &str) -> Win32Result<()> {
         return Err(Win32Error::NullClipboardOwner);
     }
     let wide = to_wide(text);
-    // SAFETY: Reinterprets UTF-16 slice as immutable byte slice of `wide.len() * 2` bytes.
-    let bytes = unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2) };
+    let bytes = wide_as_le_bytes(&wide);
     let _guard = open_clipboard_with_retry(owner)?;
     // SAFETY: Clipboard is exclusively opened on this thread.
     unsafe {
@@ -200,6 +199,12 @@ fn parse_dib_to_rgba(dib: &[u8]) -> Win32Result<RgbaImage> {
         return Err(Win32Error::CaptureFailed("clipboard DIB too small".into()));
     }
     let header_size = u32::from_le_bytes([dib[0], dib[1], dib[2], dib[3]]) as usize;
+    if header_size < 40 || header_size > dib.len() {
+        return Err(Win32Error::CaptureFailed(format!(
+            "invalid DIB header size {header_size} (len {})",
+            dib.len()
+        )));
+    }
     let width = i32::from_le_bytes([dib[4], dib[5], dib[6], dib[7]]);
     let raw_height = i32::from_le_bytes([dib[8], dib[9], dib[10], dib[11]]);
     let bpp = u16::from_le_bytes([dib[14], dib[15]]);

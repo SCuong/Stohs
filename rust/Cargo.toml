@@ -12,8 +12,6 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-authors = ["Stohs Contributors"]
-rust-version = "1.95"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -34,7 +32,6 @@ bitflags = { version = "2", features = ["serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 egui = { version = "0.38.0", default-features = false }
 egui_kittest = "0.38.0"
-fontdue = "0.9"
 getrandom = "0.3"
 jpeg-encoder = "0.7"
 png = "0.18"

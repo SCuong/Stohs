@@ -77,7 +77,11 @@ impl BgraFrame {
         for row in 0..ch {
             let src_start = ((oy + row) * src_w + ox) * 4;
             let dst_start = row * cw * 4;
-            let src_slice = &self.bgra[src_start..src_start + cw * 4];
+            let Some(src_slice) = self.bgra.get(src_start..src_start + cw * 4) else {
+                return Err(Win32Error::CaptureFailed(
+                    "truncated BGRA source buffer".into(),
+                ));
+            };
             let dst_slice = &mut rgba[dst_start..dst_start + cw * 4];
             for (s, d) in src_slice
                 .as_chunks::<4>()

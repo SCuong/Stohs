@@ -9,7 +9,7 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::PCWSTR;
 
-use crate::single_instance::to_wide;
+use crate::single_instance::{to_wide, wide_as_le_bytes};
 use crate::{Win32Error, Win32Result};
 
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -65,12 +65,16 @@ pub fn set_autostart(enabled: bool, exe_path: &Path) -> Win32Result<()> {
         }
         let _guard = OwnedRegKey(hkey);
 
-        let cmd = format!("\"{}\" -silent", exe_path.display());
+        let disp = exe_path.display().to_string();
+        if disp.is_empty() || disp.contains('"') || disp.contains('\0') {
+            return Err(Win32Error::Win32 {
+                op: "SetAutostart",
+                detail: "invalid executable path characters".into(),
+            });
+        }
+        let cmd = format!("\"{disp}\" -silent");
         let cmd_wide = to_wide(&cmd);
-        // SAFETY: `cmd_wide` is null-terminated UTF-16; slice length in bytes matches REG_SZ.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(cmd_wide.as_ptr().cast::<u8>(), cmd_wide.len() * 2)
-        };
+        let bytes = wide_as_le_bytes(&cmd_wide);
         // SAFETY: Writes REG_SZ value `"Stohs"` into opened HKCU Run key.
         let set_res = unsafe {
             RegSetValueExW(

@@ -1196,11 +1196,22 @@ unsafe extern "system" fn host_wnd_proc(
         // SAFETY: Before `GWLP_USERDATA` attachment or after teardown.
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
-    // SAFETY: Single GUI thread owns `hwnd` and `sp`.
-    let st = unsafe { &mut *sp };
-
-    match msg {
-        WM_CLOSE => {
+    if msg == WM_NCDESTROY {
+        // SAFETY: Clear `GWLP_USERDATA` and drop `WindowHostState` once with zero live `&mut` aliases.
+        unsafe {
+            (*sp)
+                .closed_flag
+                .store(true, std::sync::atomic::Ordering::Release);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            drop(Box::from_raw(sp));
+        }
+        // SAFETY: Final OS cleanup.
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
+    if msg == WM_CLOSE {
+        let allow_destroy = {
+            // SAFETY: Single GUI thread owns `hwnd` and `sp`; borrow ends before `DestroyWindow`.
+            let st = unsafe { &mut *sp };
             if st.hide_on_close {
                 // SAFETY: Releases GPU buffers when minimized/closed to tray.
                 unsafe {
@@ -1210,15 +1221,45 @@ unsafe extern "system" fn host_wnd_proc(
                 st.renderer = None;
                 return LRESULT(0);
             }
-            if !st.app.on_close_requested() {
-                return LRESULT(0);
-            }
-            // SAFETY: Proceeds with window destruction.
+            st.app.on_close_requested()
+        };
+        if allow_destroy {
+            // SAFETY: No `&mut WindowHostState` reference is live across `DestroyWindow` -> `WM_NCDESTROY`.
             unsafe {
                 let _ = DestroyWindow(hwnd);
             }
-            LRESULT(0)
         }
+        return LRESULT(0);
+    }
+    if msg == WM_DPICHANGED {
+        let new_dpi = (wparam.0 & 0xFFFF) as u32;
+        if new_dpi > 0 {
+            // SAFETY: Single GUI thread owns `sp`; borrow ends before `SetWindowPos`.
+            unsafe { &mut *sp }.dpi_scale = new_dpi as f32 / 96.0;
+        }
+        // SAFETY: Win32 `WM_DPICHANGED` passes a valid `RECT` pointer in `lparam`.
+        let suggested = unsafe { &*(lparam.0 as *const RECT) };
+        // SAFETY: Applies OS-suggested physical window rect on DPI change.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
+                hwnd,
+                None,
+                suggested.left,
+                suggested.top,
+                suggested.right - suggested.left,
+                suggested.bottom - suggested.top,
+                windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER
+                    | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
+            );
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+        return LRESULT(0);
+    }
+
+    // SAFETY: Single GUI thread owns `hwnd` and `sp` (non-reentrant arms below).
+    let st = unsafe { &mut *sp };
+
+    match msg {
         WM_SIZE => {
             let w = (lparam.0 & 0xFFFF) as u32;
             let h = ((lparam.0 >> 16) & 0xFFFF) as u32;
@@ -1230,29 +1271,6 @@ unsafe extern "system" fn host_wnd_proc(
             }
             // SAFETY: Triggers immediate re-layout on resize.
             unsafe {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            LRESULT(0)
-        }
-        WM_DPICHANGED => {
-            let new_dpi = (wparam.0 & 0xFFFF) as u32;
-            if new_dpi > 0 {
-                st.dpi_scale = new_dpi as f32 / 96.0;
-            }
-            // SAFETY: Win32 `WM_DPICHANGED` passes a valid `RECT` pointer in `lparam`.
-            let suggested = unsafe { &*(lparam.0 as *const RECT) };
-            // SAFETY: Applies OS-suggested physical window rect on DPI change.
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
-                    hwnd,
-                    None,
-                    suggested.left,
-                    suggested.top,
-                    suggested.right - suggested.left,
-                    suggested.bottom - suggested.top,
-                    windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER
-                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
-                );
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
             LRESULT(0)
@@ -1430,17 +1448,6 @@ unsafe extern "system" fn host_wnd_proc(
                 let _ = ValidateRect(Some(hwnd), None);
             }
             LRESULT(0)
-        }
-        WM_NCDESTROY => {
-            st.closed_flag
-                .store(true, std::sync::atomic::Ordering::Release);
-            // SAFETY: Drops `SubclassingAdapter`, `D3D11Renderer`, and `WindowHostState` cleanly.
-            unsafe {
-                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                drop(Box::from_raw(sp));
-            }
-            // SAFETY: Final OS cleanup.
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         // SAFETY: Standard fallback.
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },

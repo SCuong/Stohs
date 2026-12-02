@@ -9,7 +9,6 @@ workspace = true
 
 [dependencies]
 stohs-core = { path = "../stohs-core", default-features = false }
-stohs-editor = { path = "../stohs-editor" }
 thiserror.workspace = true
 tracing.workspace = true
 

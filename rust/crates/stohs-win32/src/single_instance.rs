@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, HLOCAL, LocalFree,
+};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
@@ -15,8 +17,8 @@ use windows::Win32::Security::{
     TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
-    OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    CreateFileW, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_NONE, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
@@ -176,8 +178,11 @@ fn run_pipe_server(
             continue;
         };
 
-        // SAFETY: `pipe.0` is an owned server named pipe handle.
-        let connected = unsafe { ConnectNamedPipe(pipe.0, None) }.is_ok();
+        // SAFETY: `pipe.0` is an owned synchronous server named pipe handle.
+        let connected = match unsafe { ConnectNamedPipe(pipe.0, None) } {
+            Ok(()) => true,
+            Err(e) => e.code() == ERROR_PIPE_CONNECTED.into(),
+        };
         if stop.load(Ordering::SeqCst) {
             break;
         }
@@ -220,10 +225,11 @@ fn create_restricted_pipe(wide_name: &[u16], sddl_str: &str) -> Option<OwnedHand
     };
 
     // SAFETY: `sa` points to valid `sd` for the duration of `CreateNamedPipeW`.
+    // Synchronous pipe (`PIPE_WAIT` without `FILE_FLAG_OVERLAPPED`) matches synchronous `ConnectNamedPipe`/`ReadFile`.
     let handle = unsafe {
         CreateNamedPipeW(
             PCWSTR(wide_name.as_ptr()),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+            PIPE_ACCESS_DUPLEX,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
             PIPE_UNLIMITED_INSTANCES,
             PIPE_BUF_BYTES,
@@ -366,4 +372,11 @@ pub fn to_wide(s: &str) -> Vec<u16> {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect()
+}
+
+/// View a UTF-16 slice as raw little-endian bytes for Win32 `CF_UNICODETEXT` / `REG_SZ`.
+pub(crate) fn wide_as_le_bytes(wide: &[u16]) -> &[u8] {
+    let byte_len = wide.len().saturating_mul(2);
+    // SAFETY: `u16` on Windows (little-endian x86_64/arm64) is contiguous `len * 2` initialized bytes.
+    unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), byte_len) }
 }

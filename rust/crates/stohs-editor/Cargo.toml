@@ -8,7 +8,6 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-fontdue.workspace = true
 serde.workspace = true
 stohs-core = { path = "../stohs-core", default-features = false }
 thiserror.workspace = true

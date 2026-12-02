@@ -258,24 +258,31 @@ unsafe extern "system" fn pin_wnd_proc(
         }
         WM_MOUSEWHEEL => {
             if !state_ptr.is_null() {
-                // SAFETY: `state_ptr` is alive until `WM_NCDESTROY`.
-                let state = unsafe { &mut *state_ptr };
                 let delta = ((wparam.0 >> 16) as u16) as i16;
                 // SAFETY: Checks whether Ctrl is held during mouse wheel zoom/opacity.
                 let ctrl_down =
                     unsafe { (GetKeyState(VK_CONTROL.0 as i32) & (0x8000u16 as i16)) != 0 };
                 if ctrl_down {
-                    let step = if delta > 0 { 15i16 } else { -15i16 };
-                    state.opacity = (i16::from(state.opacity) + step).clamp(30, 255) as u8;
+                    let new_opacity = {
+                        // SAFETY: `state_ptr` is alive until `WM_NCDESTROY`; borrow ends before Win32 call.
+                        let state = unsafe { &mut *state_ptr };
+                        let step = if delta > 0 { 15i16 } else { -15i16 };
+                        state.opacity = (i16::from(state.opacity) + step).clamp(30, 255) as u8;
+                        state.opacity
+                    };
                     // SAFETY: Updates window alpha opacity cleanly.
                     unsafe {
                         let _ =
-                            SetLayeredWindowAttributes(hwnd, COLORREF(0), state.opacity, LWA_ALPHA);
+                            SetLayeredWindowAttributes(hwnd, COLORREF(0), new_opacity, LWA_ALPHA);
                     }
                 } else {
-                    let step = if delta > 0 { 10 } else { -10 };
-                    state.scale_percent = (state.scale_percent + step).clamp(25, 500);
-                    let (w, h) = state.scaled_dimensions();
+                    let (w, h) = {
+                        // SAFETY: `state_ptr` is alive until `WM_NCDESTROY`; borrow ends before `SetWindowPos`.
+                        let state = unsafe { &mut *state_ptr };
+                        let step = if delta > 0 { 10 } else { -10 };
+                        state.scale_percent = (state.scale_percent + step).clamp(25, 500);
+                        state.scaled_dimensions()
+                    };
                     let mut rc = RECT::default();
                     // SAFETY: Resizes window preserving top-left position.
                     unsafe {
