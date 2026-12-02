@@ -1,0 +1,19 @@
+[package]
+name = "stohs-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+stohs-core = { path = "../stohs-core", default-features = false }
+stohs-editor = { path = "../stohs-editor" }
+egui.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+egui = { workspace = true, features = ["default_fonts"] }

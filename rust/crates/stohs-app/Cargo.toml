@@ -1,0 +1,33 @@
+[package]
+name = "stohs-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "Stohs"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = ["sqlite"]
+sqlite = ["stohs-core/sqlite"]
+
+[dependencies]
+stohs-core = { path = "../stohs-core", default-features = false }
+stohs-editor = { path = "../stohs-editor" }
+stohs-win32 = { path = "../stohs-win32" }
+stohs-ui = { path = "../stohs-ui" }
+chrono.workspace = true
+egui.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

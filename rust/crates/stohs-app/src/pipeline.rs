@@ -1,0 +1,751 @@
+//! Full Capture -> Region Overlay -> After-Capture / Editor -> Clipboard / Save / History / Toast pipeline.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use chrono::Local;
+use stohs_core::config::{AfterCaptureTasks, ApplicationConfig, HotkeyType, TaskSettings};
+use stohs_core::history::HistoryItem;
+#[cfg(feature = "sqlite")]
+use stohs_core::history::HistoryStore;
+use stohs_core::image_io::{
+    RgbaImage, encode_png, encode_with_settings, generate_thumbnail, write_bytes_atomic,
+};
+use stohs_core::name_parser::{NameContext, resolve_safe_output_path};
+use stohs_core::paths::AppPaths;
+use stohs_editor::model::BeautifyConfig;
+use stohs_editor::render::apply_beautify;
+use stohs_ui::{AfterCaptureView, EditorAction, EditorView, RecentCaptureCard, apply_stohs_theme};
+use stohs_win32::capture::{capture_screen_rect, cursor_capture_composite};
+use stohs_win32::clipboard::{set_clipboard_file_drop, set_clipboard_image, set_clipboard_text};
+use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions};
+use stohs_win32::dpi::{
+    active_monitor_at_cursor, enumerate_monitors, foreground_window_rect, virtual_screen_bounds,
+};
+use stohs_win32::overlay::{OverlayCaptureOutput, OverlayMode, RegionOverlayHost};
+use stohs_win32::overlay_state::ScreenRect;
+use stohs_win32::pin::{PinWindowOptions, show_pin_window};
+use stohs_win32::sound::play_capture_sound;
+use stohs_win32::toast::{ToastHost, ToastPayload};
+use stohs_win32::uia::UiaCacheManager;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WaitMessage,
+};
+
+#[derive(Debug, Clone, Default)]
+pub struct PipelineOutcome {
+    pub card: Option<RecentCaptureCard>,
+    pub saved_path: Option<PathBuf>,
+    pub history_item: Option<HistoryItem>,
+    pub last_region: Option<ScreenRect>,
+    pub toast: Option<ToastPayload>,
+    pub modified_config: bool,
+    pub modified_hotkeys: bool,
+}
+
+type CapturedRegions = (Vec<(ScreenRect, RgbaImage)>, Option<ScreenRect>);
+
+pub struct PipelineEnv<'a> {
+    pub controller_hwnd: HWND,
+    pub paths: &'a AppPaths,
+    pub config: &'a mut ApplicationConfig,
+    pub task_settings: &'a mut TaskSettings,
+    pub is_default_task: bool,
+    pub overlay: &'a mut RegionOverlayHost,
+    pub toast: &'a mut ToastHost,
+    pub uia: &'a UiaCacheManager,
+    pub last_region: Option<ScreenRect>,
+    pub next_card_id: &'a mut u64,
+    #[cfg(feature = "sqlite")]
+    pub history_store: Option<&'a mut HistoryStore>,
+}
+
+/// Capture and process a single capture/tool job cleanly from start to finish.
+pub fn execute_capture_job(
+    job: HotkeyType,
+    target_hwnd: Option<isize>,
+    monitor_index: Option<usize>,
+    env: &mut PipelineEnv<'_>,
+) -> PipelineOutcome {
+    let default_snapshot = env.config.default_task_settings.clone();
+    let effective = env.task_settings.resolve_safe(&default_snapshot);
+
+    if effective.capture_settings.screenshot_delay > 0.0 {
+        let ms = (effective.capture_settings.screenshot_delay * 1000.0).clamp(0.0, 30_000.0) as u64;
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+
+    match job {
+        HotkeyType::ScreenColorPicker => return run_screen_color_picker(env),
+        HotkeyType::PinToScreenFromClipboard => {
+            if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(env.controller_hwnd)
+            {
+                let _ = show_pin_window(img, PinWindowOptions::default());
+            }
+            return PipelineOutcome::default();
+        }
+        _ => {}
+    }
+
+    let captured = match acquire_image_for_job(job, target_hwnd, monitor_index, &effective, env) {
+        Some(c) => c,
+        None => return PipelineOutcome::default(),
+    };
+
+    let (mut regions_and_images, last_region) = captured;
+    let mut final_outcome = PipelineOutcome {
+        last_region,
+        ..Default::default()
+    };
+
+    for (_rect, image) in regions_and_images.drain(..) {
+        let one = process_captured_image(image, &effective, env);
+        if one.card.is_some() {
+            final_outcome.card = one.card;
+        }
+        if one.saved_path.is_some() {
+            final_outcome.saved_path = one.saved_path;
+        }
+        if one.history_item.is_some() {
+            final_outcome.history_item = one.history_item;
+        }
+        if one.toast.is_some() {
+            final_outcome.toast = one.toast;
+        }
+        final_outcome.modified_config |= one.modified_config;
+        final_outcome.modified_hotkeys |= one.modified_hotkeys;
+    }
+
+    if let Some(ref toast_payload) = final_outcome.toast {
+        let saved_for_click = final_outcome.saved_path.clone();
+        let ctrl_raw = env.controller_hwnd.0 as isize;
+        let _ = env.toast.show(toast_payload.clone(), move |action| {
+            handle_toast_click(action, saved_for_click.as_deref(), HWND(ctrl_raw as *mut _));
+        });
+    }
+
+    final_outcome
+}
+
+fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
+    let opts = env
+        .task_settings
+        .resolve_safe(&env.config.default_task_settings)
+        .capture_settings
+        .region_capture_options;
+    if let Ok((OverlayCaptureOutput::ColorPicked { rgb, point }, _)) =
+        env.overlay
+            .run_capture(&opts, OverlayMode::ColorPicker, env.uia)
+    {
+        let hex = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+        let _ = set_clipboard_text(env.controller_hwnd, &hex);
+        let payload = ToastPayload {
+            title: format!("Copied color {hex}"),
+            subtitle: format!(
+                "RGB: {}, {}, {} at ({}, {})",
+                rgb[0], rgb[1], rgb[2], point.x, point.y
+            ),
+            thumbnail: None,
+            dark_theme: env.config.theme_options.use_dark_theme,
+            settings: env.config.default_task_settings.general_settings.clone(),
+        };
+        let _ = env.toast.show(payload, |_| {});
+    }
+    PipelineOutcome::default()
+}
+
+fn acquire_image_for_job(
+    job: HotkeyType,
+    target_hwnd: Option<isize>,
+    monitor_index: Option<usize>,
+    effective: &TaskSettings,
+    env: &mut PipelineEnv<'_>,
+) -> Option<CapturedRegions> {
+    let show_cursor = effective.capture_settings.show_cursor;
+    let cursor = if show_cursor {
+        stohs_win32::capture::capture_cursor()
+    } else {
+        None
+    };
+
+    match job {
+        HotkeyType::RectangleRegion | HotkeyType::RectangleTransparent => {
+            let mut opts = effective.capture_settings.region_capture_options.clone();
+            if job == HotkeyType::RectangleTransparent {
+                opts.background_dim_strength = 0;
+            }
+            let mode = OverlayMode::RegionCapture {
+                multi_region: opts.multi_region_mode,
+                quick_capture: opts.quick_capture,
+            };
+            let Ok((output, _metrics)) = env.overlay.run_capture(&opts, mode, env.uia) else {
+                return None;
+            };
+            match output {
+                OverlayCaptureOutput::RegionCaptured { mut image, bounds } => {
+                    if let Some(ref c) = cursor {
+                        cursor_capture_composite(&mut image, bounds, c);
+                    }
+                    Some((vec![(bounds, image)], Some(bounds)))
+                }
+                OverlayCaptureOutput::MultiRegionCaptured { mut images } => {
+                    let last = images.last().map(|(r, _)| *r);
+                    if let Some(ref c) = cursor {
+                        for (r, img) in &mut images {
+                            cursor_capture_composite(img, *r, c);
+                        }
+                    }
+                    Some((images, last))
+                }
+                OverlayCaptureOutput::Cancelled | OverlayCaptureOutput::ColorPicked { .. } => None,
+            }
+        }
+        HotkeyType::PrintScreen => {
+            let bounds = virtual_screen_bounds();
+            let mut img = capture_screen_rect(bounds).ok()?;
+            if let Some(ref c) = cursor {
+                cursor_capture_composite(&mut img, bounds, c);
+            }
+            Some((vec![(bounds, img)], env.last_region))
+        }
+        HotkeyType::ActiveMonitor => {
+            let monitors = enumerate_monitors();
+            let mon = monitor_index
+                .and_then(|i| monitors.get(i).cloned())
+                .unwrap_or_else(active_monitor_at_cursor);
+            let mut img = capture_screen_rect(mon.bounds).ok()?;
+            if let Some(ref c) = cursor {
+                cursor_capture_composite(&mut img, mon.bounds, c);
+            }
+            Some((vec![(mon.bounds, img)], env.last_region))
+        }
+        HotkeyType::ActiveWindow | HotkeyType::CustomWindow => {
+            let rect = target_hwnd
+                .and_then(stohs_win32::capture::window_rect_for_hwnd)
+                .or_else(foreground_window_rect)
+                .unwrap_or_else(|| active_monitor_at_cursor().bounds);
+            let mut img = capture_screen_rect(rect).ok()?;
+            if let Some(ref c) = cursor {
+                cursor_capture_composite(&mut img, rect, c);
+            }
+            Some((vec![(rect, img)], env.last_region))
+        }
+        HotkeyType::LastRegion => {
+            let rect = env.last_region?;
+            let mut img = capture_screen_rect(rect).ok()?;
+            if let Some(ref c) = cursor {
+                cursor_capture_composite(&mut img, rect, c);
+            }
+            Some((vec![(rect, img)], Some(rect)))
+        }
+        _ => None,
+    }
+}
+
+fn process_captured_image(
+    mut image: RgbaImage,
+    effective: &TaskSettings,
+    env: &mut PipelineEnv<'_>,
+) -> PipelineOutcome {
+    let mut outcome = PipelineOutcome::default();
+    let mut jobs = effective.after_capture_job.without_upload_tasks();
+
+    let mut custom_name: Option<String> = None;
+
+    // 1. Optional AfterCaptureWindow modal prompt
+    if jobs.contains(AfterCaptureTasks::SHOW_AFTER_CAPTURE_WINDOW) {
+        let initial_name = build_default_file_name(&image, effective, env.config);
+        match run_modal_after_capture(
+            env.task_settings.clone(),
+            &env.config.default_task_settings,
+            initial_name,
+            image.clone(),
+            env.is_default_task,
+            env.config.theme_options.use_dark_theme,
+        ) {
+            Some(ac_out) if ac_out.accepted => {
+                jobs = ac_out.selected_tasks.without_upload_tasks();
+                if ac_out.modified_override {
+                    env.task_settings.use_default_after_capture_job = false;
+                    outcome.modified_hotkeys = !env.is_default_task;
+                }
+                if !env.is_default_task && env.task_settings.use_default_after_capture_job {
+                    // Updating default updates inheritance naturally
+                    env.task_settings.after_capture_job = jobs;
+                } else {
+                    env.task_settings.after_capture_job = jobs;
+                }
+                if !ac_out.file_name.trim().is_empty() {
+                    custom_name = Some(ac_out.file_name.trim().to_string());
+                }
+                outcome.modified_config = true;
+            }
+            _ => return outcome,
+        }
+    }
+
+    // 2. Optional Beautify image pass
+    if jobs.contains(AfterCaptureTasks::BEAUTIFY_IMAGE) {
+        let cfg = BeautifyConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        if let Ok(beautified) = apply_beautify(&image, &cfg) {
+            image = beautified;
+        }
+    }
+
+    // 3. Optional Image Editor task mode (honoring `suppress_auto_copy_to_clipboard`)
+    if jobs.contains(AfterCaptureTasks::ANNOTATE_IMAGE)
+        || jobs.contains(AfterCaptureTasks::OPEN_IN_PHOTO_EDITOR)
+    {
+        let suppress_auto_copy = !jobs.contains(AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD);
+        let auto_copy = effective
+            .tools_settings
+            .image_editor_options
+            .auto_copy_image_to_clipboard;
+        match run_modal_editor(
+            image,
+            true,
+            auto_copy,
+            suppress_auto_copy,
+            env.controller_hwnd,
+            env.config.theme_options.use_dark_theme,
+        ) {
+            Some(edited) => image = edited,
+            None => return outcome,
+        }
+    }
+
+    // 4. Copy image to clipboard
+    if jobs.contains(AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD) {
+        let _ = set_clipboard_image(
+            env.controller_hwnd,
+            &image,
+            env.config.default_clipboard_copy_image_fill_background,
+            env.config.use_alternative_clipboard_copy_image,
+        );
+    }
+
+    // 5. Save image to file (+ optional thumbnail)
+    let mut saved_path: Option<PathBuf> = None;
+    let mut saved_name = build_default_file_name(&image, effective, env.config);
+    if let Some(ref override_name) = custom_name {
+        saved_name = override_name.clone();
+    }
+
+    if (jobs.contains(AfterCaptureTasks::SAVE_IMAGE_TO_FILE)
+        || jobs.contains(AfterCaptureTasks::SAVE_IMAGE_TO_FILE_DIALOG))
+        && let Ok(encoded) = encode_with_settings(&image, &effective.image_settings)
+    {
+        let root = effective_screenshots_root(env.paths, env.config, effective);
+        let mut ctx = make_name_ctx(&image, env.config);
+        let ext = encoded.format.extension();
+        let target = resolve_safe_output_path(
+            &root,
+            &env.config.save_image_sub_folder_pattern,
+            &saved_name,
+            ext,
+            effective.image_settings.file_exist_action,
+            &mut ctx,
+        );
+        if let Ok(out_path) = target
+            && write_bytes_atomic(&out_path, &encoded.bytes).is_ok()
+        {
+            if let Some(stem) = out_path.file_name() {
+                saved_name = stem.to_string_lossy().into_owned();
+            }
+            if jobs.contains(AfterCaptureTasks::SAVE_THUMBNAIL_TO_FILE)
+                && let Ok(Some(thumb)) = generate_thumbnail(
+                    &image,
+                    effective.image_settings.thumbnail_width,
+                    effective.image_settings.thumbnail_height,
+                    effective.image_settings.thumbnail_check_size,
+                )
+                && let Ok(thumb_png) =
+                    encode_png(&thumb, effective.image_settings.image_png_bit_depth, 1)
+            {
+                let stem = out_path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "thumb".to_string());
+                let thumb_path = out_path.with_file_name(format!(
+                    "{stem}{}.png",
+                    effective.image_settings.thumbnail_name
+                ));
+                let _ = write_bytes_atomic(&thumb_path, &thumb_png);
+            }
+            saved_path = Some(out_path);
+        }
+    }
+
+    // 6. Copy file / copy path / Pin to screen / Reveal in Explorer
+    if let Some(ref p) = saved_path {
+        if jobs.contains(AfterCaptureTasks::COPY_FILE_TO_CLIPBOARD) {
+            let _ = set_clipboard_file_drop(env.controller_hwnd, p);
+        }
+        if jobs.contains(AfterCaptureTasks::COPY_FILE_PATH_TO_CLIPBOARD) {
+            let _ = set_clipboard_text(env.controller_hwnd, &p.to_string_lossy());
+        }
+        if jobs.contains(AfterCaptureTasks::SHOW_IN_EXPLORER) {
+            open_in_shell(p.parent().unwrap_or(p));
+        }
+    }
+    if jobs.contains(AfterCaptureTasks::PIN_TO_SCREEN) {
+        let _ = show_pin_window(image.clone(), PinWindowOptions::default());
+    }
+
+    // 7. History persistence + Main Window card + Sound + Toast
+    let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    #[cfg_attr(not(feature = "sqlite"), allow(unused_mut))]
+    let mut history_id: Option<i64> = None;
+    if env.config.history_save_tasks
+        && let Some(ref p) = saved_path
+    {
+        #[cfg_attr(not(feature = "sqlite"), allow(unused_mut))]
+        let mut item = HistoryItem::new_image(&saved_name, p.to_string_lossy(), &now_str);
+        #[cfg(feature = "sqlite")]
+        if let Some(ref mut store) = env.history_store
+            && let Ok(id) = store.insert(&item)
+        {
+            item.id = id;
+            history_id = Some(id);
+        }
+        outcome.history_item = Some(item);
+    }
+
+    let thumb_small = generate_thumbnail(&image, 220, 140, false).ok().flatten();
+    let card_id = *env.next_card_id;
+    *env.next_card_id = env.next_card_id.saturating_add(1);
+
+    outcome.card = Some(RecentCaptureCard {
+        card_id,
+        history_id,
+        file_name: saved_name.clone(),
+        file_path: saved_path.clone(),
+        width: image.width,
+        height: image.height,
+        timestamp: now_str,
+        thumbnail: thumb_small.clone(),
+    });
+    outcome.saved_path = saved_path.clone();
+
+    play_capture_sound(effective.general_settings.play_sound_after_capture, None);
+
+    if effective
+        .general_settings
+        .show_toast_notification_after_task_completed
+    {
+        let sub = if let Some(ref p) = saved_path {
+            format!("{}x{} — {}", image.width, image.height, p.display())
+        } else {
+            format!("{}x{} — Copied to clipboard", image.width, image.height)
+        };
+        outcome.toast = Some(ToastPayload {
+            title: "Capture completed".to_string(),
+            subtitle: sub,
+            thumbnail: thumb_small,
+            dark_theme: env.config.theme_options.use_dark_theme,
+            settings: effective.general_settings.clone(),
+        });
+    }
+
+    outcome
+}
+
+/// Launch standalone image editor window on an optional existing file or blank canvas.
+pub fn open_standalone_editor(
+    file_path: Option<&Path>,
+    controller_hwnd: HWND,
+    dark_theme: bool,
+    paths: &AppPaths,
+    config: &mut ApplicationConfig,
+) {
+    let base = if let Some(p) = file_path
+        && let Ok(bytes) = std::fs::read(p)
+        && let Ok(decoded) = stohs_core::image_io::decode_png(&bytes)
+    {
+        decoded
+    } else if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(controller_hwnd) {
+        img
+    } else if let Ok(blank) = RgbaImage::new(800, 500) {
+        blank
+    } else {
+        return;
+    };
+
+    if let Some(edited) = run_modal_editor(base, false, false, false, controller_hwnd, dark_theme)
+        && let Ok(encoded) =
+            encode_with_settings(&edited, &config.default_task_settings.image_settings)
+    {
+        let default_task_snapshot = config.default_task_settings.clone();
+        let root = effective_screenshots_root(paths, config, &default_task_snapshot);
+        let mut ctx = make_name_ctx(&edited, config);
+        let pat = build_default_file_name(&edited, &default_task_snapshot, config);
+        if let Ok(out) = resolve_safe_output_path(
+            &root,
+            &config.save_image_sub_folder_pattern,
+            &pat,
+            encoded.format.extension(),
+            default_task_snapshot.image_settings.file_exist_action,
+            &mut ctx,
+        ) {
+            let _ = write_bytes_atomic(&out, &encoded.bytes);
+        }
+    }
+}
+
+pub fn effective_screenshots_root(
+    paths: &AppPaths,
+    config: &ApplicationConfig,
+    task: &TaskSettings,
+) -> PathBuf {
+    if task.override_screenshots_folder && !task.screenshots_folder.trim().is_empty() {
+        return PathBuf::from(task.screenshots_folder.trim());
+    }
+    if config.use_custom_screenshots_path && !config.custom_screenshots_path.trim().is_empty() {
+        return PathBuf::from(config.custom_screenshots_path.trim());
+    }
+    paths.default_screenshots_root()
+}
+
+fn make_name_ctx(img: &RgbaImage, config: &mut ApplicationConfig) -> NameContext {
+    config.name_parser_auto_increment_number =
+        config.name_parser_auto_increment_number.saturating_add(1);
+    NameContext {
+        image_width: img.width,
+        image_height: img.height,
+        auto_increment: config.name_parser_auto_increment_number as u64,
+        max_name_length: config
+            .default_task_settings
+            .advanced_settings
+            .name_pattern_max_length,
+        max_title_length: config
+            .default_task_settings
+            .advanced_settings
+            .name_pattern_max_title_length,
+        ..NameContext::default()
+    }
+}
+
+fn build_default_file_name(
+    img: &RgbaImage,
+    effective: &TaskSettings,
+    config: &mut ApplicationConfig,
+) -> String {
+    let mut ctx = make_name_ctx(img, config);
+    stohs_core::name_parser::format_file_name(
+        &effective.upload_settings.name_format_pattern,
+        &mut ctx,
+    )
+}
+
+fn run_modal_after_capture(
+    task_settings: TaskSettings,
+    default_task: &TaskSettings,
+    initial_file_name: String,
+    image: RgbaImage,
+    is_default_task: bool,
+    dark_theme: bool,
+) -> Option<stohs_ui::AfterCaptureOutcome> {
+    struct SharedAc {
+        view: AfterCaptureView,
+        done: bool,
+    }
+    struct AcApp(Rc<RefCell<SharedAc>>, bool);
+    impl EguiAppUi for AcApp {
+        fn render(&mut self, ui: &mut egui::Ui) {
+            apply_stohs_theme(ui.ctx(), self.1);
+            let mut st = self.0.borrow_mut();
+            st.view.render(ui);
+            if st.view.outcome.is_some() {
+                st.done = true;
+            }
+        }
+        fn on_close_requested(&mut self) -> bool {
+            self.0.borrow_mut().done = true;
+            true
+        }
+    }
+
+    let shared = Rc::new(RefCell::new(SharedAc {
+        view: AfterCaptureView::new(
+            task_settings,
+            default_task,
+            initial_file_name,
+            Some(image),
+            is_default_task,
+        ),
+        done: false,
+    }));
+
+    let win = EguiD3D11Window::create(
+        HostWindowOptions {
+            title: "Stohs - After capture".to_string(),
+            width: 720,
+            height: 480,
+            dark_theme,
+            hide_on_close: false,
+        },
+        Box::new(AcApp(Rc::clone(&shared), dark_theme)),
+        move |ctx| apply_stohs_theme(ctx, dark_theme),
+    )
+    .ok()?;
+    win.show_and_focus();
+
+    let mut msg = MSG::default();
+    while !shared.borrow().done && win.is_alive() {
+        // SAFETY: Pumps modal dialog messages until closed or confirmed.
+        unsafe {
+            if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                let _ = DispatchMessageW(&msg);
+            } else {
+                let _ = WaitMessage();
+            }
+        }
+    }
+    drop(win);
+    shared.borrow().view.outcome.clone()
+}
+
+fn run_modal_editor(
+    image: RgbaImage,
+    is_task_mode: bool,
+    auto_copy: bool,
+    suppress_auto_copy: bool,
+    controller_hwnd: HWND,
+    dark_theme: bool,
+) -> Option<RgbaImage> {
+    struct SharedEd {
+        view: EditorView,
+        done: bool,
+        result: Option<RgbaImage>,
+    }
+    struct EdApp {
+        shared: Rc<RefCell<SharedEd>>,
+        dark: bool,
+        ctrl_hwnd: HWND,
+    }
+    impl EguiAppUi for EdApp {
+        fn render(&mut self, ui: &mut egui::Ui) {
+            apply_stohs_theme(ui.ctx(), self.dark);
+            let actions = {
+                let mut st = self.shared.borrow_mut();
+                st.view.render(ui);
+                std::mem::take(&mut st.view.pending_actions)
+            };
+            for act in actions {
+                match act {
+                    EditorAction::ContinueTask { image }
+                    | EditorAction::Save { image }
+                    | EditorAction::SaveAs { image } => {
+                        let mut st = self.shared.borrow_mut();
+                        st.result = Some(image);
+                        st.done = true;
+                    }
+                    EditorAction::CancelTask => {
+                        let mut st = self.shared.borrow_mut();
+                        st.result = None;
+                        st.done = true;
+                    }
+                    EditorAction::CopyImage { image } | EditorAction::AutoCopy { image } => {
+                        let _ = set_clipboard_image(self.ctrl_hwnd, &image, false, false);
+                    }
+                }
+            }
+        }
+        fn on_close_requested(&mut self) -> bool {
+            self.shared.borrow_mut().done = true;
+            true
+        }
+    }
+
+    let shared = Rc::new(RefCell::new(SharedEd {
+        view: EditorView::new(image, is_task_mode, auto_copy, suppress_auto_copy),
+        done: false,
+        result: None,
+    }));
+
+    let win = EguiD3D11Window::create(
+        HostWindowOptions {
+            title: "Stohs - Image editor".to_string(),
+            width: 980,
+            height: 660,
+            dark_theme,
+            hide_on_close: false,
+        },
+        Box::new(EdApp {
+            shared: Rc::clone(&shared),
+            dark: dark_theme,
+            ctrl_hwnd: controller_hwnd,
+        }),
+        move |ctx| apply_stohs_theme(ctx, dark_theme),
+    )
+    .ok()?;
+    win.show_and_focus();
+
+    let mut msg = MSG::default();
+    while !shared.borrow().done && win.is_alive() {
+        // SAFETY: Pumps modal editor messages until Continue/Cancel/Close.
+        unsafe {
+            if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                let _ = DispatchMessageW(&msg);
+            } else {
+                let _ = WaitMessage();
+            }
+        }
+    }
+    drop(win);
+    shared.borrow().result.clone()
+}
+
+pub fn handle_toast_click(
+    action: stohs_core::config::ToastClickAction,
+    saved_path: Option<&Path>,
+    controller_hwnd: HWND,
+) {
+    use stohs_core::config::ToastClickAction;
+    match action {
+        ToastClickAction::OpenFile | ToastClickAction::OpenUrl => {
+            if let Some(p) = saved_path {
+                open_in_shell(p);
+            }
+        }
+        ToastClickAction::OpenFolder => {
+            if let Some(p) = saved_path {
+                open_in_shell(p.parent().unwrap_or(p));
+            }
+        }
+        ToastClickAction::CopyFile => {
+            if let Some(p) = saved_path {
+                let _ = set_clipboard_file_drop(controller_hwnd, p);
+            }
+        }
+        ToastClickAction::CopyFilePath => {
+            if let Some(p) = saved_path {
+                let _ = set_clipboard_text(controller_hwnd, &p.to_string_lossy());
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn open_in_shell(path: &Path) {
+    let target_w = stohs_win32::single_instance::to_wide(&path.to_string_lossy());
+    let open_w = stohs_win32::single_instance::to_wide("open");
+    // SAFETY: Standard Windows shell open invocation for user-triggered file/folder reveal.
+    unsafe {
+        let _ = windows::Win32::UI::Shell::ShellExecuteW(
+            None,
+            windows::core::PCWSTR(open_w.as_ptr()),
+            windows::core::PCWSTR(target_w.as_ptr()),
+            None,
+            None,
+            windows::Win32::UI::WindowsAndMessaging::SW_SHOW,
+        );
+    }
+}

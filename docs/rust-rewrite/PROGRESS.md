@@ -2,7 +2,7 @@
 
 Branch: `rewrite/rust` (branched from `main` at `9249760`)
 
-## Current Phase: Phase 3 — Desktop UI (`stohs-ui`), App (`stohs-app`), & Windows CI
+## Current Phase: Phase 4 — Real Windows CI Verification, Benchmarks & Security Audit
 
 | Phase | Milestone | Status | Commit | Notes |
 | --- | --- | --- | --- | --- |
@@ -10,9 +10,16 @@ Branch: `rewrite/rust` (branched from `main` at `9249760`)
 | 1 | Ubuntu -> Windows MSVC cross-compile (`cargo-xwin`) | `done` | `81c8415` | `x86_64-pc-windows-msvc` + `llvm-tools` + `cargo-xwin 0.24.2` + `lld-link` + Win11 SDK 10.0.26100 cached |
 | 1 | `stohs-core` crate + unit/property tests | `done` | `81c8415` | 9 modules, 37/37 unit & property tests PASS (`cargo test`), 0 clippy warnings |
 | 1 | `stohs-editor` crate + pixel/property tests | `done` | `81c8415` | 4 modules, 21 tools, `tiny-skia` rasterizer, 23/23 pixel & property tests PASS |
-| 2 | `stohs-win32` native Windows backend | `done` | pending | 17 modules (`overlay`, `d3d11_host`, `toast`, `pin`, `tray`, `hotkeys`, `uia`, `capture`, `clipboard`, `dpi`, `single_instance`, `raii`, `autostart`, `sound`, `overlay_state`, `window_hit_test`, `error`); 25/25 unit/proptest PASS; 0 clippy warnings on host & `x86_64-pc-windows-msvc` |
-| 3 | `stohs-ui` + `stohs-app` + Windows CI | `in_progress` | — | `egui_kittest` tests + `windows-latest` interactive UIA regression |
-| 4 | Benchmarks, Security Audit & Optimization Loop | `pending` | — | Rust vs C# evidence, Trail of Bits `rust-review`, `cargo-audit` |
+| 2 | `stohs-win32` native Windows backend | `done` | `6e43366` | 17 modules (`overlay`, `d3d11_host`, `toast`, `pin`, `tray`, `hotkeys`, `uia`, `capture`, `clipboard`, `dpi`, `single_instance`, `raii`, `autostart`, `sound`, `overlay_state`, `window_hit_test`, `error`); 25/25 unit/proptest PASS |
+| 3 | `stohs-ui` + `stohs-app` + Windows CI | `done` | pending | `stohs-ui` (9 screens + 5 `egui_kittest` WCAG tests), `stohs-app` (`Stohs.exe` runtime pipeline/IPC/modals), `windows-bench-and-smoke.ps1`, `.github/workflows/rust-verify.yml` |
+| 4 | Benchmarks, Security Audit & Optimization Loop | `in_progress` | — | `windows-latest` Release build + interactive UIA/capture/benchmark run, Trail of Bits `rust-review` + `sharp-edges` + dependency audit |
+
+## Phase 3 Verification Summary
+- `cargo fmt --all -- --check`: PASS (exit 0)
+- `cargo clippy --workspace --all-targets -- -D warnings`: PASS (0 warnings, 0 errors)
+- `cargo test --workspace`: **90/90 PASS** (37 `stohs-core` + 23 `stohs-editor` + 5 `stohs-ui` `ui_kittest` w/ `accessibility_check` + 25 `stohs-win32`)
+- `cargo xwin check --workspace --no-default-features --target x86_64-pc-windows-msvc`: PASS (exit 0)
+- `cargo xwin clippy --workspace --no-default-features --target x86_64-pc-windows-msvc -- -D warnings`: PASS (0 warnings, 0 errors)
 
 ## Phase 2 Verification Summary
 - `cargo fmt --all -- --check`: PASS (exit 0)

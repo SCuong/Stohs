@@ -1,0 +1,784 @@
+//! Interactive Image Editor UI (`stohs-editor::EditorSession` + 21 tools + undo/redo + zoom/pan).
+
+use std::sync::Arc;
+
+use egui::{
+    Color32, ComboBox, CornerRadius, Key, Modifiers, Pos2, Rect, RichText, ScrollArea, Sense,
+    Stroke, TextureHandle, TextureOptions, Ui, Vec2,
+};
+use stohs_core::image_io::{PixelRect, RgbaImage};
+use stohs_editor::model::{
+    AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, EditorTool, Point2f,
+    Rect2f, StepType,
+};
+use stohs_editor::render::render_flattened;
+use stohs_editor::session::{EditorSession, ResizeHandle};
+
+use crate::theme::{ThemeTokens, primary_button, rgba_to_color_image};
+
+#[derive(Debug, Clone)]
+pub enum EditorAction {
+    ContinueTask { image: RgbaImage },
+    CancelTask,
+    Save { image: RgbaImage },
+    SaveAs { image: RgbaImage },
+    CopyImage { image: RgbaImage },
+    AutoCopy { image: RgbaImage },
+}
+
+pub fn editor_tool_label(tool: EditorTool) -> &'static str {
+    match tool {
+        EditorTool::Select => "Select",
+        EditorTool::Rectangle => "Rectangle",
+        EditorTool::Ellipse => "Ellipse",
+        EditorTool::Line => "Line",
+        EditorTool::Arrow => "Arrow",
+        EditorTool::Freehand => "Freehand",
+        EditorTool::Text => "Text",
+        EditorTool::SpeechBalloon => "Callout",
+        EditorTool::Step => "Step",
+        EditorTool::Image => "Image",
+        EditorTool::Clone => "Clone",
+        EditorTool::Emoji => "Sticker",
+        EditorTool::Cursor => "Cursor",
+        EditorTool::Highlight => "Highlight",
+        EditorTool::SmartEraser => "Smart Eraser",
+        EditorTool::Blur => "Blur",
+        EditorTool::Pixelate => "Pixelate",
+        EditorTool::Magnify => "Magnify",
+        EditorTool::Spotlight => "Spotlight",
+        EditorTool::Crop => "Crop",
+        EditorTool::CutOut => "Cut Out",
+    }
+}
+
+/// Interactive annotation & image editing view built cleanly over `stohs-editor`.
+pub struct EditorView {
+    pub session: EditorSession,
+    pub zoom: f32,
+    pub pan: Vec2,
+    pub text_draft: String,
+    pub sticker_draft: String,
+    revision: u64,
+    rendered_revision: u64,
+    cached_flat: Option<RgbaImage>,
+    texture: Option<TextureHandle>,
+    drag_start_canvas: Option<Point2f>,
+    drag_current_canvas: Option<Point2f>,
+    freehand_pts: Vec<Point2f>,
+    active_resize: Option<ResizeHandle>,
+    moving_selected: bool,
+    last_pan_screen: Option<Pos2>,
+    status_note: Option<String>,
+    pub pending_actions: Vec<EditorAction>,
+}
+
+impl EditorView {
+    pub fn new(
+        base_image: RgbaImage,
+        is_task_mode: bool,
+        auto_copy: bool,
+        suppress_auto_copy: bool,
+    ) -> Self {
+        let mut session = EditorSession::new(base_image);
+        session.is_task_mode = is_task_mode;
+        session.auto_copy_image_to_clipboard = auto_copy;
+        session.suppress_auto_copy_to_clipboard = suppress_auto_copy;
+        Self {
+            session,
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            text_draft: "Note".to_string(),
+            sticker_draft: "*".to_string(),
+            revision: 1,
+            rendered_revision: 0,
+            cached_flat: None,
+            texture: None,
+            drag_start_canvas: None,
+            drag_current_canvas: None,
+            freehand_pts: Vec::new(),
+            active_resize: None,
+            moving_selected: false,
+            last_pan_screen: None,
+            status_note: None,
+            pending_actions: Vec::new(),
+        }
+    }
+
+    pub fn set_tool(&mut self, tool: EditorTool) {
+        self.session.active_tool = tool;
+    }
+
+    pub fn undo(&mut self) -> bool {
+        if self.session.undo() {
+            self.mark_dirty();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn redo(&mut self) -> bool {
+        if self.session.redo() {
+            self.mark_dirty();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn flatten_current(&mut self) -> Option<RgbaImage> {
+        if let Ok(img) = render_flattened(&self.session) {
+            self.cached_flat = Some(img.clone());
+            Some(img)
+        } else {
+            None
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn mark_dirty(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+        if self.session.should_auto_copy_on_change()
+            && let Some(img) = self.flatten_current()
+        {
+            self.pending_actions
+                .push(EditorAction::AutoCopy { image: img });
+        }
+    }
+
+    pub fn render(&mut self, ui: &mut Ui) {
+        self.handle_shortcuts(ui);
+        let tokens = ThemeTokens::for_ui(ui);
+
+        // 1. Top command bar (Undo/Redo, Z-Order, Zoom, Beautify, Mode footer actions)
+        egui::Panel::top("editor_top_bar")
+            .exact_size(44.0)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(self.session.can_undo(), egui::Button::new("Undo"))
+                        .on_hover_text("Ctrl+Z")
+                        .clicked()
+                    {
+                        self.undo();
+                    }
+                    if ui
+                        .add_enabled(self.session.can_redo(), egui::Button::new("Redo"))
+                        .on_hover_text("Ctrl+Y")
+                        .clicked()
+                    {
+                        self.redo();
+                    }
+                    let has_sel = self.session.selected_id.is_some();
+                    if ui
+                        .add_enabled(has_sel, egui::Button::new("Duplicate"))
+                        .on_hover_text("Ctrl+D")
+                        .clicked()
+                        && self.session.duplicate_selected(16.0).is_some()
+                    {
+                        self.mark_dirty();
+                    }
+                    if ui
+                        .add_enabled(has_sel, egui::Button::new("Delete"))
+                        .on_hover_text("Delete key")
+                        .clicked()
+                        && self.session.delete_selected()
+                    {
+                        self.mark_dirty();
+                    }
+                    if ui
+                        .add_enabled(has_sel, egui::Button::new("Front"))
+                        .clicked()
+                        && self.session.bring_to_front()
+                    {
+                        self.mark_dirty();
+                    }
+                    if ui.add_enabled(has_sel, egui::Button::new("Back")).clicked()
+                        && self.session.send_to_back()
+                    {
+                        self.mark_dirty();
+                    }
+
+                    ui.separator();
+                    if ui.button("-").clicked() {
+                        self.zoom = (self.zoom * 0.85).clamp(0.15, 8.0);
+                    }
+                    ui.label(format!("{:.0}%", self.zoom * 100.0));
+                    if ui.button("+").clicked() {
+                        self.zoom = (self.zoom * 1.15).clamp(0.15, 8.0);
+                    }
+                    if ui.button("100%").clicked() {
+                        self.zoom = 1.0;
+                        self.pan = Vec2::ZERO;
+                    }
+
+                    ui.separator();
+                    let mut beautify_on = self.session.beautify.enabled;
+                    if ui.checkbox(&mut beautify_on, "Beautify").changed() {
+                        let mut cfg: BeautifyConfig = self.session.beautify.clone();
+                        cfg.enabled = beautify_on;
+                        self.session.set_beautify(cfg);
+                        self.mark_dirty();
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.session.is_task_mode {
+                            if ui.button("Cancel").clicked() {
+                                self.pending_actions.push(EditorAction::CancelTask);
+                            }
+                            if primary_button(ui, "Continue").clicked()
+                                && let Some(img) = self.flatten_current()
+                            {
+                                self.pending_actions
+                                    .push(EditorAction::ContinueTask { image: img });
+                            }
+                        } else {
+                            if ui.button("Save as...").clicked()
+                                && let Some(img) = self.flatten_current()
+                            {
+                                self.pending_actions
+                                    .push(EditorAction::SaveAs { image: img });
+                            }
+                            if primary_button(ui, "Save").clicked()
+                                && let Some(img) = self.flatten_current()
+                            {
+                                self.pending_actions.push(EditorAction::Save { image: img });
+                            }
+                            if ui.button("Copy image").clicked()
+                                && let Some(img) = self.flatten_current()
+                            {
+                                self.pending_actions
+                                    .push(EditorAction::CopyImage { image: img });
+                                self.status_note = Some("Copied image to clipboard".to_string());
+                            }
+                        }
+                    });
+                });
+            });
+
+        // 2. Contextual style inspector bar
+        egui::Panel::bottom("editor_style_bar")
+            .exact_size(40.0)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("Stroke:");
+                    for (name, col) in [
+                        ("Red", ColorRgba::PRIMARY_RED),
+                        ("Blue", ColorRgba::new(32, 132, 240, 255)),
+                        ("Green", ColorRgba::new(46, 185, 92, 255)),
+                        ("Yellow", ColorRgba::new(245, 200, 35, 255)),
+                        ("White", ColorRgba::WHITE),
+                        ("Black", ColorRgba::BLACK),
+                    ] {
+                        let active = self.session.default_style.stroke_color == col;
+                        let sw = Color32::from_rgba_unmultiplied(col.r, col.g, col.b, 255);
+                        let btn = egui::Button::new(" ")
+                            .fill(sw)
+                            .stroke(Stroke::new(if active { 2.5 } else { 1.0 }, Color32::WHITE))
+                            .min_size(egui::vec2(20.0, 20.0));
+                        let resp = ui.add(btn).on_hover_text(name);
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                ui.is_enabled(),
+                                format!("Stroke color {name}"),
+                            )
+                        });
+                        if resp.clicked() {
+                            self.session.default_style.stroke_color = col;
+                            if self
+                                .session
+                                .update_selected_annotation(|a| a.style.stroke_color = col)
+                            {
+                                self.mark_dirty();
+                            }
+                        }
+                    }
+
+                    ui.separator();
+                    let w_resp = ui.add(
+                        egui::Slider::new(&mut self.session.default_style.stroke_width, 1.0..=24.0)
+                            .text("Width"),
+                    );
+                    if w_resp.changed() {
+                        let w = self.session.default_style.stroke_width;
+                        if self
+                            .session
+                            .update_selected_annotation(|a| a.style.stroke_width = w)
+                        {
+                            self.mark_dirty();
+                        }
+                    }
+
+                    ui.separator();
+                    if matches!(
+                        self.session.active_tool,
+                        EditorTool::Text | EditorTool::SpeechBalloon
+                    ) {
+                        let lbl = ui.label("Text:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.text_draft).desired_width(110.0),
+                        )
+                        .labelled_by(lbl.id);
+                    } else if self.session.active_tool == EditorTool::Arrow {
+                        ComboBox::from_label("Arrow")
+                            .selected_text(format!("{:?}", self.session.default_style.arrow_style))
+                            .show_ui(ui, |ui| {
+                                for st in [
+                                    ArrowStyle::Classic,
+                                    ArrowStyle::Modern,
+                                    ArrowStyle::Double,
+                                    ArrowStyle::Basic,
+                                    ArrowStyle::Line,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut self.session.default_style.arrow_style,
+                                        st,
+                                        format!("{st:?}"),
+                                    );
+                                }
+                            });
+                    } else if self.session.active_tool == EditorTool::Step {
+                        ComboBox::from_label("Step")
+                            .selected_text(format!("{:?}", self.session.default_style.step_type))
+                            .show_ui(ui, |ui| {
+                                for st in [
+                                    StepType::Numeric,
+                                    StepType::UppercaseLetter,
+                                    StepType::LowercaseLetter,
+                                    StepType::UppercaseRoman,
+                                    StepType::LowercaseRoman,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut self.session.default_style.step_type,
+                                        st,
+                                        format!("{st:?}"),
+                                    );
+                                }
+                            });
+                    } else {
+                        ComboBox::from_label("Border")
+                            .selected_text(format!("{:?}", self.session.default_style.border_style))
+                            .show_ui(ui, |ui| {
+                                for st in [
+                                    BorderStyle::Solid,
+                                    BorderStyle::Dash,
+                                    BorderStyle::Dot,
+                                    BorderStyle::DashDot,
+                                    BorderStyle::DashDotDot,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut self.session.default_style.border_style,
+                                        st,
+                                        format!("{st:?}"),
+                                    );
+                                }
+                            });
+                    }
+
+                    ui.checkbox(&mut self.session.default_style.shadow, "Shadow");
+                    if let Some(ref note) = self.status_note {
+                        ui.colored_label(tokens.text_secondary, note);
+                    }
+                });
+            });
+
+        // 3. Left 21-tool palette
+        egui::Panel::left("editor_tools")
+            .default_size(144.0)
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                ui.label(RichText::new("Tools").strong());
+                ui.separator();
+                ScrollArea::vertical().show(ui, |ui| {
+                    for &tool in &EditorTool::ALL {
+                        let selected = self.session.active_tool == tool;
+                        let label =
+                            format!("{} ({})", editor_tool_label(tool), tool.shortcut_key());
+                        if ui.selectable_label(selected, label).clicked() {
+                            self.set_tool(tool);
+                        }
+                    }
+                });
+            });
+
+        // 4. Central interactive canvas
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.ensure_rendered_texture(ui.ctx());
+
+            let avail = ui.available_rect_before_wrap();
+            let resp = ui.allocate_rect(avail, Sense::click_and_drag());
+
+            if let Some(ref tex) = self.texture {
+                let img_w = self.cached_flat.as_ref().map(|i| i.width).unwrap_or(1) as f32;
+                let img_h = self.cached_flat.as_ref().map(|i| i.height).unwrap_or(1) as f32;
+                let base_origin =
+                    avail.center() - Vec2::new(img_w * 0.5, img_h * 0.5) * self.zoom + self.pan;
+                let img_rect =
+                    Rect::from_min_size(base_origin, Vec2::new(img_w, img_h) * self.zoom);
+
+                ui.painter().image(
+                    tex.id(),
+                    img_rect,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+
+                // Selection outline + resize handle markers
+                if let Some(sel_id) = self.session.selected_id
+                    && let Some(ann) = self.session.annotations.iter().find(|a| a.id == sel_id)
+                {
+                    let br = ann.bounding_rect().normalized();
+                    let min_s = Pos2::new(
+                        img_rect.min.x + br.x * self.zoom,
+                        img_rect.min.y + br.y * self.zoom,
+                    );
+                    let max_s = Pos2::new(
+                        img_rect.min.x + (br.x + br.width) * self.zoom,
+                        img_rect.min.y + (br.y + br.height) * self.zoom,
+                    );
+                    ui.painter().rect_stroke(
+                        Rect::from_min_max(min_s, max_s),
+                        CornerRadius::ZERO,
+                        Stroke::new(1.5, tokens.accent),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+
+                // Live preview while dragging a shape/region
+                if let (Some(a), Some(b)) = (self.drag_start_canvas, self.drag_current_canvas) {
+                    let r = Rect2f::from_points(a, b);
+                    let min_s = Pos2::new(
+                        img_rect.min.x + r.x * self.zoom,
+                        img_rect.min.y + r.y * self.zoom,
+                    );
+                    let max_s = Pos2::new(
+                        img_rect.min.x + (r.x + r.width) * self.zoom,
+                        img_rect.min.y + (r.y + r.height) * self.zoom,
+                    );
+                    ui.painter().rect_stroke(
+                        Rect::from_min_max(min_s, max_s),
+                        CornerRadius::ZERO,
+                        Stroke::new(1.5, Color32::YELLOW),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+
+                self.handle_canvas_input(ui, &resp, img_rect);
+            }
+        });
+    }
+
+    fn ensure_rendered_texture(&mut self, ctx: &egui::Context) {
+        if self.rendered_revision == self.revision && self.texture.is_some() {
+            return;
+        }
+        if let Ok(flat) = render_flattened(&self.session) {
+            let ci = Arc::new(rgba_to_color_image(&flat));
+            match self.texture {
+                Some(ref mut tex) => tex.set(ci, TextureOptions::LINEAR),
+                None => {
+                    self.texture =
+                        Some(ctx.load_texture("stohs_editor_canvas", ci, TextureOptions::LINEAR));
+                }
+            }
+            self.cached_flat = Some(flat);
+            self.rendered_revision = self.revision;
+        }
+    }
+
+    fn handle_shortcuts(&mut self, ui: &mut Ui) {
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let undo_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        let redo_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+        let dup_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
+        let copy_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
+
+        if ui.input_mut(|i| i.consume_shortcut(&undo_sc)) {
+            self.undo();
+            return;
+        }
+        if ui.input_mut(|i| i.consume_shortcut(&redo_sc)) {
+            self.redo();
+            return;
+        }
+        if ui.input_mut(|i| i.consume_shortcut(&dup_sc))
+            && self.session.duplicate_selected(16.0).is_some()
+        {
+            self.mark_dirty();
+            return;
+        }
+        if ui.input_mut(|i| i.consume_shortcut(&copy_sc))
+            && let Some(img) = self.flatten_current()
+        {
+            self.pending_actions
+                .push(EditorAction::CopyImage { image: img });
+            return;
+        }
+        if ui.input(|i| i.key_pressed(Key::Delete)) && self.session.delete_selected() {
+            self.mark_dirty();
+            return;
+        }
+
+        // Single-key tool switching when no modifier held
+        ui.input(|i| {
+            if !i.modifiers.any() {
+                for &tool in &EditorTool::ALL {
+                    if let Some(k) = char_to_egui_key(tool.shortcut_key())
+                        && i.key_pressed(k)
+                    {
+                        self.session.active_tool = tool;
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    fn handle_canvas_input(&mut self, ui: &mut Ui, resp: &egui::Response, img_rect: Rect) {
+        // Wheel zoom
+        if resp.hovered() {
+            let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
+            if scroll_y.abs() > 0.1 {
+                let factor = if scroll_y > 0.0 { 1.1 } else { 0.9 };
+                self.zoom = (self.zoom * factor).clamp(0.15, 8.0);
+            }
+        }
+
+        // Middle mouse pan
+        let middle_down = ui.input(|i| i.pointer.middle_down());
+        if middle_down {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                if let Some(prev) = self.last_pan_screen {
+                    self.pan += pos - prev;
+                }
+                self.last_pan_screen = Some(pos);
+            }
+            return;
+        } else {
+            self.last_pan_screen = None;
+        }
+
+        let to_canvas = |pos: Pos2| -> Point2f {
+            Point2f::new(
+                (pos.x - img_rect.min.x) / self.zoom,
+                (pos.y - img_rect.min.y) / self.zoom,
+            )
+        };
+
+        if resp.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let cp = to_canvas(pos);
+            if self.session.active_tool == EditorTool::Select {
+                if let Some(h) = self.session.hit_test_resize_handle(cp, 8.0 / self.zoom) {
+                    self.active_resize = Some(h);
+                } else if self.session.select_at(cp, 6.0 / self.zoom).is_some() {
+                    self.moving_selected = true;
+                }
+            } else if self.session.active_tool == EditorTool::Step {
+                let n = self.session.allocate_step_number();
+                self.session.add_annotation(
+                    AnnotationKind::Step {
+                        center: cp,
+                        radius: 16.0,
+                        number: n,
+                        tail: None,
+                    },
+                    None,
+                );
+                self.mark_dirty();
+            } else {
+                self.drag_start_canvas = Some(cp);
+                self.drag_current_canvas = Some(cp);
+                if self.session.active_tool == EditorTool::Freehand {
+                    self.freehand_pts = vec![cp];
+                }
+            }
+        } else if resp.dragged_by(egui::PointerButton::Primary)
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let cp = to_canvas(pos);
+            if let Some(handle) = self.active_resize {
+                if let Some(prev) = self.drag_current_canvas {
+                    let dx = cp.x - prev.x;
+                    let dy = cp.y - prev.y;
+                    if self.session.update_selected_annotation(|ann| {
+                        let next_r = handle.apply_drag(ann.bounding_rect(), dx, dy);
+                        set_annotation_rect(&mut ann.kind, next_r);
+                    }) {
+                        self.mark_dirty();
+                    }
+                }
+                self.drag_current_canvas = Some(cp);
+            } else if self.moving_selected {
+                if let Some(prev) = self.drag_current_canvas
+                    && self.session.nudge_selected(cp.x - prev.x, cp.y - prev.y)
+                {
+                    self.mark_dirty();
+                }
+                self.drag_current_canvas = Some(cp);
+            } else if self.drag_start_canvas.is_some() {
+                self.drag_current_canvas = Some(cp);
+                if self.session.active_tool == EditorTool::Freehand {
+                    self.freehand_pts.push(cp);
+                }
+            }
+        } else if resp.drag_stopped_by(egui::PointerButton::Primary) {
+            self.active_resize = None;
+            self.moving_selected = false;
+            if let (Some(a), Some(b)) = (
+                self.drag_start_canvas.take(),
+                self.drag_current_canvas.take(),
+            ) {
+                self.commit_drawn_tool(a, b);
+            }
+            self.freehand_pts.clear();
+        } else if resp.clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let cp = to_canvas(pos);
+            if self.session.active_tool == EditorTool::Select {
+                self.session.select_at(cp, 6.0 / self.zoom);
+            }
+        }
+    }
+
+    fn commit_drawn_tool(&mut self, a: Point2f, b: Point2f) {
+        let rect = Rect2f::from_points(a, b);
+        if rect.width < 3.0 && rect.height < 3.0 && self.session.active_tool != EditorTool::Freehand
+        {
+            return;
+        }
+        let kind = match self.session.active_tool {
+            EditorTool::Select => return,
+            EditorTool::Rectangle => AnnotationKind::Rectangle { rect },
+            EditorTool::Ellipse => AnnotationKind::Ellipse { rect },
+            EditorTool::Line => AnnotationKind::Line { start: a, end: b },
+            EditorTool::Arrow => AnnotationKind::Arrow { start: a, end: b },
+            EditorTool::Freehand => AnnotationKind::Freehand {
+                points: std::mem::take(&mut self.freehand_pts),
+            },
+            EditorTool::Text => AnnotationKind::Text {
+                rect,
+                text: self.text_draft.clone(),
+            },
+            EditorTool::SpeechBalloon => AnnotationKind::SpeechBalloon {
+                rect,
+                text: self.text_draft.clone(),
+                tail: None,
+            },
+            EditorTool::Step => {
+                let n = self.session.allocate_step_number();
+                AnnotationKind::Step {
+                    center: a,
+                    radius: 16.0,
+                    number: n,
+                    tail: Some(b),
+                }
+            }
+            EditorTool::Highlight => AnnotationKind::Highlight { rect },
+            EditorTool::SmartEraser => AnnotationKind::SmartEraser { rect },
+            EditorTool::Blur => AnnotationKind::Blur { rect },
+            EditorTool::Pixelate => AnnotationKind::Pixelate { rect },
+            EditorTool::Magnify => AnnotationKind::Magnify {
+                rect,
+                ellipse: true,
+            },
+            EditorTool::Spotlight => AnnotationKind::Spotlight {
+                rect,
+                ellipse: false,
+            },
+            EditorTool::Clone => AnnotationKind::CloneStamp {
+                src_origin: Point2f::new((rect.x - 40.0).max(0.0), rect.y),
+                dst_rect: rect,
+            },
+            EditorTool::Emoji | EditorTool::Cursor | EditorTool::Image => {
+                AnnotationKind::StickerEmoji {
+                    rect,
+                    label: self.sticker_draft.clone(),
+                }
+            }
+            EditorTool::Crop => {
+                let _ = self.session.set_crop(PixelRect {
+                    x: rect.x.max(0.0) as u32,
+                    y: rect.y.max(0.0) as u32,
+                    width: rect.width.max(1.0) as u32,
+                    height: rect.height.max(1.0) as u32,
+                });
+                self.mark_dirty();
+                return;
+            }
+            EditorTool::CutOut => {
+                self.session.add_cutout(PixelRect {
+                    x: rect.x.max(0.0) as u32,
+                    y: rect.y.max(0.0) as u32,
+                    width: rect.width.max(1.0) as u32,
+                    height: rect.height.max(1.0) as u32,
+                });
+                self.mark_dirty();
+                return;
+            }
+        };
+        self.session.add_annotation(kind, None);
+        self.mark_dirty();
+    }
+}
+
+fn set_annotation_rect(kind: &mut AnnotationKind, new_r: Rect2f) {
+    match kind {
+        AnnotationKind::Rectangle { rect }
+        | AnnotationKind::Ellipse { rect }
+        | AnnotationKind::Highlight { rect }
+        | AnnotationKind::SmartEraser { rect }
+        | AnnotationKind::Blur { rect }
+        | AnnotationKind::Pixelate { rect }
+        | AnnotationKind::Magnify { rect, .. }
+        | AnnotationKind::Spotlight { rect, .. }
+        | AnnotationKind::Text { rect, .. }
+        | AnnotationKind::SpeechBalloon { rect, .. }
+        | AnnotationKind::StickerEmoji { rect, .. }
+        | AnnotationKind::OverlayImage { rect, .. } => *rect = new_r,
+        AnnotationKind::Line { start, end } | AnnotationKind::Arrow { start, end } => {
+            *start = Point2f::new(new_r.x, new_r.y);
+            *end = Point2f::new(new_r.x + new_r.width, new_r.y + new_r.height);
+        }
+        _ => {}
+    }
+}
+
+fn char_to_egui_key(ch: char) -> Option<Key> {
+    Some(match ch.to_ascii_uppercase() {
+        'A' => Key::A,
+        'B' => Key::B,
+        'C' => Key::C,
+        'D' => Key::D,
+        'E' => Key::E,
+        'F' => Key::F,
+        'H' => Key::H,
+        'I' => Key::I,
+        'J' => Key::J,
+        'K' => Key::K,
+        'L' => Key::L,
+        'M' => Key::M,
+        'N' => Key::N,
+        'O' => Key::O,
+        'P' => Key::P,
+        'R' => Key::R,
+        'S' => Key::S,
+        'T' => Key::T,
+        'U' => Key::U,
+        'V' => Key::V,
+        'W' => Key::W,
+        _ => return None,
+    })
+}

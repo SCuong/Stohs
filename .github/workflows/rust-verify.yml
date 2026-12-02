@@ -1,0 +1,135 @@
+name: rust-verify
+
+on:
+  push:
+    branches: [rewrite/rust]
+  pull_request:
+    branches: [main, rewrite/rust]
+  workflow_dispatch:
+
+jobs:
+  ubuntu-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy check
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Workspace tests (core, editor, win32 logic, ui kittest)
+        run: cargo test --workspace --locked
+
+  windows-verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ runner.os }}-cargo-win-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-win-
+
+      - name: Clippy (Windows full features incl. sqlite)
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Run Windows unit/UI tests
+        working-directory: rust
+        run: cargo test --workspace --locked
+
+      - name: Build Release Stohs.exe
+        working-directory: rust
+        run: cargo build --release --locked -p stohs-app
+
+      - name: Check binary footprint
+        shell: pwsh
+        run: |
+          $exe = Get-Item 'rust/target/release/Stohs.exe'
+          Write-Host ("Release Stohs.exe size: {0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
+
+      - name: Run Rust Windows UIA, Capture & Benchmark Harness (STA)
+        shell: cmd
+        run: |
+          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust\scripts\windows-bench-and-smoke.ps1 -Exe rust\target\release\Stohs.exe -OutDir artifacts\tests\rust-windows-verify
+
+      - name: Run Legacy Regression Scripts against Rust Stohs.exe (diagnostic matrix)
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:TEMP 'stohs-rust-legacy-stage'
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item 'rust\target\release\Stohs.exe' (Join-Path $stage 'Stohs.exe') -Force
+          New-Item -ItemType File -Force -Path (Join-Path $stage 'Portable') | Out-Null
+          $stagedExe = Join-Path $stage 'Stohs.exe'
+
+          New-Item -ItemType Directory -Force -Path 'artifacts\tests\legacy-regression' | Out-Null
+          $scripts = @(
+            'tests\simplified-ui-smoke.ps1',
+            'tests\removed-capture-features.ps1',
+            'tests\region-capture-smoke.ps1',
+            'tests\after-capture-copy-regression.ps1'
+          )
+          $rows = @()
+          foreach ($s in $scripts) {
+            Stop-Process -Name Stohs -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 150
+            $name = [IO.Path]::GetFileNameWithoutExtension($s)
+            $outSub = "artifacts\tests\legacy-regression\$name"
+            New-Item -ItemType Directory -Force -Path $outSub | Out-Null
+            $logFile = Join-Path $outSub 'console.log'
+            Write-Host "=== Running $s ==="
+            & powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File $s -Exe $stagedExe -OutDir $outSub *>&1 | Tee-Object -FilePath $logFile
+            $code = $LASTEXITCODE
+            Stop-Process -Name Stohs -Force -ErrorAction SilentlyContinue
+            $rows += [pscustomobject]@{ Script = $s; ExitCode = $code }
+            Write-Host "=== $s exited $code ==="
+          }
+          $rows | Export-Csv -Path 'artifacts\tests\legacy-regression\matrix.csv' -NoTypeInformation -Encoding utf8
+          $rows | Format-Table -AutoSize
+
+      - name: Upload verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-windows-verification
+          path: artifacts/tests
+          if-no-files-found: warn

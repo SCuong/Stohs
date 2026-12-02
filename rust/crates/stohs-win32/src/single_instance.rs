@@ -361,7 +361,7 @@ fn current_user_only_sddl() -> String {
     }
 }
 
-pub(crate) fn to_wide(s: &str) -> Vec<u16> {
+pub fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s)
         .encode_wide()
         .chain(std::iter::once(0))

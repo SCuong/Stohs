@@ -158,6 +158,23 @@ pub fn is_foreground_fullscreen() -> bool {
     }
 }
 
+/// Physical pixel bounds of the currently focused foreground window, if valid.
+pub fn foreground_window_rect() -> Option<ScreenRect> {
+    // SAFETY: Queries foreground HWND and window rect cleanly.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return None;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(fg, &mut rect).is_err() {
+            return None;
+        }
+        let sr = rect_to_screen_rect(rect);
+        if sr.is_valid() { Some(sr) } else { None }
+    }
+}
+
 pub(crate) fn rect_to_screen_rect(r: RECT) -> ScreenRect {
     ScreenRect::from_ltrb(r.left, r.top, r.right, r.bottom)
 }

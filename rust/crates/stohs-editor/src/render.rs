@@ -760,7 +760,7 @@ fn apply_cutout(img: &RgbaImage, cut: PixelRect) -> EditorResult<RgbaImage> {
     Ok(out)
 }
 
-fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<RgbaImage> {
+pub fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<RgbaImage> {
     let pad = cfg.padding.min(512);
     let out_w = img.width.saturating_add(pad * 2);
     let out_h = img.height.saturating_add(pad * 2);

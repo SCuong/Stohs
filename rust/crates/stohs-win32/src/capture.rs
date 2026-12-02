@@ -609,6 +609,51 @@ pub fn window_process_name(hwnd: HWND) -> String {
         .to_string()
 }
 
+/// Query the DWM extended frame bounds of a native window handle (`isize`).
+pub fn window_rect_for_hwnd(raw: isize) -> Option<ScreenRect> {
+    if raw == 0 {
+        return None;
+    }
+    let rect = extended_window_rect(HWND(raw as *mut _));
+    if rect.is_valid() { Some(rect) } else { None }
+}
+
+/// Alpha-over composite a captured cursor image onto `dst` whose origin is `bounds`.
+pub fn cursor_capture_composite(dst: &mut RgbaImage, bounds: ScreenRect, cursor: &CapturedCursor) {
+    let ox = cursor.position.x - cursor.hotspot.x - bounds.x;
+    let oy = cursor.position.y - cursor.hotspot.y - bounds.y;
+    let cw = cursor.image.width as i32;
+    let ch = cursor.image.height as i32;
+    let dw = dst.width as i32;
+    let dh = dst.height as i32;
+
+    for cy in 0..ch {
+        let dy = oy + cy;
+        if dy < 0 || dy >= dh {
+            continue;
+        }
+        for cx in 0..cw {
+            let dx = ox + cx;
+            if dx < 0 || dx >= dw {
+                continue;
+            }
+            let s_off = ((cy * cw + cx) * 4) as usize;
+            let d_off = ((dy * dw + dx) * 4) as usize;
+            let sa = f32::from(cursor.image.pixels[s_off + 3]) / 255.0;
+            if sa <= 0.0 {
+                continue;
+            }
+            let inv = 1.0 - sa;
+            for ch_idx in 0..3 {
+                let blended = f32::from(cursor.image.pixels[s_off + ch_idx]) * sa
+                    + f32::from(dst.pixels[d_off + ch_idx]) * inv;
+                dst.pixels[d_off + ch_idx] = blended.clamp(0.0, 255.0).round() as u8;
+            }
+            dst.pixels[d_off + 3] = 255;
+        }
+    }
+}
+
 /// Helper to drop unused GDI `HBITMAP` if needed cleanly.
 pub fn delete_gdi_handle(obj: windows::Win32::Graphics::Gdi::HGDIOBJ) {
     if !obj.is_invalid() {

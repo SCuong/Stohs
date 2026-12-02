@@ -1,0 +1,1270 @@
+//! Main Stohs Windows orchestrator: controller HWND, IPC pipe queue, tray, hotkeys, and Main Window.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use chrono::Local;
+use stohs_core::cli::{CliCommand, CliOptions};
+use stohs_core::config::{AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig};
+#[cfg(feature = "sqlite")]
+use stohs_core::history::HistoryStore;
+use stohs_core::image_io::decode_png;
+use stohs_core::logging;
+use stohs_core::paths::{AppPaths, PathResolutionInput};
+use stohs_ui::{
+    MainWindowDialog, MainWindowView, MonitorMenuItem, UiCommand, WindowMenuItem,
+    after_capture_task_label, apply_stohs_theme,
+};
+use stohs_win32::autostart::{is_autostart_enabled, set_autostart};
+use stohs_win32::capture::enumerate_windows;
+use stohs_win32::clipboard::{set_clipboard_file_drop, set_clipboard_image, set_clipboard_text};
+use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions};
+use stohs_win32::dpi::{enumerate_monitors, init_per_monitor_v2_dpi};
+use stohs_win32::hotkeys::HotkeyHost;
+use stohs_win32::overlay::RegionOverlayHost;
+use stohs_win32::overlay_state::ScreenRect;
+use stohs_win32::pin::{PinWindowOptions, show_pin_window};
+use stohs_win32::single_instance::{SingleInstanceOutcome, acquire_or_forward, to_wide};
+use stohs_win32::toast::ToastHost;
+use stohs_win32::tray::{NativeMenuItem, TRAY_CALLBACK_MSG, TrayClick, TrayIcon};
+use stohs_win32::uia::UiaCacheManager;
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
+    GetWindowLongPtrW, IsWindow, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassW, SetWindowLongPtrW, TranslateMessage, WM_APP, WM_HOTKEY, WNDCLASSW, WaitMessage,
+};
+use windows::core::PCWSTR;
+
+use crate::pipeline::{
+    PipelineEnv, effective_screenshots_root, execute_capture_job, open_in_shell,
+    open_standalone_editor,
+};
+
+const CTRL_CLASS: &str = "StohsHiddenControllerWindow";
+const WM_APP_IPC_ARGS: u32 = WM_APP + 201;
+const WM_APP_MAIN_UI_WAKE: u32 = WM_APP + 202;
+
+const TRAY_CMD_SHOW: u32 = 100;
+const TRAY_CMD_CAPTURE_REGION: u32 = 101;
+const TRAY_CMD_CAPTURE_WINDOW: u32 = 102;
+const TRAY_CMD_CAPTURE_MONITOR: u32 = 103;
+const TRAY_CMD_TOGGLE_HOTKEYS: u32 = 104;
+const TRAY_CMD_HISTORY: u32 = 105;
+const TRAY_CMD_FOLDER: u32 = 106;
+const TRAY_CMD_APP_SETTINGS: u32 = 107;
+const TRAY_CMD_TASK_SETTINGS: u32 = 108;
+const TRAY_CMD_HOTKEY_SETTINGS: u32 = 109;
+const TRAY_CMD_EXIT: u32 = 199;
+const TRAY_CMD_AFTER_CAPTURE_BASE: u32 = 300;
+
+struct ControllerState {
+    taskbar_created_msg: u32,
+    pending_hotkeys: VecDeque<usize>,
+    pending_tray: VecDeque<TrayClick>,
+    pending_taskbar_recreate: bool,
+}
+
+struct SharedUiBridge {
+    view: MainWindowView,
+    pending_ui_cmds: Vec<UiCommand>,
+    exit_requested: bool,
+}
+
+struct MainEguiHost {
+    bridge: Rc<RefCell<SharedUiBridge>>,
+    ctrl_hwnd: HWND,
+    last_dark: bool,
+}
+
+impl EguiAppUi for MainEguiHost {
+    fn render(&mut self, ui: &mut egui::Ui) {
+        let dark = self
+            .bridge
+            .borrow()
+            .view
+            .config
+            .theme_options
+            .use_dark_theme;
+        if dark != self.last_dark {
+            apply_stohs_theme(ui.ctx(), dark);
+            self.last_dark = dark;
+        }
+        let mut st = self.bridge.borrow_mut();
+        st.view.render(ui);
+        if !st.view.commands.is_empty() {
+            let drained = std::mem::take(&mut st.view.commands);
+            st.pending_ui_cmds.extend(drained);
+            // SAFETY: Wakes main Win32 message loop immediately to execute UI command.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(self.ctrl_hwnd),
+                    WM_APP_MAIN_UI_WAKE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+
+    fn on_close_requested(&mut self) -> bool {
+        self.bridge.borrow_mut().exit_requested = true;
+        true
+    }
+}
+
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    init_per_monitor_v2_dpi();
+
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let cli = CliOptions::parse(raw_args.clone());
+
+    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Stohs.exe"));
+    let exe_dir = exe_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let docs_dir = windows_documents_dir(&exe_dir);
+
+    let paths = AppPaths::resolve(&PathResolutionInput {
+        exe_dir: exe_dir.clone(),
+        documents_dir: docs_dir,
+        sandbox_flag: cli.sandbox,
+        portable_flag: cli.portable,
+        registry_personal_path: None,
+    });
+    let _ = paths.ensure_directories();
+
+    let file_logger = logging::FileLogger::open(paths.log_file_path(Local::now())).ok();
+    if let Some(ref logger) = file_logger {
+        logger.write_line_immediate(&format!(
+            "Starting Stohs (Rust) v{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            paths.detection_method.description()
+        ));
+    }
+
+    // Single-instance check BEFORE heavy config/window initialization
+    let ipc_queue: Arc<Mutex<VecDeque<Vec<String>>>> = Arc::new(Mutex::new(VecDeque::new()));
+    let ipc_queue_cb = Arc::clone(&ipc_queue);
+
+    // Create hidden controller window so pipe callback can wake the GUI thread cleanly.
+    let ctrl_hwnd = create_controller_window()?;
+
+    let raw_ctrl = ctrl_hwnd.0 as isize;
+    let _instance_guard = match acquire_or_forward(cli.multi_instance, &raw_args, move |args| {
+        if let Ok(mut q) = ipc_queue_cb.lock() {
+            q.push_back(args);
+        }
+        // SAFETY: Signals controller HWND on GUI thread to drain `ipc_queue`.
+        unsafe {
+            let _ = PostMessageW(
+                Some(HWND(raw_ctrl as *mut _)),
+                WM_APP_IPC_ARGS,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        }
+    })? {
+        SingleInstanceOutcome::ForwardedToExisting => {
+            // SAFETY: Destroy temporary controller HWND cleanly before exiting.
+            unsafe {
+                let _ = DestroyWindow(ctrl_hwnd);
+            }
+            return Ok(());
+        }
+        SingleInstanceOutcome::Primary(guard) => guard,
+    };
+
+    // If launched solely with `-ExitStohs` as primary, exit cleanly.
+    if cli
+        .commands
+        .iter()
+        .any(|c| matches!(c, CliCommand::ExitStohs))
+    {
+        // SAFETY: Clean exit requested via CLI.
+        unsafe {
+            let _ = DestroyWindow(ctrl_hwnd);
+        }
+        return Ok(());
+    }
+
+    let (app_cfg, cfg_changed) =
+        ApplicationConfig::load_or_default(&paths.application_config_path());
+    if cfg_changed {
+        let _ = app_cfg.save_atomic(&paths.application_config_path());
+    }
+
+    let (mut hk_cfg, hk_changed) = HotkeysConfig::load_or_default(
+        &paths.hotkeys_config_path(),
+        &app_cfg.default_task_settings,
+    );
+    if hk_changed {
+        let _ = hk_cfg.save_atomic(&paths.hotkeys_config_path());
+    }
+
+    #[cfg(feature = "sqlite")]
+    let mut history_store = HistoryStore::open(&paths.history_db_path()).ok();
+
+    let autostart = is_autostart_enabled();
+
+    // Initialize tray + global hotkeys + controller state
+    let mut tray = TrayIcon::new(ctrl_hwnd, "Stohs");
+    tray.set_white_icon(app_cfg.use_white_stohs_icon);
+    tray.set_visible(app_cfg.show_tray);
+
+    let ctrl_state = Box::new(ControllerState {
+        taskbar_created_msg: tray.taskbar_created_msg(),
+        pending_hotkeys: VecDeque::new(),
+        pending_tray: VecDeque::new(),
+        pending_taskbar_recreate: false,
+    });
+    // SAFETY: Attaches `ControllerState` exclusively to `ctrl_hwnd` on GUI thread.
+    unsafe {
+        SetWindowLongPtrW(ctrl_hwnd, GWLP_USERDATA, Box::into_raw(ctrl_state) as isize);
+    }
+
+    let mut hotkey_host = HotkeyHost::new(ctrl_hwnd);
+    if !cli.no_hotkeys {
+        hotkey_host.register_all(&mut hk_cfg.hotkeys, app_cfg.disable_hotkeys);
+    }
+
+    let initial_dark = app_cfg.theme_options.use_dark_theme;
+    let initial_hide_to_tray = app_cfg.show_tray;
+    #[cfg_attr(not(feature = "sqlite"), allow(unused_mut))]
+    let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
+    #[cfg(feature = "sqlite")]
+    if let Some(ref store) = history_store
+        && let Ok(items) = store.recent(100)
+    {
+        initial_view.history_items = items;
+    }
+
+    let bridge = Rc::new(RefCell::new(SharedUiBridge {
+        view: initial_view,
+        pending_ui_cmds: Vec::new(),
+        exit_requested: false,
+    }));
+
+    let main_win = EguiD3D11Window::create(
+        HostWindowOptions {
+            title: "Stohs".to_string(),
+            width: if app_cfg.remember_main_form_size && app_cfg.main_form_size.width >= 600 {
+                app_cfg.main_form_size.width
+            } else {
+                900
+            },
+            height: if app_cfg.remember_main_form_size && app_cfg.main_form_size.height >= 500 {
+                app_cfg.main_form_size.height
+            } else {
+                640
+            },
+            dark_theme: initial_dark,
+            hide_on_close: initial_hide_to_tray,
+        },
+        Box::new(MainEguiHost {
+            bridge: Rc::clone(&bridge),
+            ctrl_hwnd,
+            last_dark: initial_dark,
+        }),
+        move |ctx| apply_stohs_theme(ctx, initial_dark),
+    )?;
+
+    if !cli.silent && !app_cfg.silent_run {
+        refresh_desktop_menus(&bridge, ctrl_hwnd, main_win.hwnd());
+        main_win.show_and_focus();
+    }
+
+    let mut overlay = RegionOverlayHost::new();
+    let mut toast = ToastHost::new();
+    let uia = UiaCacheManager::default();
+    let mut last_region: Option<ScreenRect> = None;
+    let mut next_card_id: u64 = 1;
+
+    // Handle initial startup CLI commands
+    for cmd in cli.commands {
+        handle_cli_command(
+            cmd,
+            ctrl_hwnd,
+            &paths,
+            &exe_path,
+            &bridge,
+            &main_win,
+            &mut overlay,
+            &mut toast,
+            &uia,
+            &mut hotkey_host,
+            &mut tray,
+            &mut last_region,
+            &mut next_card_id,
+            #[cfg(feature = "sqlite")]
+            history_store.as_mut(),
+        );
+    }
+
+    let mut msg = MSG::default();
+    loop {
+        if bridge.borrow().exit_requested {
+            break;
+        }
+
+        // Drain pending IPC CLI commands forwarded by secondary instances
+        let forwarded_batches: Vec<Vec<String>> = ipc_queue
+            .lock()
+            .map(|mut q| q.drain(..).collect())
+            .unwrap_or_default();
+        for batch in forwarded_batches {
+            let parsed = CliOptions::parse(batch);
+            for cmd in parsed.commands {
+                handle_cli_command(
+                    cmd,
+                    ctrl_hwnd,
+                    &paths,
+                    &exe_path,
+                    &bridge,
+                    &main_win,
+                    &mut overlay,
+                    &mut toast,
+                    &uia,
+                    &mut hotkey_host,
+                    &mut tray,
+                    &mut last_region,
+                    &mut next_card_id,
+                    #[cfg(feature = "sqlite")]
+                    history_store.as_mut(),
+                );
+            }
+        }
+
+        // Drain controller events (`WM_HOTKEY`, tray clicks, TaskbarCreated)
+        let (hk_wparams, tray_events, taskbar_recreated) = drain_controller_events(ctrl_hwnd);
+        if taskbar_recreated {
+            tray.on_taskbar_created();
+        }
+        for raw_wparam in hk_wparams {
+            let (repeat_limit, disable_fullscreen) = {
+                let st = bridge.borrow();
+                (
+                    st.view.config.hotkey_repeat_limit,
+                    st.view.config.disable_hotkeys_on_fullscreen,
+                )
+            };
+            if let Some(hk_idx) =
+                hotkey_host.on_wm_hotkey(raw_wparam, repeat_limit, disable_fullscreen)
+            {
+                run_hotkey_index(
+                    hk_idx,
+                    ctrl_hwnd,
+                    &paths,
+                    &bridge,
+                    &main_win,
+                    &mut overlay,
+                    &mut toast,
+                    &uia,
+                    &mut last_region,
+                    &mut next_card_id,
+                    #[cfg(feature = "sqlite")]
+                    history_store.as_mut(),
+                );
+            }
+        }
+        for click in tray_events {
+            handle_tray_click(
+                click,
+                ctrl_hwnd,
+                &paths,
+                &bridge,
+                &main_win,
+                &mut overlay,
+                &mut toast,
+                &uia,
+                &mut hotkey_host,
+                &mut tray,
+                &mut last_region,
+                &mut next_card_id,
+                #[cfg(feature = "sqlite")]
+                history_store.as_mut(),
+            );
+        }
+
+        // Drain UI commands emitted by `MainWindowView`
+        let ui_cmds = std::mem::take(&mut bridge.borrow_mut().pending_ui_cmds);
+        for cmd in ui_cmds {
+            handle_ui_command(
+                cmd,
+                ctrl_hwnd,
+                &paths,
+                &exe_path,
+                &bridge,
+                &main_win,
+                &mut overlay,
+                &mut toast,
+                &uia,
+                &mut hotkey_host,
+                &mut tray,
+                &mut last_region,
+                &mut next_card_id,
+                #[cfg(feature = "sqlite")]
+                history_store.as_mut(),
+            );
+        }
+
+        if bridge.borrow().exit_requested {
+            break;
+        }
+
+        // Pump queued Win32 messages; sleep cleanly at 0% CPU when idle
+        // SAFETY: Standard Win32 non-busy GUI event loop (`WaitMessage` when queue empty).
+        unsafe {
+            if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_QUIT {
+                    break;
+                }
+                let _ = TranslateMessage(&msg);
+                let _ = DispatchMessageW(&msg);
+            } else {
+                let _ = WaitMessage();
+            }
+        }
+    }
+
+    // Persist configs cleanly on exit
+    {
+        let st = bridge.borrow();
+        let _ = st.view.config.save_atomic(&paths.application_config_path());
+        let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+    }
+    hotkey_host.unregister_all();
+    tray.set_visible(false);
+    drop(main_win);
+    // SAFETY: Destroys hidden controller window; `WM_NCDESTROY` frees `ControllerState`.
+    unsafe {
+        if IsWindow(Some(ctrl_hwnd)).as_bool() {
+            let _ = DestroyWindow(ctrl_hwnd);
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_cli_command(
+    cmd: CliCommand,
+    ctrl_hwnd: HWND,
+    paths: &AppPaths,
+    _exe_path: &Path,
+    bridge: &Rc<RefCell<SharedUiBridge>>,
+    main_win: &EguiD3D11Window,
+    overlay: &mut RegionOverlayHost,
+    toast: &mut ToastHost,
+    uia: &UiaCacheManager,
+    _hotkey_host: &mut HotkeyHost,
+    _tray: &mut TrayIcon,
+    last_region: &mut Option<ScreenRect>,
+    next_card_id: &mut u64,
+    #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+) {
+    match cmd {
+        CliCommand::ExitStohs => {
+            bridge.borrow_mut().exit_requested = true;
+            // SAFETY: Ends message loop wait cleanly.
+            unsafe { PostQuitMessage(0) };
+        }
+        CliCommand::ActivateMainWindow => {
+            refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
+            main_win.show_and_focus();
+        }
+        CliCommand::TriggerJob { job, .. } => {
+            run_default_job(
+                job,
+                None,
+                None,
+                ctrl_hwnd,
+                paths,
+                bridge,
+                main_win,
+                overlay,
+                toast,
+                uia,
+                last_region,
+                next_card_id,
+                #[cfg(feature = "sqlite")]
+                history_store,
+            );
+        }
+        CliCommand::OpenImageEditor { file_path } => {
+            let (dark, mut cfg) = {
+                let st = bridge.borrow();
+                (
+                    st.view.config.theme_options.use_dark_theme,
+                    st.view.config.clone(),
+                )
+            };
+            open_standalone_editor(
+                file_path.as_deref().map(Path::new),
+                ctrl_hwnd,
+                dark,
+                paths,
+                &mut cfg,
+            );
+            bridge.borrow_mut().view.config = cfg;
+        }
+        CliCommand::RunTask { .. } | CliCommand::RunWorkflow { .. } => {
+            // Workflows & legacy custom task uploaders are deprecated in simplified Stohs.
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_hotkey_index(
+    hk_idx: usize,
+    ctrl_hwnd: HWND,
+    paths: &AppPaths,
+    bridge: &Rc<RefCell<SharedUiBridge>>,
+    main_win: &EguiD3D11Window,
+    overlay: &mut RegionOverlayHost,
+    toast: &mut ToastHost,
+    uia: &UiaCacheManager,
+    last_region: &mut Option<ScreenRect>,
+    next_card_id: &mut u64,
+    #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+) {
+    let job_opt = bridge
+        .borrow()
+        .view
+        .hotkeys
+        .hotkeys
+        .get(hk_idx)
+        .map(|h| h.task_settings.job);
+    let Some(job) = job_opt else {
+        return;
+    };
+    if job == HotkeyType::OpenMainWindow {
+        main_win.show_and_focus();
+        return;
+    }
+    if job == HotkeyType::DisableHotkeys {
+        let mut st = bridge.borrow_mut();
+        st.view.config.disable_hotkeys = !st.view.config.disable_hotkeys;
+        st.view.commands.push(UiCommand::ToggleHotkeys);
+        return;
+    }
+
+    let (mut cfg, mut hk_task) = {
+        let st = bridge.borrow();
+        (
+            st.view.config.clone(),
+            st.view.hotkeys.hotkeys[hk_idx].task_settings.clone(),
+        )
+    };
+    let mut env = PipelineEnv {
+        controller_hwnd: ctrl_hwnd,
+        paths,
+        config: &mut cfg,
+        task_settings: &mut hk_task,
+        is_default_task: false,
+        overlay,
+        toast,
+        uia,
+        last_region: *last_region,
+        next_card_id,
+        #[cfg(feature = "sqlite")]
+        history_store,
+    };
+    let res = execute_capture_job(job, None, None, &mut env);
+    if res.last_region.is_some() {
+        *last_region = res.last_region;
+    }
+    {
+        let mut st = bridge.borrow_mut();
+        st.view.config = cfg;
+        if let Some(slot) = st.view.hotkeys.hotkeys.get_mut(hk_idx) {
+            slot.task_settings = hk_task;
+        }
+        if let Some(card) = res.card {
+            st.view.push_capture_card(card);
+        }
+        if let Some(item) = res.history_item {
+            st.view.history_items.insert(0, item);
+        }
+        if res.modified_config {
+            let _ = st.view.config.save_atomic(&paths.application_config_path());
+        }
+        if res.modified_hotkeys {
+            let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+        }
+    }
+    main_win.request_repaint();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_default_job(
+    job: HotkeyType,
+    target_hwnd: Option<isize>,
+    monitor_index: Option<usize>,
+    ctrl_hwnd: HWND,
+    paths: &AppPaths,
+    bridge: &Rc<RefCell<SharedUiBridge>>,
+    main_win: &EguiD3D11Window,
+    overlay: &mut RegionOverlayHost,
+    toast: &mut ToastHost,
+    uia: &UiaCacheManager,
+    last_region: &mut Option<ScreenRect>,
+    next_card_id: &mut u64,
+    #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+) {
+    let mut cfg = bridge.borrow().view.config.clone();
+    let mut default_task = cfg.default_task_settings.clone();
+    let mut env = PipelineEnv {
+        controller_hwnd: ctrl_hwnd,
+        paths,
+        config: &mut cfg,
+        task_settings: &mut default_task,
+        is_default_task: true,
+        overlay,
+        toast,
+        uia,
+        last_region: *last_region,
+        next_card_id,
+        #[cfg(feature = "sqlite")]
+        history_store,
+    };
+    let res = execute_capture_job(job, target_hwnd, monitor_index, &mut env);
+    cfg.default_task_settings = default_task;
+    if res.last_region.is_some() {
+        *last_region = res.last_region;
+    }
+    {
+        let mut st = bridge.borrow_mut();
+        st.view.config = cfg;
+        if let Some(card) = res.card {
+            st.view.push_capture_card(card);
+        }
+        if let Some(item) = res.history_item {
+            st.view.history_items.insert(0, item);
+        }
+        if res.modified_config {
+            let _ = st.view.config.save_atomic(&paths.application_config_path());
+        }
+    }
+    main_win.request_repaint();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_ui_command(
+    cmd: UiCommand,
+    ctrl_hwnd: HWND,
+    paths: &AppPaths,
+    exe_path: &Path,
+    bridge: &Rc<RefCell<SharedUiBridge>>,
+    main_win: &EguiD3D11Window,
+    overlay: &mut RegionOverlayHost,
+    toast: &mut ToastHost,
+    uia: &UiaCacheManager,
+    hotkey_host: &mut HotkeyHost,
+    _tray: &mut TrayIcon,
+    last_region: &mut Option<ScreenRect>,
+    next_card_id: &mut u64,
+    #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
+) {
+    match cmd {
+        UiCommand::CaptureRegion => {
+            run_default_job(
+                HotkeyType::RectangleRegion,
+                None,
+                None,
+                ctrl_hwnd,
+                paths,
+                bridge,
+                main_win,
+                overlay,
+                toast,
+                uia,
+                last_region,
+                next_card_id,
+                #[cfg(feature = "sqlite")]
+                history_store,
+            );
+        }
+        UiCommand::CaptureWindow { hwnd } => {
+            run_default_job(
+                HotkeyType::ActiveWindow,
+                hwnd,
+                None,
+                ctrl_hwnd,
+                paths,
+                bridge,
+                main_win,
+                overlay,
+                toast,
+                uia,
+                last_region,
+                next_card_id,
+                #[cfg(feature = "sqlite")]
+                history_store,
+            );
+        }
+        UiCommand::CaptureMonitor { monitor_index } => {
+            run_default_job(
+                HotkeyType::ActiveMonitor,
+                None,
+                monitor_index,
+                ctrl_hwnd,
+                paths,
+                bridge,
+                main_win,
+                overlay,
+                toast,
+                uia,
+                last_region,
+                next_card_id,
+                #[cfg(feature = "sqlite")]
+                history_store,
+            );
+        }
+        UiCommand::OpenScreenColorPicker => {
+            run_default_job(
+                HotkeyType::ScreenColorPicker,
+                None,
+                None,
+                ctrl_hwnd,
+                paths,
+                bridge,
+                main_win,
+                overlay,
+                toast,
+                uia,
+                last_region,
+                next_card_id,
+                #[cfg(feature = "sqlite")]
+                history_store,
+            );
+        }
+        UiCommand::OpenImageEditorEmpty => {
+            let (dark, mut cfg) = {
+                let st = bridge.borrow();
+                (
+                    st.view.config.theme_options.use_dark_theme,
+                    st.view.config.clone(),
+                )
+            };
+            open_standalone_editor(None, ctrl_hwnd, dark, paths, &mut cfg);
+            bridge.borrow_mut().view.config = cfg;
+        }
+        UiCommand::OpenImageEditorFile(p) => {
+            let (dark, mut cfg) = {
+                let st = bridge.borrow();
+                (
+                    st.view.config.theme_options.use_dark_theme,
+                    st.view.config.clone(),
+                )
+            };
+            open_standalone_editor(Some(&p), ctrl_hwnd, dark, paths, &mut cfg);
+            bridge.borrow_mut().view.config = cfg;
+        }
+        UiCommand::PinFromClipboard => {
+            if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(ctrl_hwnd) {
+                let _ = show_pin_window(img, PinWindowOptions::default());
+            }
+        }
+        UiCommand::PinFile(p) => {
+            if let Ok(bytes) = std::fs::read(&p)
+                && let Ok(img) = decode_png(&bytes)
+            {
+                let _ = show_pin_window(img, PinWindowOptions::default());
+            }
+        }
+        UiCommand::OpenScreenshotsFolder => {
+            let root = {
+                let st = bridge.borrow();
+                effective_screenshots_root(
+                    paths,
+                    &st.view.config,
+                    &st.view.config.default_task_settings,
+                )
+            };
+            let _ = std::fs::create_dir_all(&root);
+            open_in_shell(&root);
+        }
+        UiCommand::OpenFile(p) => open_in_shell(&p),
+        UiCommand::OpenFolderForFile(p) => open_in_shell(p.parent().unwrap_or(&p)),
+        UiCommand::CopyImageFromFile(p) => {
+            if let Ok(bytes) = std::fs::read(&p)
+                && let Ok(img) = decode_png(&bytes)
+            {
+                let st = bridge.borrow();
+                let _ = set_clipboard_image(
+                    ctrl_hwnd,
+                    &img,
+                    st.view.config.default_clipboard_copy_image_fill_background,
+                    st.view.config.use_alternative_clipboard_copy_image,
+                );
+            }
+        }
+        UiCommand::CopyFileToClipboard(p) => {
+            let _ = set_clipboard_file_drop(ctrl_hwnd, &p);
+        }
+        UiCommand::CopyText(txt) => {
+            let _ = set_clipboard_text(ctrl_hwnd, &txt);
+        }
+        UiCommand::RemoveSessionCard(id) => {
+            bridge.borrow_mut().view.remove_capture_card(id);
+            main_win.request_repaint();
+        }
+        UiCommand::ClearSessionCards => {
+            bridge.borrow_mut().view.clear_cards();
+            main_win.request_repaint();
+        }
+        UiCommand::SaveConfigs => {
+            let st = bridge.borrow();
+            let _ = st.view.config.save_atomic(&paths.application_config_path());
+            let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+        }
+        UiCommand::SetAutostart(enabled) => {
+            let _ = set_autostart(enabled, exe_path);
+        }
+        UiCommand::UpdateTheme { dark } => {
+            main_win.set_dark_theme(dark);
+        }
+        UiCommand::ToggleHotkeys | UiCommand::ReRegisterHotkeys | UiCommand::ResetHotkeys => {
+            let mut st = bridge.borrow_mut();
+            let disabled = st.view.config.disable_hotkeys;
+            hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
+            let _ = st.view.config.save_atomic(&paths.application_config_path());
+            let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+        }
+        #[cfg(feature = "sqlite")]
+        UiCommand::RefreshHistory => {
+            if let Some(ref mut store) = history_store
+                && let Ok(items) = store.recent(100)
+            {
+                bridge.borrow_mut().view.history_items = items;
+                main_win.request_repaint();
+            }
+        }
+        #[cfg(feature = "sqlite")]
+        UiCommand::DeleteHistoryItem(id) => {
+            if let Some(ref mut store) = history_store {
+                let _ = store.delete(id);
+            }
+            bridge
+                .borrow_mut()
+                .view
+                .history_items
+                .retain(|it| it.id != id);
+            main_win.request_repaint();
+        }
+        #[cfg(feature = "sqlite")]
+        UiCommand::ToggleFavoriteHistoryItem(id) => {
+            let mut st = bridge.borrow_mut();
+            if let Some(item) = st.view.history_items.iter_mut().find(|it| it.id == id) {
+                let fav = !item.is_favorite();
+                item.set_favorite(fav);
+                let clone = item.clone();
+                if let Some(ref mut store) = history_store {
+                    let _ = store.update(&clone);
+                }
+            }
+            main_win.request_repaint();
+        }
+        UiCommand::ExitApp => {
+            bridge.borrow_mut().exit_requested = true;
+            // SAFETY: Requests message loop termination.
+            unsafe { PostQuitMessage(0) };
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_tray_click(
+    click: TrayClick,
+    ctrl_hwnd: HWND,
+    paths: &AppPaths,
+    bridge: &Rc<RefCell<SharedUiBridge>>,
+    main_win: &EguiD3D11Window,
+    overlay: &mut RegionOverlayHost,
+    toast: &mut ToastHost,
+    uia: &UiaCacheManager,
+    hotkey_host: &mut HotkeyHost,
+    tray: &mut TrayIcon,
+    last_region: &mut Option<ScreenRect>,
+    next_card_id: &mut u64,
+    #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+) {
+    match click {
+        TrayClick::LeftSingle | TrayClick::LeftDouble | TrayClick::Middle => {
+            let job = {
+                let st = bridge.borrow();
+                match click {
+                    TrayClick::LeftSingle => st.view.config.tray_left_click_action,
+                    TrayClick::LeftDouble => st.view.config.tray_left_double_click_action,
+                    TrayClick::Middle => st.view.config.tray_middle_click_action,
+                    TrayClick::Right => HotkeyType::None,
+                }
+            };
+            if job == HotkeyType::OpenMainWindow {
+                refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
+                main_win.show_and_focus();
+            } else if job != HotkeyType::None && !job.is_removed() {
+                run_default_job(
+                    job,
+                    None,
+                    None,
+                    ctrl_hwnd,
+                    paths,
+                    bridge,
+                    main_win,
+                    overlay,
+                    toast,
+                    uia,
+                    last_region,
+                    next_card_id,
+                    #[cfg(feature = "sqlite")]
+                    history_store,
+                );
+            }
+        }
+        TrayClick::Right => {
+            let (after_flags, hotkeys_disabled) = {
+                let st = bridge.borrow();
+                (
+                    st.view.config.default_task_settings.after_capture_job,
+                    st.view.config.disable_hotkeys,
+                )
+            };
+            let after_children: Vec<NativeMenuItem> = AfterCaptureTasks::TRAY_SAVE_COPY_TASKS
+                .iter()
+                .enumerate()
+                .map(|(i, &flag)| NativeMenuItem::Command {
+                    id: TRAY_CMD_AFTER_CAPTURE_BASE + i as u32,
+                    label: after_capture_task_label(flag).to_string(),
+                    checked: after_flags.contains(flag),
+                })
+                .collect();
+
+            let menu = vec![
+                NativeMenuItem::Submenu {
+                    label: "Capture".to_string(),
+                    children: vec![
+                        NativeMenuItem::Command {
+                            id: TRAY_CMD_CAPTURE_REGION,
+                            label: "Region".to_string(),
+                            checked: false,
+                        },
+                        NativeMenuItem::Command {
+                            id: TRAY_CMD_CAPTURE_WINDOW,
+                            label: "Active window".to_string(),
+                            checked: false,
+                        },
+                        NativeMenuItem::Command {
+                            id: TRAY_CMD_CAPTURE_MONITOR,
+                            label: "Active monitor".to_string(),
+                            checked: false,
+                        },
+                    ],
+                },
+                NativeMenuItem::Submenu {
+                    label: "After capture tasks".to_string(),
+                    children: after_children,
+                },
+                NativeMenuItem::Separator,
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_HISTORY,
+                    label: "History".to_string(),
+                    checked: false,
+                },
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_FOLDER,
+                    label: "Screenshots folder".to_string(),
+                    checked: false,
+                },
+                NativeMenuItem::Separator,
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_APP_SETTINGS,
+                    label: "Application settings".to_string(),
+                    checked: false,
+                },
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_TASK_SETTINGS,
+                    label: "Task settings".to_string(),
+                    checked: false,
+                },
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_HOTKEY_SETTINGS,
+                    label: "Hotkey settings".to_string(),
+                    checked: false,
+                },
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_TOGGLE_HOTKEYS,
+                    label: if hotkeys_disabled {
+                        "Enable hotkeys".to_string()
+                    } else {
+                        "Disable hotkeys".to_string()
+                    },
+                    checked: false,
+                },
+                NativeMenuItem::Separator,
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_SHOW,
+                    label: "Show Stohs".to_string(),
+                    checked: false,
+                },
+                NativeMenuItem::Command {
+                    id: TRAY_CMD_EXIT,
+                    label: "Exit".to_string(),
+                    checked: false,
+                },
+            ];
+
+            if let Some(cmd) = tray.show_popup_menu(&menu) {
+                match cmd {
+                    TRAY_CMD_SHOW => {
+                        refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
+                        main_win.show_and_focus();
+                    }
+                    TRAY_CMD_CAPTURE_REGION => run_default_job(
+                        HotkeyType::RectangleRegion,
+                        None,
+                        None,
+                        ctrl_hwnd,
+                        paths,
+                        bridge,
+                        main_win,
+                        overlay,
+                        toast,
+                        uia,
+                        last_region,
+                        next_card_id,
+                        #[cfg(feature = "sqlite")]
+                        history_store,
+                    ),
+                    TRAY_CMD_CAPTURE_WINDOW => run_default_job(
+                        HotkeyType::ActiveWindow,
+                        None,
+                        None,
+                        ctrl_hwnd,
+                        paths,
+                        bridge,
+                        main_win,
+                        overlay,
+                        toast,
+                        uia,
+                        last_region,
+                        next_card_id,
+                        #[cfg(feature = "sqlite")]
+                        history_store,
+                    ),
+                    TRAY_CMD_CAPTURE_MONITOR => run_default_job(
+                        HotkeyType::ActiveMonitor,
+                        None,
+                        None,
+                        ctrl_hwnd,
+                        paths,
+                        bridge,
+                        main_win,
+                        overlay,
+                        toast,
+                        uia,
+                        last_region,
+                        next_card_id,
+                        #[cfg(feature = "sqlite")]
+                        history_store,
+                    ),
+                    TRAY_CMD_TOGGLE_HOTKEYS => {
+                        let mut st = bridge.borrow_mut();
+                        st.view.config.disable_hotkeys = !st.view.config.disable_hotkeys;
+                        let disabled = st.view.config.disable_hotkeys;
+                        hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
+                        let _ = st.view.config.save_atomic(&paths.application_config_path());
+                    }
+                    TRAY_CMD_HISTORY => {
+                        bridge.borrow_mut().view.active_dialog = MainWindowDialog::History;
+                        main_win.show_and_focus();
+                    }
+                    TRAY_CMD_FOLDER => {
+                        let root = {
+                            let st = bridge.borrow();
+                            effective_screenshots_root(
+                                paths,
+                                &st.view.config,
+                                &st.view.config.default_task_settings,
+                            )
+                        };
+                        open_in_shell(&root);
+                    }
+                    TRAY_CMD_APP_SETTINGS => {
+                        bridge.borrow_mut().view.active_dialog =
+                            MainWindowDialog::ApplicationSettings;
+                        main_win.show_and_focus();
+                    }
+                    TRAY_CMD_TASK_SETTINGS => {
+                        bridge.borrow_mut().view.active_dialog = MainWindowDialog::TaskSettings;
+                        main_win.show_and_focus();
+                    }
+                    TRAY_CMD_HOTKEY_SETTINGS => {
+                        bridge.borrow_mut().view.active_dialog = MainWindowDialog::HotkeySettings;
+                        main_win.show_and_focus();
+                    }
+                    TRAY_CMD_EXIT => {
+                        bridge.borrow_mut().exit_requested = true;
+                        // SAFETY: Requests message loop shutdown.
+                        unsafe { PostQuitMessage(0) };
+                    }
+                    x if x >= TRAY_CMD_AFTER_CAPTURE_BASE => {
+                        let idx = (x - TRAY_CMD_AFTER_CAPTURE_BASE) as usize;
+                        if let Some(&flag) = AfterCaptureTasks::TRAY_SAVE_COPY_TASKS.get(idx) {
+                            let mut st = bridge.borrow_mut();
+                            st.view
+                                .config
+                                .default_task_settings
+                                .after_capture_job
+                                .toggle(flag);
+                            let _ = st.view.config.save_atomic(&paths.application_config_path());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, main_hwnd: HWND) {
+    let ignore = [ctrl_hwnd.0 as isize, main_hwnd.0 as isize];
+    let wins = enumerate_windows(&ignore, false)
+        .into_iter()
+        .filter(|w| w.hwnd != 0 && !w.title.is_empty())
+        .take(25)
+        .map(|w| WindowMenuItem {
+            hwnd: w.hwnd,
+            title: w.title.chars().take(50).collect(),
+        })
+        .collect();
+    let mons = enumerate_monitors()
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| MonitorMenuItem {
+            index: i,
+            label: format!(
+                "Monitor {} ({}x{}{})",
+                i + 1,
+                m.bounds.width,
+                m.bounds.height,
+                if m.primary { ", Primary" } else { "" }
+            ),
+        })
+        .collect();
+
+    let mut st = bridge.borrow_mut();
+    st.view.windows_menu = wins;
+    st.view.monitors_menu = mons;
+}
+
+fn create_controller_window() -> Result<HWND, Box<dyn std::error::Error>> {
+    let class_wide = to_wide(CTRL_CLASS);
+    // SAFETY: Current process HINSTANCE.
+    let hmod = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(ctrl_wnd_proc),
+        hInstance: HINSTANCE(hmod.0),
+        lpszClassName: PCWSTR(class_wide.as_ptr()),
+        ..Default::default()
+    };
+    // SAFETY: Registers hidden controller window class cleanly once.
+    unsafe {
+        let _ = RegisterClassW(&wc);
+    }
+    let title_w = to_wide("StohsController");
+    // SAFETY: Top-level hidden window receiving `WM_HOTKEY`, tray callbacks, and IPC messages.
+    let hwnd = unsafe {
+        CreateWindowExW(
+            Default::default(),
+            PCWSTR(class_wide.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            Default::default(),
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        )
+    }?;
+    Ok(hwnd)
+}
+
+fn drain_controller_events(hwnd: HWND) -> (Vec<usize>, Vec<TrayClick>, bool) {
+    // SAFETY: Single GUI thread owns `ControllerState` inside `GWLP_USERDATA`.
+    let sp = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ControllerState;
+    if sp.is_null() {
+        return (Vec::new(), Vec::new(), false);
+    }
+    // SAFETY: Exclusive GUI-thread access to controller queues.
+    let st = unsafe { &mut *sp };
+    let hk = st.pending_hotkeys.drain(..).collect();
+    let tr = st.pending_tray.drain(..).collect();
+    let tb = std::mem::take(&mut st.pending_taskbar_recreate);
+    (hk, tr, tb)
+}
+
+unsafe extern "system" fn ctrl_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: Reads `ControllerState` pointer attached to `hwnd`.
+    let sp = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ControllerState;
+    if !sp.is_null() {
+        // SAFETY: Single GUI thread owns `sp`.
+        let st = unsafe { &mut *sp };
+        if msg == WM_HOTKEY {
+            st.pending_hotkeys.push_back(wparam.0);
+            return LRESULT(0);
+        }
+        if msg == TRAY_CALLBACK_MSG {
+            let click = match lparam.0 as u32 {
+                windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP => {
+                    Some(TrayClick::LeftSingle)
+                }
+                windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDBLCLK => {
+                    Some(TrayClick::LeftDouble)
+                }
+                windows::Win32::UI::WindowsAndMessaging::WM_RBUTTONUP => Some(TrayClick::Right),
+                windows::Win32::UI::WindowsAndMessaging::WM_MBUTTONUP => Some(TrayClick::Middle),
+                _ => None,
+            };
+            if let Some(c) = click {
+                st.pending_tray.push_back(c);
+            }
+            return LRESULT(0);
+        }
+        if st.taskbar_created_msg != 0 && msg == st.taskbar_created_msg {
+            st.pending_taskbar_recreate = true;
+            return LRESULT(0);
+        }
+        if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+            // SAFETY: Reclaims owned `ControllerState` once on teardown.
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                drop(Box::from_raw(sp));
+            }
+        }
+    }
+    // SAFETY: Standard Win32 fallback.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+fn windows_documents_dir(fallback: &Path) -> PathBuf {
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        PathBuf::from(profile).join("Documents")
+    } else {
+        fallback.to_path_buf()
+    }
+}
