@@ -44,7 +44,7 @@ pub fn render_flattened(session: &EditorSession) -> EditorResult<RgbaImage> {
 
 fn rgba_to_pixmap(img: &RgbaImage) -> EditorResult<Pixmap> {
     let mut pixmap =
-        Pixmap::new(img.width, img.height).ok_or_else(|| stohs_core::CoreError::InvalidImage {
+        Pixmap::new(img.width, img.height).ok_or(stohs_core::CoreError::InvalidImage {
             width: img.width,
             height: img.height,
             reason: "failed to allocate tiny-skia pixmap",
@@ -764,12 +764,11 @@ fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<RgbaIma
     let pad = cfg.padding.min(512);
     let out_w = img.width.saturating_add(pad * 2);
     let out_h = img.height.saturating_add(pad * 2);
-    let mut canvas =
-        Pixmap::new(out_w, out_h).ok_or_else(|| stohs_core::CoreError::InvalidImage {
-            width: out_w,
-            height: out_h,
-            reason: "failed to allocate beautify canvas",
-        })?;
+    let mut canvas = Pixmap::new(out_w, out_h).ok_or(stohs_core::CoreError::InvalidImage {
+        width: out_w,
+        height: out_h,
+        reason: "failed to allocate beautify canvas",
+    })?;
 
     if let Some(bg_rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, out_w as f32, out_h as f32)
         && let Some(shader) = LinearGradient::new(

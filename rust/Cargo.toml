@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/stohs-core",
     "crates/stohs-editor",
+    "crates/stohs-win32",
 ]
 
 [workspace.package]
@@ -25,8 +26,11 @@ todo = "deny"
 unimplemented = "deny"
 
 [workspace.dependencies]
+accesskit = "0.25.2"
+accesskit_windows = "0.35.2"
 bitflags = { version = "2", features = ["serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+egui = { version = "0.38.0", default-features = false }
 fontdue = "0.9"
 getrandom = "0.3"
 jpeg-encoder = "0.7"
@@ -39,6 +43,7 @@ tempfile = "3"
 thiserror = "2"
 tiny-skia = "0.12"
 tracing = "0.1"
+windows = "0.62"
 
 [profile.release]
 opt-level = "z"
