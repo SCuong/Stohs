@@ -78,6 +78,8 @@ const TIMER_REPAINT_ID: usize = 1;
 pub const WM_APP_WAKE: u32 = WM_APP + 55;
 
 static HOST_CLASS_REG: OnceLock<()> = OnceLock::new();
+static CACHED_SHADERS: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+static CACHED_FONTS: OnceLock<FontDefinitions> = OnceLock::new();
 
 const EGUI_HLSL: &str = r#"
 cbuffer Constants : register(b0) {
@@ -271,22 +273,37 @@ impl D3D11Renderer {
             detail: "null swapchain".into(),
         })?;
 
-        let vs_blob = compile_hlsl(EGUI_HLSL, c"vs_main", c"vs_4_0")?;
-        let ps_blob = compile_hlsl(EGUI_HLSL, c"ps_main", c"ps_4_0")?;
-
-        // SAFETY: Valid compiled DXBC bytecode blobs from `D3DCompile`.
-        let vs_bytes = unsafe {
-            std::slice::from_raw_parts(
-                vs_blob.GetBufferPointer().cast::<u8>(),
-                vs_blob.GetBufferSize(),
-            )
-        };
-        // SAFETY: Valid compiled DXBC bytecode blobs from `D3DCompile`.
-        let ps_bytes = unsafe {
-            std::slice::from_raw_parts(
-                ps_blob.GetBufferPointer().cast::<u8>(),
-                ps_blob.GetBufferSize(),
-            )
+        let (vs_bytes, ps_bytes) = if let Some(cached) = CACHED_SHADERS.get() {
+            (cached.0.as_slice(), cached.1.as_slice())
+        } else {
+            let vs_blob = compile_hlsl(EGUI_HLSL, c"vs_main", c"vs_4_0")?;
+            let ps_blob = compile_hlsl(EGUI_HLSL, c"ps_main", c"ps_4_0")?;
+            // SAFETY: Valid compiled DXBC bytecode blobs from `D3DCompile`.
+            let vs_vec = unsafe {
+                std::slice::from_raw_parts(
+                    vs_blob.GetBufferPointer().cast::<u8>(),
+                    vs_blob.GetBufferSize(),
+                )
+            }
+            .to_vec();
+            // SAFETY: Valid compiled DXBC bytecode blobs from `D3DCompile`.
+            let ps_vec = unsafe {
+                std::slice::from_raw_parts(
+                    ps_blob.GetBufferPointer().cast::<u8>(),
+                    ps_blob.GetBufferSize(),
+                )
+            }
+            .to_vec();
+            let _ = CACHED_SHADERS.set((vs_vec, ps_vec));
+            match CACHED_SHADERS.get() {
+                Some(cached) => (cached.0.as_slice(), cached.1.as_slice()),
+                None => {
+                    return Err(Win32Error::Win32 {
+                        op: "D3DCompile",
+                        detail: "shader cache init failed".into(),
+                    });
+                }
+            }
         };
 
         let mut vs: Option<ID3D11VertexShader> = None;
@@ -1612,42 +1629,29 @@ fn apply_dwm_dark_titlebar(hwnd: HWND, dark: bool) {
 }
 
 fn install_windows_system_fonts(ctx: &Context) {
-    let mut defs = FontDefinitions::empty();
-    let prop_path = r"C:\Windows\Fonts\segoeui.ttf";
-    let mono_path = r"C:\Windows\Fonts\consola.ttf";
-    let sym_path = r"C:\Windows\Fonts\seguisym.ttf";
-
-    if let Ok(bytes) = std::fs::read(prop_path) {
-        defs.font_data
-            .insert("segoeui".to_owned(), Arc::new(FontData::from_owned(bytes)));
-        defs.families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .push("segoeui".to_owned());
-    }
-    if let Ok(bytes) = std::fs::read(mono_path) {
-        defs.font_data
-            .insert("consola".to_owned(), Arc::new(FontData::from_owned(bytes)));
-        defs.families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .push("consola".to_owned());
-    }
-    if let Ok(bytes) = std::fs::read(sym_path) {
-        defs.font_data
-            .insert("seguisym".to_owned(), Arc::new(FontData::from_owned(bytes)));
-        defs.families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .push("seguisym".to_owned());
-        defs.families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .push("seguisym".to_owned());
-    }
+    let defs = CACHED_FONTS.get_or_init(|| {
+        let mut defs = FontDefinitions::empty();
+        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
+            defs.font_data
+                .insert("segoeui".to_owned(), Arc::new(FontData::from_owned(bytes)));
+            defs.families
+                .entry(FontFamily::Proportional)
+                .or_default()
+                .push("segoeui".to_owned());
+        }
+        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\consola.ttf") {
+            defs.font_data
+                .insert("consola".to_owned(), Arc::new(FontData::from_owned(bytes)));
+            defs.families
+                .entry(FontFamily::Monospace)
+                .or_default()
+                .push("consola".to_owned());
+        }
+        defs
+    });
 
     if !defs.font_data.is_empty() {
-        ctx.set_fonts(defs);
+        ctx.set_fonts(defs.clone());
     }
 }
 

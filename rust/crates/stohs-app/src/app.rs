@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use chrono::Local;
 use stohs_core::cli::{CliCommand, CliOptions};
@@ -118,37 +119,13 @@ impl EguiAppUi for MainEguiHost {
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let startup_t0 = Instant::now();
     init_per_monitor_v2_dpi();
 
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let cli = CliOptions::parse(raw_args.clone());
 
-    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Stohs.exe"));
-    let exe_dir = exe_path
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let docs_dir = windows_documents_dir(&exe_dir);
-
-    let paths = AppPaths::resolve(&PathResolutionInput {
-        exe_dir: exe_dir.clone(),
-        documents_dir: docs_dir,
-        sandbox_flag: cli.sandbox,
-        portable_flag: cli.portable,
-        registry_personal_path: None,
-    });
-    let _ = paths.ensure_directories();
-
-    let file_logger = logging::FileLogger::open(paths.log_file_path(Local::now())).ok();
-    if let Some(ref logger) = file_logger {
-        logger.write_line_immediate(&format!(
-            "Starting Stohs (Rust) v{} ({})",
-            env!("CARGO_PKG_VERSION"),
-            paths.detection_method.description()
-        ));
-    }
-
-    // Single-instance check BEFORE heavy config/window initialization
+    // Single-instance check BEFORE path/log/config/window initialization so IPC forwarders exit fast.
     let ipc_queue: Arc<Mutex<VecDeque<Vec<String>>>> = Arc::new(Mutex::new(VecDeque::new()));
     let ipc_queue_cb = Arc::clone(&ipc_queue);
 
@@ -193,6 +170,32 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Stohs.exe"));
+    let exe_dir = exe_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let docs_dir = windows_documents_dir(&exe_dir);
+
+    let paths = AppPaths::resolve(&PathResolutionInput {
+        exe_dir: exe_dir.clone(),
+        documents_dir: docs_dir,
+        sandbox_flag: cli.sandbox,
+        portable_flag: cli.portable,
+        registry_personal_path: None,
+    });
+    let _ = paths.ensure_directories();
+
+    let file_logger = logging::FileLogger::open(paths.log_file_path(Local::now())).ok();
+    if let Some(ref logger) = file_logger {
+        logger.write_line_immediate(&format!(
+            "Starting Stohs (Rust) v{} ({}) [ipc +{}ms]",
+            env!("CARGO_PKG_VERSION"),
+            paths.detection_method.description(),
+            startup_t0.elapsed().as_millis(),
+        ));
+    }
+
     let (app_cfg, cfg_changed) =
         ApplicationConfig::load_or_default(&paths.application_config_path());
     if cfg_changed {
@@ -228,9 +231,26 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         SetWindowLongPtrW(ctrl_hwnd, GWLP_USERDATA, Box::into_raw(ctrl_state) as isize);
     }
 
+    let t_cfg_ms = startup_t0.elapsed().as_millis();
+
     let mut hotkey_host = HotkeyHost::new(ctrl_hwnd);
     if !cli.no_hotkeys {
-        hotkey_host.register_all(&mut hk_cfg.hotkeys, app_cfg.disable_hotkeys);
+        let hk_results = hotkey_host.register_all(&mut hk_cfg.hotkeys, app_cfg.disable_hotkeys);
+        if let Some(ref logger) = file_logger {
+            for (idx, ok) in hk_results {
+                if let Some(hk) = hk_cfg.hotkeys.get(idx) {
+                    let action = if ok {
+                        "Registered hotkey"
+                    } else {
+                        "Failed to register hotkey"
+                    };
+                    logger.write_line_immediate(&format!(
+                        "{action}: {} (Job: {:?})",
+                        hk.hotkey_info.hotkey, hk.task_settings.job
+                    ));
+                }
+            }
+        }
     }
 
     let initial_dark = app_cfg.theme_options.use_dark_theme;
@@ -252,7 +272,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let main_win = EguiD3D11Window::create(
         HostWindowOptions {
-            title: "Stohs".to_string(),
+            title: "Stohs 22.2".to_string(),
             width: if app_cfg.remember_main_form_size && app_cfg.main_form_size.width >= 600 {
                 app_cfg.main_form_size.width
             } else {
@@ -273,10 +293,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }),
         move |ctx| apply_stohs_theme(ctx, initial_dark),
     )?;
+    let t_win_ms = startup_t0.elapsed().as_millis();
 
     if !cli.silent && !app_cfg.silent_run {
-        refresh_desktop_menus(&bridge, ctrl_hwnd, main_win.hwnd());
         main_win.show_and_focus();
+        refresh_desktop_menus(&bridge, ctrl_hwnd, main_win.hwnd());
+    }
+    if let Some(ref logger) = file_logger {
+        logger.write_line_immediate(&format!(
+            "Startup timing: config+sqlite={t_cfg_ms}ms, window_create={t_win_ms}ms, shown={}ms",
+            startup_t0.elapsed().as_millis(),
+        ));
     }
 
     let mut overlay = RegionOverlayHost::new();

@@ -1,18 +1,21 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Real Windows desktop UIA, functional regression, and performance benchmark harness for Rust Stohs.exe.
+    Real Windows desktop UIA, functional regression, after-capture matrix, and performance benchmark harness for Rust Stohs.exe.
 .DESCRIPTION
     Must run in PowerShell STA mode (`powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File ...`).
-    Stages a disposable portable folder containing Stohs.exe + empty `Portable` marker file, measures:
+    Stages a disposable portable folder containing Stohs.exe + empty `Portable` marker file and verifies:
       - Release binary footprint
       - Cold startup latency to visible HWND and first AccessKit/UIA elements
-      - Full UIA tree validation (9 expected nav items; removed features absent)
-      - Main window PrintWindow PNG capture
-      - Idle memory (WorkingSet64, PrivateMemorySize64), handles, GDI/USER object counts, idle CPU%
-      - Region capture overlay latency (cold, Escape cancel + two warm reuse cycles)
+      - Full UIA descendants dump & validation (all 9 expected nav items; removed features absent)
+      - UIA navigation to Task settings and About + PrintWindow visual screenshots (`main-window.png`, `task-settings.png`, `about.png`)
+      - Idle memory (WorkingSet64, PrivateMemorySize64), handles, GDI/USER objects, idle CPU%
+      - Region capture overlay latency (cold, Escape cancel + 2 warm reuse cycles) + `region-overlay.png`
       - Real mouse drag capture -> clipboard bitmap verification + PNG file output verification
-      - Post-cycle-3 idle memory/handle settle + clean -ExitStohs shutdown & log inspection
+      - Post-cycle-3 idle memory/handle settle
+      - Clean `-ExitStohs` shutdown + warm startup latency measurement (`StartupWarmHwndMs`, `StartupWarmUiaMs`)
+      - After-Capture Copy/Save/Restart E2E matrix using sentinel clipboard image + sequence number + disk PNG delta
+      - Stohs log verification (startup timing breakdown + hotkey registration lines)
 #>
 param(
     [string]$Exe = '',
@@ -155,33 +158,66 @@ function Find-WindowByPidAndTitle([int]$TargetPid, [string]$TitleSubstring, [int
                     return $w
                 }
             }
-        } catch {
-            # Ignore transient UIA tree updates during startup
-        }
+        } catch {}
         Start-Sleep -Milliseconds 25
     }
     return $null
 }
 
-function Dump-UiaTree($El, [int]$Depth, [System.Collections.Generic.List[string]]$Lines) {
-    if ($null -eq $El -or $Depth -gt 7) { return }
-    $indent = '  ' * $Depth
+function Dump-UiaDescendants($MainWin, [string]$Path) {
+    $lines = New-Object 'System.Collections.Generic.List[string]'
     try {
-        $c = $El.Current
-        $ct = $c.ControlType.ProgrammaticName
-        $rect = $c.BoundingRectangle
-        $Lines.Add(("{0}- [{1}] Name='{2}' AutoId='{3}' Rect=({4},{5},{6}x{7})" -f $indent, $ct, $c.Name, $c.AutomationId, [int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height))
-    } catch {
-        return
+        $c = $MainWin.Current
+        $r = $c.BoundingRectangle
+        $lines.Add(("Window [{0}] Name='{1}' Rect=({2},{3},{4}x{5})" -f $c.ControlType.ProgrammaticName, $c.Name, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height))
+    } catch {}
+    $all = $MainWin.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+        try {
+            $c = $el.Current
+            $r = $c.BoundingRectangle
+            $lines.Add(("  - [{0}] Name='{1}' AutoId='{2}' Rect=({3},{4},{5}x{6})" -f $c.ControlType.ProgrammaticName, $c.Name, $c.AutomationId, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height))
+        } catch {}
     }
-    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-    $child = $walker.GetFirstChild($El)
-    $count = 0
-    while ($null -ne $child -and $count -lt 120) {
-        Dump-UiaTree $child ($Depth + 1) $Lines
-        $child = $walker.GetNextSibling($child)
-        $count++
+    $lines | Out-File -FilePath $Path -Encoding utf8
+}
+
+function Invoke-UiaByName($MainWin, [string]$TargetName) {
+    $all = $MainWin.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+        try {
+            if ([string]$el.Current.Name -eq $TargetName) {
+                $inv = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+                if ($null -ne $inv) {
+                    $inv.Invoke()
+                    return $true
+                }
+            }
+        } catch {}
     }
+    return $false
+}
+
+function Set-SentinelClipboard {
+    $bmp = New-Object System.Drawing.Bitmap 64, 48
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.Clear([System.Drawing.Color]::FromArgb(255, 17, 99, 201))
+        $g.FillRectangle([System.Drawing.Brushes]::Gold, 8, 8, 24, 24)
+    } finally {
+        $g.Dispose()
+    }
+    for ($attempt = 0; $attempt -lt 8; $attempt++) {
+        try {
+            [System.Windows.Forms.Clipboard]::SetImage($bmp)
+            $bmp.Dispose()
+            return [StohsVerifyNative]::GetClipboardSequenceNumber()
+        } catch {
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    $bmp.Dispose()
+    throw "Failed to set sentinel clipboard image."
 }
 
 function Get-MetricsSnapshot($Proc) {
@@ -198,9 +234,130 @@ function Get-MetricsSnapshot($Proc) {
     }
 }
 
+function Launch-StohsAndWaitReady([string[]]$ExtraArgs) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    if ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
+        $p = Start-Process -FilePath $stagedExe -ArgumentList $ExtraArgs -WorkingDirectory $WorkRoot -PassThru
+    } else {
+        $p = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -PassThru
+    }
+    $win = Find-WindowByPidAndTitle -TargetPid $p.Id -TitleSubstring 'Stohs' -TimeoutMs 15000
+    if ($null -eq $win) {
+        throw "Timed out waiting for Stohs main window after 15000 ms."
+    }
+    $hwndMs = [int]$sw.ElapsedMilliseconds
+    $hwnd = [IntPtr]$win.Current.NativeWindowHandle
+    [StohsVerifyNative]::ShowWindow($hwnd, 9) | Out-Null
+    [StohsVerifyNative]::SetForegroundWindow($hwnd) | Out-Null
+
+    $uiaDeadline = $sw.ElapsedMilliseconds + 5000
+    $uiaMs = -1
+    $descendants = @()
+    while ($sw.ElapsedMilliseconds -lt $uiaDeadline) {
+        $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        if ($all.Count -ge 8) {
+            $uiaMs = [int]$sw.ElapsedMilliseconds
+            $descendants = $all
+            break
+        }
+        Start-Sleep -Milliseconds 30
+    }
+    if ($uiaMs -lt 0) {
+        $uiaMs = [int]$sw.ElapsedMilliseconds
+        $descendants = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    }
+
+    return [pscustomobject]@{
+        Process     = $p
+        Window      = $win
+        Hwnd        = $hwnd
+        HwndMs      = $hwndMs
+        UiaMs       = $uiaMs
+        Descendants = $descendants
+    }
+}
+
+function Stop-StohsInstance($TargetProc) {
+    if ($null -eq $TargetProc -or $TargetProc.HasExited) { return $true }
+    $exitProc = Start-Process -FilePath $stagedExe -ArgumentList '-ExitStohs' -WorkingDirectory $WorkRoot -PassThru
+    $null = $exitProc.WaitForExit(5000)
+    return $TargetProc.WaitForExit(8000)
+}
+
+function Invoke-RegionCaptureCycle([int]$MainPid, [string]$Label, [bool]$CaptureOverlayPng, [bool]$CancelWithEsc) {
+    $seqBefore = [StohsVerifyNative]::GetClipboardSequenceNumber()
+    $swOv = [Diagnostics.Stopwatch]::StartNew()
+    $ipcProc = Start-Process -FilePath $stagedExe -ArgumentList '-RectangleRegion' -WorkingDirectory $WorkRoot -PassThru
+    $ovWin = Find-WindowByPidAndTitle -TargetPid $MainPid -TitleSubstring 'Region capture' -TimeoutMs 10000
+    if ($null -eq $ovWin) {
+        throw "[$Label] Region capture overlay window did not appear within 10000 ms."
+    }
+    $ovMs = [int]$swOv.ElapsedMilliseconds
+    $ovHwnd = [IntPtr]$ovWin.Current.NativeWindowHandle
+    $null = $ipcProc.WaitForExit(3000)
+
+    if ($CaptureOverlayPng) {
+        Start-Sleep -Milliseconds 120
+        $ovPng = Join-Path $OutDir 'region-overlay.png'
+        [StohsVerifyNative]::SaveWindowPng($ovHwnd, $ovPng) | Out-Null
+    }
+
+    if ($CancelWithEsc) {
+        [StohsVerifyNative]::SendEscape()
+        $closed = $false
+        for ($i = 0; $i -lt 60; $i++) {
+            if (-not [StohsVerifyNative]::IsWindowVisible($ovHwnd)) { $closed = $true; break }
+            Start-Sleep -Milliseconds 30
+        }
+        $seqAfter = [StohsVerifyNative]::GetClipboardSequenceNumber()
+        return [pscustomobject]@{
+            OverlayMs = $ovMs
+            Closed = $closed
+            ClipboardChanged = ($seqAfter -ne $seqBefore)
+            ImgSize = ''
+        }
+    } else {
+        $screenW = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize.Width
+        $screenH = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize.Height
+        $x1 = [Math]::Max(80, [int]($screenW / 4))
+        $y1 = [Math]::Max(80, [int]($screenH / 4))
+        $x2 = $x1 + 300
+        $y2 = $y1 + 200
+        [StohsVerifyNative]::DragRegion($x1, $y1, $x2, $y2)
+
+        $closed = $false
+        for ($i = 0; $i -lt 80; $i++) {
+            if (-not [StohsVerifyNative]::IsWindowVisible($ovHwnd)) {
+                $closed = $true
+                break
+            }
+            Start-Sleep -Milliseconds 50
+        }
+        # Allow after-capture copy/save pipeline brief settle after overlay close
+        Start-Sleep -Milliseconds 250
+        $seqChanged = ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $seqBefore)
+        $imgSizeStr = ''
+        if ($seqChanged) {
+            $clipImg = [System.Windows.Forms.Clipboard]::GetImage()
+            if ($null -ne $clipImg) {
+                $imgSizeStr = ("{0}x{1}" -f $clipImg.Width, $clipImg.Height)
+                $clipImg.Dispose()
+            }
+        }
+        return [pscustomobject]@{
+            OverlayMs = $ovMs
+            Closed = $closed
+            ClipboardChanged = $seqChanged
+            ImgSize = $imgSizeStr
+        }
+    }
+}
+
 $proc = $null
-$startupHwndMs = -1
-$startupUiaMs = -1
+$startupColdHwndMs = -1
+$startupColdUiaMs = -1
+$startupWarmHwndMs = -1
+$startupWarmUiaMs = -1
 $overlayColdMs = -1
 $overlayCancelMs = -1
 $overlayWarm2Ms = -1
@@ -214,51 +371,26 @@ $capture3Size = ""
 
 try {
     # 1. Cold Startup Measurement
-    $swStart = [Diagnostics.Stopwatch]::StartNew()
-    $proc = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -PassThru
+    $cold = Launch-StohsAndWaitReady @()
+    $proc = $cold.Process
+    $mainWin = $cold.Window
+    $mainHwnd = $cold.Hwnd
+    $startupColdHwndMs = $cold.HwndMs
+    $startupColdUiaMs = $cold.UiaMs
 
-    $mainWin = Find-WindowByPidAndTitle -TargetPid $proc.Id -TitleSubstring 'Stohs' -TimeoutMs 15000
-    if ($null -eq $mainWin) {
-        throw "Timed out waiting for Stohs main window after 15000 ms."
-    }
-    $startupHwndMs = [int]$swStart.ElapsedMilliseconds
-    $mainHwnd = [IntPtr]$mainWin.Current.NativeWindowHandle
-    [StohsVerifyNative]::ShowWindow($mainHwnd, 9) | Out-Null
-    [StohsVerifyNative]::SetForegroundWindow($mainHwnd) | Out-Null
+    Add-Check "ColdStartup" "PASS" ("HWND ready in {0} ms; UIA ready in {1} ms ({2} descendants)" -f $startupColdHwndMs, $startupColdUiaMs, $cold.Descendants.Count)
 
-    # Wait briefly until UIA children appear (AccessKit initial tree push)
-    $uiaDeadline = $swStart.ElapsedMilliseconds + 5000
-    $descendants = @()
-    while ($swStart.ElapsedMilliseconds -lt $uiaDeadline) {
-        $all = $mainWin.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        if ($all.Count -ge 8) {
-            $startupUiaMs = [int]$swStart.ElapsedMilliseconds
-            $descendants = $all
-            break
-        }
-        Start-Sleep -Milliseconds 30
-    }
-    if ($startupUiaMs -lt 0) {
-        $startupUiaMs = [int]$swStart.ElapsedMilliseconds
-        $descendants = $mainWin.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    }
-
-    Add-Check "ColdStartup" "PASS" ("HWND ready in {0} ms; UIA ready in {1} ms ({2} descendants)" -f $startupHwndMs, $startupUiaMs, $descendants.Count)
-
-    # Give D3D11 frame 300ms to render clean initial UI before PrintWindow screenshot
+    # 2. Render & Capture Main Window + UIA Navigation Views (`Task settings`, `About`)
     Start-Sleep -Milliseconds 300
     $mainPng = Join-Path $OutDir 'main-window.png'
     $savedMain = [StohsVerifyNative]::SaveWindowPng($mainHwnd, $mainPng)
     Add-Check "MainWindowScreenshot" ($(if ($savedMain) { "PASS" } else { "WARN" })) $mainPng
 
-    # 2. UIA Tree Validation
-    $treeLines = New-Object 'System.Collections.Generic.List[string]'
-    Dump-UiaTree $mainWin 0 $treeLines
     $treePath = Join-Path $OutDir 'uia-tree.txt'
-    $treeLines | Out-File -FilePath $treePath -Encoding utf8
+    Dump-UiaDescendants $mainWin $treePath
 
     $allNames = @()
-    foreach ($el in $descendants) {
+    foreach ($el in $cold.Descendants) {
         try {
             $n = [string]$el.Current.Name
             if ($n) { $allNames += $n }
@@ -278,9 +410,7 @@ try {
     )
     $missingNav = @()
     foreach ($nav in $expectedNav) {
-        if (-not ($allNames -contains $nav)) {
-            $missingNav += $nav
-        }
+        if (-not ($allNames -contains $nav)) { $missingNav += $nav }
     }
     if ($missingNav.Count -eq 0) {
         Add-Check "UiaNavItems" "PASS" "All 9 expected navigation items found via UIA"
@@ -300,6 +430,21 @@ try {
         Add-Check "UiaRemovedItemsAbsent" "FAIL" ("Unexpected removed UIA names: {0}" -f ($foundForbidden -join ', '))
     }
 
+    $invTask = Invoke-UiaByName $mainWin 'Task settings'
+    Start-Sleep -Milliseconds 300
+    $taskPng = Join-Path $OutDir 'task-settings.png'
+    $savedTask = [StohsVerifyNative]::SaveWindowPng($mainHwnd, $taskPng)
+    Add-Check "UiaNavigateTaskSettings" ($(if ($invTask -and $savedTask) { "PASS" } else { "FAIL" })) ("Invoked={0}, Screenshot={1}" -f $invTask, $savedTask)
+
+    $invAbout = Invoke-UiaByName $mainWin 'About'
+    Start-Sleep -Milliseconds 300
+    $aboutPng = Join-Path $OutDir 'about.png'
+    $savedAbout = [StohsVerifyNative]::SaveWindowPng($mainHwnd, $aboutPng)
+    Add-Check "UiaNavigateAbout" ($(if ($invAbout -and $savedAbout) { "PASS" } else { "FAIL" })) ("Invoked={0}, Screenshot={1}" -f $invAbout, $savedAbout)
+
+    [void](Invoke-UiaByName $mainWin 'Capture')
+    Start-Sleep -Milliseconds 250
+
     # 3. Idle Footprint (3s settle + 2s CPU window)
     Start-Sleep -Seconds 3
     $m1 = Get-MetricsSnapshot $proc
@@ -311,81 +456,11 @@ try {
     $idleCpuPct = [Math]::Round(($cpuDeltaMs / ($wallMs * [Environment]::ProcessorCount)) * 100.0, 2)
     Add-Check "IdleFootprint" "PASS" ("WS={0}MB Priv={1}MB Handles={2} GDI={3} USER={4} IdleCPU={5}%" -f $idleMetrics.WorkingSetMB, $idleMetrics.PrivateMB, $idleMetrics.Handles, $idleMetrics.GdiObjects, $idleMetrics.UserObjects, $idleCpuPct)
 
-    # Clear screenshots folder count before capture tests
+    # 4. Region Capture Cold + Cancel + Warm Reuse (3 capture cycles)
     $screenshotsDir = Join-Path $WorkRoot 'Stohs\Screenshots'
     $initialPngCount = if (Test-Path $screenshotsDir) { (Get-ChildItem $screenshotsDir -Filter '*.png' -Recurse).Count } else { 0 }
 
-    # Helper to trigger region capture via single-instance IPC and measure time until "Region capture" overlay appears
-    function Invoke-RegionCaptureCycle([string]$Label, [bool]$CaptureOverlayPng, [bool]$CancelWithEsc) {
-        $seqBefore = [StohsVerifyNative]::GetClipboardSequenceNumber()
-        $swOv = [Diagnostics.Stopwatch]::StartNew()
-        $ipcProc = Start-Process -FilePath $stagedExe -ArgumentList '-RectangleRegion' -WorkingDirectory $WorkRoot -PassThru
-        $ovWin = Find-WindowByPidAndTitle -TargetPid $proc.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
-        if ($null -eq $ovWin) {
-            throw "[$Label] Region capture overlay window did not appear within 10000 ms."
-        }
-        $ovMs = [int]$swOv.ElapsedMilliseconds
-        $ovHwnd = [IntPtr]$ovWin.Current.NativeWindowHandle
-        $null = $ipcProc.WaitForExit(3000)
-
-        if ($CaptureOverlayPng) {
-            Start-Sleep -Milliseconds 120
-            $ovPng = Join-Path $OutDir 'region-overlay.png'
-            [StohsVerifyNative]::SaveWindowPng($ovHwnd, $ovPng) | Out-Null
-        }
-
-        if ($CancelWithEsc) {
-            [StohsVerifyNative]::SendEscape()
-            $closed = $false
-            for ($i = 0; $i -lt 60; $i++) {
-                if (-not [StohsVerifyNative]::IsWindowVisible($ovHwnd)) { $closed = $true; break }
-                Start-Sleep -Milliseconds 30
-            }
-            $seqAfter = [StohsVerifyNative]::GetClipboardSequenceNumber()
-            return [pscustomobject]@{
-                OverlayMs = $ovMs
-                Closed = $closed
-                ClipboardChanged = ($seqAfter -ne $seqBefore)
-                ImgSize = ''
-            }
-        } else {
-            # Drag 300x200 box (Windows mouse inclusive drag = 301x201 or 300x200 depending on edge math)
-            $screenW = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize.Width
-            $screenH = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize.Height
-            $x1 = [Math]::Max(80, [int]($screenW / 4))
-            $y1 = [Math]::Max(80, [int]($screenH / 4))
-            $x2 = $x1 + 300
-            $y2 = $y1 + 200
-            [StohsVerifyNative]::DragRegion($x1, $y1, $x2, $y2)
-
-            # Wait up to 4000ms for clipboard sequence change + overlay hide
-            $seqChanged = $false
-            for ($i = 0; $i -lt 80; $i++) {
-                if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $seqBefore) {
-                    $seqChanged = $true
-                    break
-                }
-                Start-Sleep -Milliseconds 50
-            }
-            $imgSizeStr = ''
-            if ($seqChanged) {
-                $clipImg = [System.Windows.Forms.Clipboard]::GetImage()
-                if ($null -ne $clipImg) {
-                    $imgSizeStr = ("{0}x{1}" -f $clipImg.Width, $clipImg.Height)
-                    $clipImg.Dispose()
-                }
-            }
-            return [pscustomobject]@{
-                OverlayMs = $ovMs
-                Closed = (-not [StohsVerifyNative]::IsWindowVisible($ovHwnd))
-                ClipboardChanged = $seqChanged
-                ImgSize = $imgSizeStr
-            }
-        }
-    }
-
-    # 4. Region Capture Cycle 1 (Cold)
-    $r1 = Invoke-RegionCaptureCycle -Label 'Cycle1-Cold' -CaptureOverlayPng $true -CancelWithEsc $false
+    $r1 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle1-Cold' -CaptureOverlayPng $true -CancelWithEsc $false
     $overlayColdMs = $r1.OverlayMs
     $capture1Size = $r1.ImgSize
     if ($r1.ClipboardChanged -and $r1.ImgSize) {
@@ -395,9 +470,7 @@ try {
     }
 
     Start-Sleep -Milliseconds 250
-
-    # 5. Escape Cancel Cycle
-    $rEsc = Invoke-RegionCaptureCycle -Label 'CancelEsc' -CaptureOverlayPng $false -CancelWithEsc $true
+    $rEsc = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'CancelEsc' -CaptureOverlayPng $false -CancelWithEsc $true
     $overlayCancelMs = $rEsc.OverlayMs
     if ($rEsc.Closed -and -not $rEsc.ClipboardChanged) {
         Add-Check "RegionCaptureCancelEsc" "PASS" ("Warm overlay {0} ms, Escape closed overlay cleanly without mutating clipboard" -f $rEsc.OverlayMs)
@@ -406,9 +479,7 @@ try {
     }
 
     Start-Sleep -Milliseconds 250
-
-    # 6. Region Capture Cycles 2 & 3 (Warm)
-    $r2 = Invoke-RegionCaptureCycle -Label 'Cycle2-Warm' -CaptureOverlayPng $false -CancelWithEsc $false
+    $r2 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle2-Warm' -CaptureOverlayPng $false -CancelWithEsc $false
     $overlayWarm2Ms = $r2.OverlayMs
     $capture2Size = $r2.ImgSize
     if ($r2.ClipboardChanged -and $r2.ImgSize) {
@@ -418,8 +489,7 @@ try {
     }
 
     Start-Sleep -Milliseconds 250
-
-    $r3 = Invoke-RegionCaptureCycle -Label 'Cycle3-Warm' -CaptureOverlayPng $false -CancelWithEsc $false
+    $r3 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle3-Warm' -CaptureOverlayPng $false -CancelWithEsc $false
     $overlayWarm3Ms = $r3.OverlayMs
     $capture3Size = $r3.ImgSize
     if ($r3.ClipboardChanged -and $r3.ImgSize) {
@@ -428,48 +498,90 @@ try {
         Add-Check "RegionCaptureCycle3" "FAIL" ("Warm overlay {0} ms, ClipboardChanged={1}" -f $r3.OverlayMs, $r3.ClipboardChanged)
     }
 
-    # Verify saved PNG files on disk (expected 3 new PNGs from Cycles 1, 2, 3; 0 from Escape)
     $finalPngCount = if (Test-Path $screenshotsDir) { (Get-ChildItem $screenshotsDir -Filter '*.png' -Recurse).Count } else { 0 }
     $deltaPng = $finalPngCount - $initialPngCount
-    Add-Check "SavedPngCount" ($(if ($deltaPng -eq 3) { "PASS" } else { "WARN" })) ("Created {0} PNG file(s) in {1}" -f $deltaPng, $screenshotsDir)
+    Add-Check "SavedPngCount" ($(if ($deltaPng -eq 3) { "PASS" } else { "FAIL" })) ("Created {0} PNG file(s) in {1}" -f $deltaPng, $screenshotsDir)
 
-    # 7. Cycle-3 Idle Settle Footprint (3s)
+    # 5. Cycle-3 Idle Settle Footprint (3s)
     Start-Sleep -Seconds 3
     $cycle3Metrics = Get-MetricsSnapshot $proc
     Add-Check "Cycle3SettleFootprint" "PASS" ("WS={0}MB Priv={1}MB Handles={2} GDI={3} USER={4}" -f $cycle3Metrics.WorkingSetMB, $cycle3Metrics.PrivateMB, $cycle3Metrics.Handles, $cycle3Metrics.GdiObjects, $cycle3Metrics.UserObjects)
 
-    # 8. Clean Shutdown via -ExitStohs
-    $exitProc = Start-Process -FilePath $stagedExe -ArgumentList '-ExitStohs' -WorkingDirectory $WorkRoot -PassThru
-    $null = $exitProc.WaitForExit(5000)
-    $exited = $proc.WaitForExit(8000)
-    Add-Check "CleanExit" ($(if ($exited) { "PASS" } else { "FAIL" })) ("WaitForExit={0}, ExitCode={1}" -f $exited, $(if ($exited) { $proc.ExitCode } else { 'running' }))
+    # 6. Clean Shutdown via -ExitStohs
+    $exitedCold = Stop-StohsInstance $proc
+    Add-Check "CleanExit" ($(if ($exitedCold) { "PASS" } else { "FAIL" })) ("WaitForExit={0}" -f $exitedCold)
+    $proc = $null
+
+    # 7. After-Capture Copy/Save/Restart E2E Regression Matrix + Warm Startup Benchmark
+    $appCfgPath = Join-Path $WorkRoot 'Stohs\ApplicationConfig.json'
+    function Set-AfterCaptureJobConfig([string]$JobStr) {
+        $json = Get-Content -Path $appCfgPath -Raw | ConvertFrom-Json
+        $json.DefaultTaskSettings.AfterCaptureJob = $JobStr
+        $json | ConvertTo-Json -Depth 12 | Out-File -FilePath $appCfgPath -Encoding utf8
+    }
+
+    $matrixCases = @(
+        @{ Id = 'MatrixCase1_SaveOnly';     Job = 'SaveImageToFile';                        ExpectCopy = $false; ExpectSave = $true; MeasureWarm = $true  },
+        @{ Id = 'MatrixCase5_RestartPersists'; Job = $null;                                 ExpectCopy = $false; ExpectSave = $true; MeasureWarm = $false },
+        @{ Id = 'MatrixCase2_CopyOnly';     Job = 'CopyImageToClipboard';                   ExpectCopy = $true;  ExpectSave = $false; MeasureWarm = $false },
+        @{ Id = 'MatrixCase3_None';         Job = 'None';                                   ExpectCopy = $false; ExpectSave = $false; MeasureWarm = $false },
+        @{ Id = 'MatrixCase4_CopyAndSave';  Job = 'CopyImageToClipboard, SaveImageToFile';  ExpectCopy = $true;  ExpectSave = $true; MeasureWarm = $false }
+    )
+
+    foreach ($mc in $matrixCases) {
+        if ($null -ne $mc.Job) {
+            Set-AfterCaptureJobConfig $mc.Job
+        }
+        $inst = Launch-StohsAndWaitReady @('-NoHotkeys')
+        $proc = $inst.Process
+        if ($mc.MeasureWarm) {
+            $startupWarmHwndMs = $inst.HwndMs
+            $startupWarmUiaMs = $inst.UiaMs
+            Add-Check "WarmStartup" "PASS" ("HWND ready in {0} ms; UIA ready in {1} ms" -f $startupWarmHwndMs, $startupWarmUiaMs)
+        }
+
+        [void](Set-SentinelClipboard)
+        $beforeCnt = if (Test-Path $screenshotsDir) { (Get-ChildItem $screenshotsDir -Filter '*.png' -Recurse).Count } else { 0 }
+        $mr = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label $mc.Id -CaptureOverlayPng $false -CancelWithEsc $false
+        $afterCnt = if (Test-Path $screenshotsDir) { (Get-ChildItem $screenshotsDir -Filter '*.png' -Recurse).Count } else { 0 }
+        $pngDelta = $afterCnt - $beforeCnt
+
+        $copyOk = ($mr.ClipboardChanged -eq $mc.ExpectCopy)
+        $expectedDelta = if ($mc.ExpectSave) { 1 } else { 0 }
+        $saveOk = ($pngDelta -eq $expectedDelta)
+        $exitedM = Stop-StohsInstance $proc
+        $proc = $null
+
+        $status = if ($mr.Closed -and $copyOk -and $saveOk -and $exitedM) { "PASS" } else { "FAIL" }
+        Add-Check $mc.Id $status ("Closed={0} ClipboardChanged={1}(expect {2}) NewPngs={3}(expect {4}) CleanExit={5}" -f $mr.Closed, $mr.ClipboardChanged, $mc.ExpectCopy, $pngDelta, $expectedDelta, $exitedM)
+    }
 }
 finally {
     if ($null -ne $proc -and -not $proc.HasExited) {
         try { $proc.Kill() } catch {}
     }
 
-    # Copy Stohs logs to OutDir
     $logSrc = Join-Path $WorkRoot 'Stohs\Logs'
     $logDst = Join-Path $OutDir 'logs'
     if (Test-Path $logSrc) {
         New-Item -ItemType Directory -Force -Path $logDst | Out-Null
         Copy-Item -Path (Join-Path $logSrc '*') -Destination $logDst -Force -ErrorAction SilentlyContinue
-        $logText = (Get-ChildItem $logDst -Filter '*.log' | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
-        if ($logText -match 'Ctrl \+ Print Screen' -or $logText -match 'Registered hotkey') {
-            Add-Check "LogHotkeyVerify" "PASS" "Log contains hotkey registration evidence"
+        $logText = (Get-ChildItem $logDst -Filter '*.txt' | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+        if ($logText -match 'Job: RectangleRegion') {
+            Add-Check "LogHotkeyVerify" "PASS" "Log contains hotkey registration evidence (`Job: RectangleRegion`)"
         } else {
-            Add-Check "LogHotkeyVerify" "WARN" "Hotkey registration entry not matched in log"
+            Add-Check "LogHotkeyVerify" "FAIL" "Hotkey registration entry (`Job: RectangleRegion`) missing in log"
         }
     }
 }
 
-# Export CSV and JSON summary
 $benchRow = [pscustomobject]@{
     BinaryBytes          = $exeBytes
     BinaryMiB            = $exeMiB
-    StartupHwndMs        = $startupHwndMs
-    StartupUiaMs         = $startupUiaMs
+    StartupColdHwndMs    = $startupColdHwndMs
+    StartupColdUiaMs     = $startupColdUiaMs
+    StartupWarmHwndMs    = $startupWarmHwndMs
+    StartupWarmUiaMs     = $startupWarmUiaMs
     IdleWorkingSetMB     = if ($idleMetrics) { $idleMetrics.WorkingSetMB } else { -1 }
     IdlePrivateMB        = if ($idleMetrics) { $idleMetrics.PrivateMB } else { -1 }
     IdleHandles          = if ($idleMetrics) { $idleMetrics.Handles } else { -1 }

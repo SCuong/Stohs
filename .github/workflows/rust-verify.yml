@@ -86,50 +86,15 @@ jobs:
           $exe = Get-Item 'rust/target/release/Stohs.exe'
           Write-Host ("Release Stohs.exe size: {0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
 
-      - name: Run Rust Windows UIA, Capture & Benchmark Harness (STA)
+      - name: Run Rust Windows UIA, Capture, Copy Matrix & Benchmark Harness (STA)
         shell: cmd
         run: |
-          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust\scripts\windows-bench-and-smoke.ps1 -Exe rust\target\release\Stohs.exe -OutDir artifacts\tests\rust-windows-verify
-
-      - name: Run Legacy Regression Scripts against Rust Stohs.exe (diagnostic matrix)
-        shell: pwsh
-        run: |
-          $stage = Join-Path $env:TEMP 'stohs-rust-legacy-stage'
-          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item 'rust\target\release\Stohs.exe' (Join-Path $stage 'Stohs.exe') -Force
-          New-Item -ItemType File -Force -Path (Join-Path $stage 'Portable') | Out-Null
-          $stagedExe = Join-Path $stage 'Stohs.exe'
-
-          New-Item -ItemType Directory -Force -Path 'artifacts\tests\legacy-regression' | Out-Null
-          $scripts = @(
-            'tests\simplified-ui-smoke.ps1',
-            'tests\removed-capture-features.ps1',
-            'tests\region-capture-smoke.ps1',
-            'tests\after-capture-copy-regression.ps1'
-          )
-          $rows = @()
-          foreach ($s in $scripts) {
-            Stop-Process -Name Stohs -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 150
-            $name = [IO.Path]::GetFileNameWithoutExtension($s)
-            $outSub = "artifacts\tests\legacy-regression\$name"
-            New-Item -ItemType Directory -Force -Path $outSub | Out-Null
-            $logFile = Join-Path $outSub 'console.log'
-            Write-Host "=== Running $s ==="
-            & powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File $s -Exe $stagedExe -OutDir $outSub *>&1 | Tee-Object -FilePath $logFile
-            $code = $LASTEXITCODE
-            Stop-Process -Name Stohs -Force -ErrorAction SilentlyContinue
-            $rows += [pscustomobject]@{ Script = $s; ExitCode = $code }
-            Write-Host "=== $s exited $code ==="
-          }
-          $rows | Export-Csv -Path 'artifacts\tests\legacy-regression\matrix.csv' -NoTypeInformation -Encoding utf8
-          $rows | Format-Table -AutoSize
+          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust\scripts\windows-bench-and-smoke.ps1 -Exe rust\target\release\Stohs.exe -OutDir artifacts\tests\rust-windows-verify -FailOnUiaMissing
 
       - name: Upload verification artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rust-windows-verification
-          path: artifacts/tests
+          path: artifacts/tests/rust-windows-verify
           if-no-files-found: warn
