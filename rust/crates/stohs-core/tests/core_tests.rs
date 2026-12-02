@@ -1042,3 +1042,19 @@ fn history_item_helpers_expose_favorite_and_tags() {
         .insert("WindowTitle".to_string(), Some("Editor".to_string()));
     assert_eq!(item.window_title(), Some("Editor"));
 }
+
+#[test]
+fn config_load_supports_utf8_bom() {
+    let tmp = TempDir::new().unwrap();
+    let app_path = tmp.path().join("ApplicationConfig.json");
+    let json = r#"{"DefaultTaskSettings":{"AfterCaptureJob":"SaveImageToFile"}}"#;
+    let mut payload = vec![0xEF, 0xBB, 0xBF];
+    payload.extend_from_slice(json.as_bytes());
+    std::fs::write(&app_path, payload).unwrap();
+
+    let (cfg, _) = ApplicationConfig::load_or_default(&app_path);
+    assert_eq!(
+        cfg.default_task_settings.after_capture_job,
+        AfterCaptureTasks::SAVE_IMAGE_TO_FILE
+    );
+}

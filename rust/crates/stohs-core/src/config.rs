@@ -1482,11 +1482,13 @@ impl ApplicationConfig {
 fn load_json_with_fallback<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
     let temp = path.with_extension("json.temp");
     for candidate in [path, temp.as_path()] {
-        if let Ok(bytes) = std::fs::read(candidate)
-            && !bytes.is_empty()
-            && let Ok(parsed) = serde_json::from_slice::<T>(&bytes)
-        {
-            return Some(parsed);
+        if let Ok(bytes) = std::fs::read(candidate) {
+            let trimmed = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+            if !trimmed.is_empty()
+                && let Ok(parsed) = serde_json::from_slice::<T>(trimmed)
+            {
+                return Some(parsed);
+            }
         }
     }
     None

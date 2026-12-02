@@ -91,6 +91,7 @@ pub fn apply_stohs_theme(ctx: &Context, dark: bool) {
 
     visuals.window_stroke = Stroke::new(1.0, tokens.border_hairline);
     visuals.window_corner_radius = CornerRadius::same(8);
+    visuals.slider_trailing_fill = true;
 
     visuals.widgets.noninteractive.bg_fill = tokens.bg_card;
     visuals.widgets.noninteractive.weak_bg_fill = tokens.bg_nav;
@@ -98,8 +99,12 @@ pub fn apply_stohs_theme(ctx: &Context, dark: bool) {
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, tokens.text_primary);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
 
-    visuals.widgets.inactive.bg_fill = tokens.bg_card;
-    visuals.widgets.inactive.weak_bg_fill = tokens.bg_card;
+    visuals.widgets.inactive.bg_fill = if dark {
+        Color32::from_rgb(56, 56, 65)
+    } else {
+        Color32::from_rgb(225, 229, 237)
+    };
+    visuals.widgets.inactive.weak_bg_fill = tokens.bg_nav;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, tokens.border_hairline);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, tokens.text_primary);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
