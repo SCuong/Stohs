@@ -1,0 +1,19 @@
+//! Pure-Rust screenshot annotation model, command undo/redo, and deterministic rasterizer.
+
+pub mod history;
+pub mod model;
+pub mod render;
+pub mod session;
+
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum EditorError {
+    #[error("Core image error: {0}")]
+    Core(#[from] stohs_core::CoreError),
+
+    #[error("Invalid crop rectangle: width={width}, height={height}")]
+    InvalidCrop { width: i32, height: i32 },
+}
+
+pub type EditorResult<T> = Result<T, EditorError>;

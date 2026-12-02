@@ -1,0 +1,18 @@
+[package]
+name = "stohs-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fontdue.workspace = true
+serde.workspace = true
+stohs-core = { path = "../stohs-core", default-features = false }
+thiserror.workspace = true
+tiny-skia.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

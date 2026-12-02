@@ -1,0 +1,737 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use proptest::prelude::*;
+use stohs_core::image_io::{PixelRect, RgbaImage};
+use stohs_editor::model::{
+    AnnotationKind, AnnotationStyle, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba,
+    EditorTool, Point2f, Rect2f, StepType,
+};
+use stohs_editor::render::render_flattened;
+use stohs_editor::session::{EditorSession, ResizeHandle};
+
+fn solid_image(w: u32, h: u32, r: u8, g: u8, b: u8) -> RgbaImage {
+    let mut img = RgbaImage::new(w, h).unwrap();
+    for px in img.pixels.as_chunks_mut::<4>().0 {
+        px[0] = r;
+        px[1] = g;
+        px[2] = b;
+        px[3] = 255;
+    }
+    img
+}
+
+fn striped_image(w: u32, h: u32) -> RgbaImage {
+    let mut img = RgbaImage::new(w, h).unwrap();
+    for y in 0..h {
+        for x in 0..w {
+            let idx = ((y * w + x) * 4) as usize;
+            img.pixels[idx] = ((x * 17) % 256) as u8;
+            img.pixels[idx + 1] = ((y * 23) % 256) as u8;
+            img.pixels[idx + 2] = (((x ^ y) * 31) % 256) as u8;
+            img.pixels[idx + 3] = 255;
+        }
+    }
+    img
+}
+
+#[test]
+fn all_21_tools_have_distinct_shortcuts_and_step_formatting_matches_csharp() {
+    assert_eq!(EditorTool::ALL.len(), 21);
+    let mut keys: Vec<char> = EditorTool::ALL.iter().map(|t| t.shortcut_key()).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), 21);
+
+    assert_eq!(StepType::Numeric.format(3), "3");
+    assert_eq!(StepType::UppercaseLetter.format(1), "A");
+    assert_eq!(StepType::UppercaseLetter.format(27), "AA");
+    assert_eq!(StepType::LowercaseLetter.format(2), "b");
+    assert_eq!(StepType::UppercaseRoman.format(14), "XIV");
+    assert_eq!(StepType::LowercaseRoman.format(9), "ix");
+}
+
+#[test]
+fn red_rectangle_and_crop_300x200_to_150x100() {
+    let base = solid_image(300, 200, 30, 40, 50);
+    let mut session = EditorSession::new(base.clone());
+    let style = AnnotationStyle {
+        stroke_color: ColorRgba::new(255, 0, 0, 255),
+        stroke_width: 6.0,
+        corner_radius: 0.0,
+        ..Default::default()
+    };
+
+    session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(20.0, 20.0, 80.0, 60.0),
+        },
+        Some(style),
+    );
+
+    let rendered = render_flattened(&session).unwrap();
+    assert_eq!((rendered.width, rendered.height), (300, 200));
+
+    // Count strong red pixels matching RegionCaptureReuseChecks logic
+    let red_pixels = rendered
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[0] > 180 && px[1] < 60 && px[2] < 60)
+        .count();
+    assert!(
+        red_pixels > 500,
+        "expected red outline pixels, got {red_pixels}"
+    );
+
+    // Undo removes annotation completely and restores exact original bytes
+    assert!(session.undo());
+    let after_undo = render_flattened(&session).unwrap();
+    assert_eq!(after_undo.pixels, base.pixels);
+
+    // Redo restores annotation
+    assert!(session.redo());
+    let after_redo = render_flattened(&session).unwrap();
+    assert_eq!(after_redo.pixels, rendered.pixels);
+
+    // Crop 300x200 -> 150x100
+    session
+        .set_crop(PixelRect {
+            x: 10,
+            y: 10,
+            width: 150,
+            height: 100,
+        })
+        .unwrap();
+    let cropped = render_flattened(&session).unwrap();
+    assert_eq!((cropped.width, cropped.height), (150, 100));
+}
+
+#[test]
+fn blur_and_pixelate_modify_interior_without_touching_exterior() {
+    let base = striped_image(120, 120);
+    let mut session = EditorSession::new(base.clone());
+    session.add_annotation(
+        AnnotationKind::Blur {
+            rect: Rect2f::new(20.0, 20.0, 30.0, 30.0),
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::Pixelate {
+            rect: Rect2f::new(70.0, 70.0, 30.0, 30.0),
+        },
+        None,
+    );
+
+    let rendered = render_flattened(&session).unwrap();
+
+    // Exterior corner pixel (5, 5) MUST remain untouched
+    let corner_idx = ((5 * 120 + 5) * 4) as usize;
+    assert_eq!(
+        &rendered.pixels[corner_idx..corner_idx + 4],
+        &base.pixels[corner_idx..corner_idx + 4]
+    );
+
+    // Interior of blur & pixelate regions changed
+    let blur_changed = (22..48).any(|y| {
+        (22..48).any(|x| {
+            let idx = ((y * 120 + x) * 4) as usize;
+            rendered.pixels[idx..idx + 4] != base.pixels[idx..idx + 4]
+        })
+    });
+    assert!(blur_changed);
+
+    let pix_changed = (72..98).any(|y| {
+        (72..98).any(|x| {
+            let idx = ((y * 120 + x) * 4) as usize;
+            rendered.pixels[idx..idx + 4] != base.pixels[idx..idx + 4]
+        })
+    });
+    assert!(pix_changed);
+}
+
+#[test]
+fn selection_z_order_resize_duplicate_nudge_and_task_mode_auto_copy_guard() {
+    let base = solid_image(200, 200, 255, 255, 255);
+    let mut session = EditorSession::new(base);
+
+    // Task mode with Copy OFF suppresses auto-copy even when auto_copy_image_to_clipboard=true
+    session.is_task_mode = true;
+    session.auto_copy_image_to_clipboard = true;
+    session.suppress_auto_copy_to_clipboard = true;
+    assert!(!session.should_auto_copy_on_change());
+
+    // Standalone editor keeps auto-copy enabled
+    session.is_task_mode = false;
+    assert!(session.should_auto_copy_on_change());
+
+    let id1 = session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(10.0, 10.0, 40.0, 40.0),
+        },
+        None,
+    );
+    let id2 = session.add_annotation(
+        AnnotationKind::Ellipse {
+            rect: Rect2f::new(15.0, 15.0, 40.0, 40.0),
+        },
+        None,
+    );
+    assert_eq!(session.select_at(Point2f::new(20.0, 20.0), 2.0), Some(id2));
+    assert!(session.send_to_back());
+    assert_eq!(session.annotations[0].id, id2);
+    assert_eq!(session.annotations[1].id, id1);
+
+    // Resize via bottom-right handle
+    let handle = session.hit_test_resize_handle(Point2f::new(55.0, 55.0), 4.0);
+    assert_eq!(handle, Some(ResizeHandle::BottomRight));
+    session.update_selected_annotation(|ann| {
+        let updated = ResizeHandle::BottomRight.apply_drag(ann.bounding_rect(), 10.0, 15.0);
+        ann.set_bounding_rect(updated);
+    });
+    assert_eq!(
+        session.annotations[0].bounding_rect(),
+        Rect2f::new(15.0, 15.0, 50.0, 55.0)
+    );
+
+    // Nudge & duplicate & delete & reset
+    assert!(session.nudge_selected(2.0, -3.0));
+    let dup = session.duplicate_selected(10.0);
+    assert!(dup.is_some());
+    assert_eq!(session.annotations.len(), 3);
+    assert!(session.delete_selected());
+    assert_eq!(session.annotations.len(), 2);
+
+    // Reused session reset clears all annotations and history
+    session.reset_with_image(solid_image(100, 100, 0, 0, 0));
+    assert!(!session.is_dirty());
+    assert!(!session.can_undo());
+    assert_eq!(session.allocate_step_number(), 1);
+}
+
+#[test]
+fn arrows_freehand_steps_spotlight_magnify_cutout_and_beautify_render_cleanly() {
+    let base = striped_image(160, 120);
+    let mut session = EditorSession::new(base);
+    let dashed = AnnotationStyle {
+        border_style: BorderStyle::Dash,
+        arrow_style: ArrowStyle::Double,
+        ..Default::default()
+    };
+
+    session.add_annotation(
+        AnnotationKind::Arrow {
+            start: Point2f::new(10.0, 10.0),
+            end: Point2f::new(90.0, 50.0),
+        },
+        Some(dashed),
+    );
+    session.add_annotation(
+        AnnotationKind::Freehand {
+            points: vec![
+                Point2f::new(10.0, 80.0),
+                Point2f::new(30.0, 95.0),
+                Point2f::new(60.0, 85.0),
+            ],
+        },
+        None,
+    );
+    let n = session.allocate_step_number();
+    session.add_annotation(
+        AnnotationKind::Step {
+            center: Point2f::new(120.0, 30.0),
+            radius: 14.0,
+            number: n,
+            tail: None,
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::SpeechBalloon {
+            rect: Rect2f::new(70.0, 60.0, 70.0, 35.0),
+            text: "TEST".to_string(),
+            tail: Some(Point2f::new(60.0, 105.0)),
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::Magnify {
+            rect: Rect2f::new(20.0, 20.0, 30.0, 30.0),
+            ellipse: true,
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::Spotlight {
+            rect: Rect2f::new(40.0, 20.0, 80.0, 80.0),
+            ellipse: false,
+        },
+        None,
+    );
+    session.add_cutout(PixelRect {
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+    });
+    session.set_beautify(BeautifyConfig {
+        enabled: true,
+        padding: 20,
+        ..Default::default()
+    });
+
+    let rendered = render_flattened(&session).unwrap();
+    assert_eq!((rendered.width, rendered.height), (200, 160));
+}
+
+proptest! {
+    #[test]
+    fn prop_inverted_and_out_of_bounds_shapes_never_panic(
+        x in -500.0f32..500.0f32,
+        y in -500.0f32..500.0f32,
+        w in -300.0f32..300.0f32,
+        h in -300.0f32..300.0f32,
+    ) {
+        let base = solid_image(64, 64, 100, 150, 200);
+        let mut session = EditorSession::new(base);
+        let r = Rect2f::new(x, y, w, h);
+        session.add_annotation(AnnotationKind::Rectangle { rect: r }, None);
+        session.add_annotation(AnnotationKind::Blur { rect: r }, None);
+        session.add_annotation(AnnotationKind::Pixelate { rect: r }, None);
+        session.add_annotation(AnnotationKind::Highlight { rect: r }, None);
+        session.add_annotation(AnnotationKind::SmartEraser { rect: r }, None);
+        let out = render_flattened(&session);
+        prop_assert!(out.is_ok());
+        let img = out.unwrap();
+        prop_assert_eq!((img.width, img.height), (64, 64));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Extended Phase 1 Editor Unit & Pixel Verification Tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn all_8_resize_handles_adjust_expected_edges() {
+    let base = Rect2f::new(100.0, 100.0, 80.0, 60.0);
+    assert_eq!(
+        ResizeHandle::TopLeft.apply_drag(base, -10.0, -5.0),
+        Rect2f::new(90.0, 95.0, 90.0, 65.0)
+    );
+    assert_eq!(
+        ResizeHandle::Top.apply_drag(base, 5.0, -10.0),
+        Rect2f::new(100.0, 90.0, 80.0, 70.0)
+    );
+    assert_eq!(
+        ResizeHandle::TopRight.apply_drag(base, 15.0, -10.0),
+        Rect2f::new(100.0, 90.0, 95.0, 70.0)
+    );
+    assert_eq!(
+        ResizeHandle::Right.apply_drag(base, 10.0, 99.0),
+        Rect2f::new(100.0, 100.0, 90.0, 60.0)
+    );
+    assert_eq!(
+        ResizeHandle::BottomRight.apply_drag(base, 10.0, 20.0),
+        Rect2f::new(100.0, 100.0, 90.0, 80.0)
+    );
+    assert_eq!(
+        ResizeHandle::Bottom.apply_drag(base, 99.0, 15.0),
+        Rect2f::new(100.0, 100.0, 80.0, 75.0)
+    );
+    assert_eq!(
+        ResizeHandle::BottomLeft.apply_drag(base, -10.0, 10.0),
+        Rect2f::new(90.0, 100.0, 90.0, 70.0)
+    );
+    assert_eq!(
+        ResizeHandle::Left.apply_drag(base, -20.0, 99.0),
+        Rect2f::new(80.0, 100.0, 100.0, 60.0)
+    );
+}
+
+#[test]
+fn z_order_bring_to_front_forward_backward_and_undo_redo() {
+    let mut session = EditorSession::new(solid_image(100, 100, 0, 0, 0));
+    let a = session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(10.0, 10.0, 20.0, 20.0),
+        },
+        None,
+    );
+    let b = session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(15.0, 15.0, 20.0, 20.0),
+        },
+        None,
+    );
+    let c = session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(20.0, 20.0, 20.0, 20.0),
+        },
+        None,
+    );
+
+    session.selected_id = Some(a);
+    assert!(session.bring_forward());
+    assert_eq!(
+        session.annotations.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![b, a, c]
+    );
+    assert!(session.bring_to_front());
+    assert_eq!(
+        session.annotations.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![b, c, a]
+    );
+    assert!(session.send_backward());
+    assert_eq!(
+        session.annotations.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![b, a, c]
+    );
+    assert!(session.undo());
+    assert_eq!(
+        session.annotations.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![b, c, a]
+    );
+    assert!(session.redo());
+    assert_eq!(
+        session.annotations.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![b, a, c]
+    );
+}
+
+#[test]
+fn smart_eraser_samples_neighbor_pixel_and_fills_region() {
+    let base = solid_image(60, 60, 42, 180, 99);
+    let mut session = EditorSession::new(base);
+    // Paint a bright white stripe across y=20..40, x=20..40
+    session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(20.0, 20.0, 20.0, 20.0),
+        },
+        Some(AnnotationStyle {
+            fill_color: ColorRgba::new(255, 255, 255, 255),
+            stroke_width: 0.0,
+            corner_radius: 0.0,
+            ..Default::default()
+        }),
+    );
+    // Erase x=22..38, y=22..38 -> samples border pixel (which is inside white or outside)
+    session.add_annotation(
+        AnnotationKind::SmartEraser {
+            rect: Rect2f::new(15.0, 15.0, 30.0, 30.0),
+        },
+        None,
+    );
+    let rendered = render_flattened(&session).unwrap();
+    let center_idx = ((30 * 60 + 30) * 4) as usize;
+    assert_eq!(
+        &rendered.pixels[center_idx..center_idx + 4],
+        &[42, 180, 99, 255]
+    );
+}
+
+#[test]
+fn clone_stamp_copies_source_patch_to_destination() {
+    let mut base = solid_image(80, 80, 0, 0, 0);
+    // Paint a pure green 10x10 patch at (5..15, 5..15)
+    for y in 5..15 {
+        for x in 5..15 {
+            let idx = ((y * 80 + x) * 4) as usize;
+            base.pixels[idx] = 0;
+            base.pixels[idx + 1] = 240;
+            base.pixels[idx + 2] = 10;
+            base.pixels[idx + 3] = 255;
+        }
+    }
+    let mut session = EditorSession::new(base);
+    session.add_annotation(
+        AnnotationKind::CloneStamp {
+            src_origin: Point2f::new(5.0, 5.0),
+            dst_rect: Rect2f::new(40.0, 40.0, 10.0, 10.0),
+        },
+        None,
+    );
+    let out = render_flattened(&session).unwrap();
+    let dst_idx = ((45 * 80 + 45) * 4) as usize;
+    assert_eq!(&out.pixels[dst_idx..dst_idx + 4], &[0, 240, 10, 255]);
+}
+
+#[test]
+fn spotlight_dims_outside_without_dimming_inside() {
+    let base = solid_image(80, 80, 200, 200, 200);
+    let mut session = EditorSession::new(base);
+    session.add_annotation(
+        AnnotationKind::Spotlight {
+            rect: Rect2f::new(20.0, 20.0, 40.0, 40.0),
+            ellipse: false,
+        },
+        Some(AnnotationStyle {
+            spotlight_dim_alpha: 200,
+            ..Default::default()
+        }),
+    );
+    let out = render_flattened(&session).unwrap();
+    let inside = ((40 * 80 + 40) * 4) as usize;
+    let outside = ((5 * 80 + 5) * 4) as usize;
+    assert_eq!(out.pixels[inside], 200);
+    assert!(out.pixels[outside] < 70);
+}
+
+#[test]
+fn highlight_tints_white_canvas_yellow_and_invalid_crop_errors() {
+    let base = solid_image(60, 60, 255, 255, 255);
+    let mut session = EditorSession::new(base);
+    session.add_annotation(
+        AnnotationKind::Highlight {
+            rect: Rect2f::new(10.0, 10.0, 20.0, 20.0),
+        },
+        None,
+    );
+    let out = render_flattened(&session).unwrap();
+    let idx = ((20 * 60 + 20) * 4) as usize;
+    assert!(out.pixels[idx] > 200 && out.pixels[idx + 1] > 200 && out.pixels[idx + 2] < 200);
+
+    assert!(
+        session
+            .set_crop(PixelRect {
+                x: 500,
+                y: 500,
+                width: 10,
+                height: 10,
+            })
+            .is_err()
+    );
+}
+
+#[test]
+fn overlay_image_and_all_arrow_styles_render_without_error() {
+    let base = solid_image(120, 80, 20, 20, 20);
+    let mut session = EditorSession::new(base);
+    for (i, arrow_style) in [
+        ArrowStyle::Classic,
+        ArrowStyle::Modern,
+        ArrowStyle::Double,
+        ArrowStyle::Basic,
+        ArrowStyle::Line,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = 10.0 + (i as f32) * 12.0;
+        session.add_annotation(
+            AnnotationKind::Arrow {
+                start: Point2f::new(10.0, y),
+                end: Point2f::new(70.0, y + 4.0),
+            },
+            Some(AnnotationStyle {
+                arrow_style,
+                ..Default::default()
+            }),
+        );
+    }
+
+    let sticker = solid_image(8, 8, 10, 200, 250);
+    session.add_annotation(
+        AnnotationKind::OverlayImage {
+            rect: Rect2f::new(85.0, 20.0, 16.0, 16.0),
+            width: sticker.width,
+            height: sticker.height,
+            rgba: sticker.pixels,
+        },
+        None,
+    );
+
+    let out = render_flattened(&session).unwrap();
+    let sticker_center = ((28 * 120 + 93) * 4) as usize;
+    assert_eq!(
+        &out.pixels[sticker_center..sticker_center + 4],
+        &[10, 200, 250, 255]
+    );
+}
+
+#[test]
+fn ellipse_line_and_text_render_non_background_pixels() {
+    let base = solid_image(120, 120, 0, 0, 0);
+    let mut session = EditorSession::new(base.clone());
+    session.add_annotation(
+        AnnotationKind::Ellipse {
+            rect: Rect2f::new(10.0, 10.0, 40.0, 40.0),
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::Line {
+            start: Point2f::new(60.0, 10.0),
+            end: Point2f::new(110.0, 50.0),
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::Text {
+            rect: Rect2f::new(20.0, 70.0, 80.0, 30.0),
+            text: "AB12".to_string(),
+        },
+        None,
+    );
+    let out = render_flattened(&session).unwrap();
+    assert_ne!(out.pixels, base.pixels);
+}
+
+proptest! {
+    #[test]
+    fn prop_undo_redo_identity_on_random_rectangles(
+        rects in proptest::collection::vec((0.0f32..100.0, 0.0f32..100.0, 1.0f32..40.0, 1.0f32..40.0), 1..8)
+    ) {
+        let base = solid_image(128, 128, 15, 25, 35);
+        let mut session = EditorSession::new(base.clone());
+        for (x, y, w, h) in &rects {
+            session.add_annotation(
+                AnnotationKind::Rectangle { rect: Rect2f::new(*x, *y, *w, *h) },
+                None,
+            );
+        }
+        let full = render_flattened(&session).unwrap();
+        for _ in 0..rects.len() {
+            prop_assert!(session.undo());
+        }
+        let empty = render_flattened(&session).unwrap();
+        prop_assert_eq!(empty.pixels, base.pixels);
+        for _ in 0..rects.len() {
+            prop_assert!(session.redo());
+        }
+        let restored = render_flattened(&session).unwrap();
+        prop_assert_eq!(restored.pixels, full.pixels);
+    }
+}
+
+#[test]
+fn rect2f_normalizes_negative_dimensions_and_hit_tests() {
+    let r = Rect2f::new(100.0, 80.0, -40.0, -20.0).normalized();
+    assert_eq!(r, Rect2f::new(60.0, 60.0, 40.0, 20.0));
+    assert!(r.contains(Point2f::new(60.0, 60.0), 0.0));
+    assert!(r.contains(Point2f::new(58.0, 58.0), 2.0));
+    assert!(!r.contains(Point2f::new(55.0, 60.0), 2.0));
+}
+
+#[test]
+fn delete_and_duplicate_undo_redo_preserve_exact_annotations() {
+    let mut session = EditorSession::new(solid_image(100, 100, 0, 0, 0));
+    let id = session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(10.0, 10.0, 20.0, 20.0),
+        },
+        None,
+    );
+    let dup = session.duplicate_selected(5.0).unwrap();
+    assert_ne!(dup, id);
+    assert_eq!(session.annotations.len(), 2);
+    assert!(session.delete_selected());
+    assert_eq!(session.annotations.len(), 1);
+    assert!(session.undo());
+    assert_eq!(session.annotations.len(), 2);
+    assert!(session.redo());
+    assert_eq!(session.annotations.len(), 1);
+}
+
+#[test]
+fn crop_cutout_and_beautify_undo_redo_restore_canvas() {
+    let base = solid_image(60, 40, 20, 40, 60);
+    let mut session = EditorSession::new(base.clone());
+
+    session
+        .set_crop(PixelRect {
+            x: 5,
+            y: 5,
+            width: 30,
+            height: 20,
+        })
+        .unwrap();
+    assert_eq!((render_flattened(&session).unwrap().width, 30), (30, 30));
+
+    session.add_cutout(PixelRect {
+        x: 0,
+        y: 0,
+        width: 5,
+        height: 5,
+    });
+    session.set_beautify(BeautifyConfig {
+        enabled: true,
+        padding: 10,
+        ..Default::default()
+    });
+    let beautified = render_flattened(&session).unwrap();
+    assert_eq!((beautified.width, beautified.height), (50, 40));
+
+    assert!(session.undo()); // undo beautify
+    assert!(session.undo()); // undo cutout
+    assert!(session.undo()); // undo crop
+    let restored = render_flattened(&session).unwrap();
+    assert_eq!((restored.width, restored.height), (60, 40));
+    assert_eq!(restored.pixels, base.pixels);
+}
+
+#[test]
+fn step_type_zero_and_large_roman_formatting() {
+    assert_eq!(StepType::Numeric.format(0), "0");
+    assert_eq!(StepType::UppercaseRoman.format(1999), "MCMXCIX");
+    assert_eq!(StepType::LowercaseRoman.format(42), "xlii");
+    assert_eq!(StepType::LowercaseLetter.format(28), "ab");
+}
+
+#[test]
+fn editor_tool_all_shortcuts_match_spec() {
+    assert_eq!(EditorTool::Select.shortcut_key(), 'V');
+    assert_eq!(EditorTool::Rectangle.shortcut_key(), 'R');
+    assert_eq!(EditorTool::Crop.shortcut_key(), 'C');
+    assert_eq!(EditorTool::CutOut.shortcut_key(), 'U');
+    assert_eq!(EditorTool::Blur.shortcut_key(), 'B');
+    assert_eq!(EditorTool::Pixelate.shortcut_key(), 'P');
+}
+
+#[test]
+fn freehand_single_point_and_empty_text_render_without_error() {
+    let base = solid_image(40, 40, 10, 10, 10);
+    let mut session = EditorSession::new(base.clone());
+    session.add_annotation(
+        AnnotationKind::Freehand {
+            points: vec![Point2f::new(5.0, 5.0)],
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::Text {
+            rect: Rect2f::new(5.0, 5.0, 20.0, 20.0),
+            text: String::new(),
+        },
+        None,
+    );
+    let out = render_flattened(&session).unwrap();
+    assert_eq!((out.width, out.height), (40, 40));
+}
+
+#[test]
+fn reorder_out_of_bounds_or_no_selection_returns_false() {
+    let mut session = EditorSession::new(solid_image(40, 40, 0, 0, 0));
+    assert!(!session.bring_to_front());
+    assert!(!session.send_to_back());
+    assert!(!session.bring_forward());
+    assert!(!session.send_backward());
+    assert!(!session.delete_selected());
+    assert!(session.duplicate_selected(5.0).is_none());
+    assert!(!session.nudge_selected(1.0, 1.0));
+}
+
+#[test]
+fn update_selected_noop_does_not_push_history() {
+    let mut session = EditorSession::new(solid_image(40, 40, 0, 0, 0));
+    session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(5.0, 5.0, 10.0, 10.0),
+        },
+        None,
+    );
+    assert!(session.undo());
+    assert!(!session.undo()); // clean
+    session.redo();
+    assert!(!session.update_selected_annotation(|_| {}));
+}
