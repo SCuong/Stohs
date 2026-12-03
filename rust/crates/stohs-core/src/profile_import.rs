@@ -95,6 +95,7 @@ pub fn import_closed_profile(source: &Path, destination: &Path) -> CoreResult<()
     let manifest = File::create(backup.join("manifest.json"))?;
     serde_json::to_writer_pretty(&manifest, &hashes)?;
     manifest.sync_all()?;
+    drop(manifest);
     std::fs::rename(stage.path(), destination)?;
     Ok(())
 }

@@ -1242,6 +1242,7 @@ dependencies = [
  "egui",
  "proptest",
  "stohs-core",
+ "tempfile",
  "thiserror",
  "tracing",
  "windows",

@@ -44,6 +44,21 @@ fn pipe_path(scope: u64) -> String {
     format!(r"\\.\pipe\{host}-{user}-StohsRust-{scope:016x}")
 }
 
+fn canonical_profile(profile: &Path) -> std::path::PathBuf {
+    profile
+        .ancestors()
+        .find_map(|parent| {
+            let resolved = std::fs::canonicalize(parent).ok()?;
+            let suffix = profile.strip_prefix(parent).ok()?;
+            Some(if suffix.as_os_str().is_empty() {
+                resolved
+            } else {
+                resolved.join(suffix)
+            })
+        })
+        .unwrap_or_else(|| profile.to_owned())
+}
+
 /// Active single-instance guard + background pipe listener for the primary process.
 pub struct SingleInstanceGuard {
     _mutex: OwnedHandle,
@@ -99,14 +114,7 @@ where
         }));
     }
 
-    let canonical = profile
-        .ancestors()
-        .find_map(|parent| {
-            let resolved = std::fs::canonicalize(parent).ok()?;
-            let suffix = profile.strip_prefix(parent).ok()?;
-            Some(resolved.join(suffix))
-        })
-        .unwrap_or_else(|| profile.to_owned());
+    let canonical = canonical_profile(profile);
     // Stable FNV-1a over the Windows case-insensitive profile path.
     let scope = canonical
         .to_string_lossy()
@@ -403,4 +411,19 @@ pub(crate) fn wide_as_le_bytes(wide: &[u16]) -> &[u8] {
     let byte_len = wide.len().saturating_mul(2);
     // SAFETY: `u16` on Windows (little-endian x86_64/arm64) is contiguous `len * 2` initialized bytes.
     unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), byte_len) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canonical_profile;
+
+    #[test]
+    fn creating_the_profile_keeps_its_instance_namespace() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let profile = root.path().join("Stohs-Rust");
+        let before = canonical_profile(&profile);
+        std::fs::create_dir(&profile)?;
+        assert_eq!(before.as_os_str(), canonical_profile(&profile).as_os_str());
+        Ok(())
+    }
 }
