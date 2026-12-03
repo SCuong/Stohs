@@ -353,6 +353,86 @@ fn csharp_json_interop_deserializes_strings_and_bitmasks() {
     assert_eq!(k2, k1);
 }
 
+#[test]
+fn config_save_only_updates_changed_fields_in_csharp_json() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("ApplicationConfig.json");
+    let input = br#"{
+        "Language": "FutureLanguage",
+        "AutoCheckUpdate": false,
+        "DefaultTaskSettings": {"TaskbarProgressEnabled": false, "AfterCaptureJob": "CopyImageToClipboard"}
+    }"#;
+    let mut with_bom = vec![0xef, 0xbb, 0xbf];
+    with_bom.extend_from_slice(input);
+    std::fs::write(&path, &with_bom).unwrap();
+    let (mut config, _) = ApplicationConfig::load_or_default(&path);
+    config.save_atomic(&path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), with_bom);
+    config.default_task_settings.after_capture_job = AfterCaptureTasks::SAVE_IMAGE_TO_FILE;
+    config.save_atomic(&path).unwrap();
+
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["Language"], "FutureLanguage");
+    assert_eq!(saved["AutoCheckUpdate"], false);
+    assert_eq!(
+        saved["DefaultTaskSettings"]["TaskbarProgressEnabled"],
+        false
+    );
+    assert_eq!(
+        saved["DefaultTaskSettings"]["AfterCaptureJob"],
+        "SaveImageToFile"
+    );
+}
+
+#[test]
+fn hotkey_records_keep_unknown_data_through_reorder_and_rebind() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("HotkeysConfig.json");
+    std::fs::write(&path, br#"{"Hotkeys":[
+        {"HotkeyInfo":{"Hotkey":"PrintScreen","Extra":"first"},"TaskSettings":{"Job":"RectangleRegion"}},
+        {"TaskSettings":{"Job":"FutureCapture","FutureToggle":true}},
+        {"HotkeyInfo":{"Hotkey":"PrintScreen","Extra":"last"},"TaskSettings":{"Job":"RectangleRegion"}}
+    ]}"#).unwrap();
+
+    let task = ApplicationConfig::default().default_task_settings;
+    let (mut config, _) = HotkeysConfig::load_or_default(&path, &task);
+    assert_eq!(config.hotkeys.len(), 2);
+    config.hotkeys.swap(0, 1);
+    config.hotkeys[0].hotkey_info.hotkey.ctrl = true;
+    config.save_atomic(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["Hotkeys"][0]["HotkeyInfo"]["Extra"], "last");
+    assert_eq!(
+        saved["Hotkeys"][0]["HotkeyInfo"]["Hotkey"],
+        "PrintScreen, Control"
+    );
+    assert_eq!(saved["Hotkeys"][1]["TaskSettings"]["Job"], "FutureCapture");
+    assert_eq!(saved["Hotkeys"][2]["HotkeyInfo"]["Extra"], "first");
+
+    config.hotkeys[0].hotkey_info.hotkey.ctrl = false;
+    config.save_atomic(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["Hotkeys"][0]["HotkeyInfo"]["Hotkey"], "PrintScreen");
+    assert_eq!(saved["Hotkeys"][0]["HotkeyInfo"]["Extra"], "last");
+}
+
+#[test]
+fn config_save_refuses_to_replace_a_corrupt_primary() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("ApplicationConfig.json");
+    let fallback = path.with_extension("json.temp");
+    std::fs::write(&path, b"{damaged").unwrap();
+    std::fs::write(&fallback, br#"{"Language":"Vietnamese"}"#).unwrap();
+    let (config, _) = ApplicationConfig::load_or_default(&path);
+    assert_eq!(config.language, SupportedLanguage::Vietnamese);
+    assert!(config.save_atomic(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"{damaged");
+    assert_eq!(
+        std::fs::read(&fallback).unwrap(),
+        br#"{"Language":"Vietnamese"}"#
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 4. NameParser & Path Traversal / Windows Reserved Name Security
 // ---------------------------------------------------------------------------

@@ -219,18 +219,28 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
 
-    let (mut app_cfg, cfg_changed) =
-        ApplicationConfig::load_or_default(&paths.application_config_path());
-    if cfg_changed {
+    use stohs_core::config::ConfigOrigin;
+
+    let (mut app_cfg, app_origin, _) =
+        ApplicationConfig::load_profile(&paths.application_config_path());
+    if app_origin == ConfigOrigin::Absent {
         save_application_config(&paths, &app_cfg);
     }
 
-    let (mut hk_cfg, hk_changed) = HotkeysConfig::load_or_default(
-        &paths.hotkeys_config_path(),
-        &app_cfg.default_task_settings,
-    );
-    if hk_changed {
+    let (mut hk_cfg, hotkeys_origin, _) =
+        HotkeysConfig::load_profile(&paths.hotkeys_config_path(), &app_cfg.default_task_settings);
+    if hotkeys_origin == ConfigOrigin::Absent {
         save_hotkeys_config(&paths, &hk_cfg);
+    }
+    if let Some(ref logger) = file_logger {
+        for (name, origin) in [
+            ("ApplicationConfig.json", app_origin),
+            ("HotkeysConfig.json", hotkeys_origin),
+        ] {
+            if matches!(origin, ConfigOrigin::Fallback | ConfigOrigin::Unreadable) {
+                logger.write_line_immediate(&format!("Settings recovery: {name} {origin:?}"));
+            }
+        }
     }
 
     #[cfg(feature = "sqlite")]
@@ -504,12 +514,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Persist configs cleanly on exit
-    {
-        let st = bridge.borrow();
-        save_application_config(&paths, &st.view.config);
-        save_hotkeys_config(&paths, &st.view.hotkeys);
-    }
     hotkey_host.unregister_all();
     tray.set_visible(false);
     drop(main_win);
@@ -1412,9 +1416,9 @@ fn windows_documents_dir(fallback: &Path) -> PathBuf {
     };
 
     // SAFETY: Uses a constant known-folder ID and the current user's token.
-    if let Ok(path) =
-        unsafe { SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DONT_VERIFY, None) }
-    {
+    let known_folder =
+        unsafe { SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DONT_VERIFY, None) };
+    if let Ok(path) = known_folder {
         // SAFETY: Shell returns an owned, NUL-terminated UTF-16 path allocated by COM.
         return unsafe {
             let result = PathBuf::from(std::ffi::OsString::from_wide(path.as_wide()));

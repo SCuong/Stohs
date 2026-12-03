@@ -6,9 +6,10 @@ use std::io::Write;
 use std::path::Path;
 
 use bitflags::bitflags;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
+use serde_json::Value;
 
-use crate::CoreResult;
+use crate::{CoreError, CoreResult};
 
 /// Deserialize an explicit JSON `null` as `T::default()`, matching C# Newtonsoft.Json behavior
 /// where nullable reference fields (`string`, nested settings objects, lists) serialize as `null`.
@@ -1206,6 +1207,14 @@ pub struct HotkeySettings {
     pub hotkey_info: HotkeyInfo,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub task_settings: TaskSettings,
+    #[serde(skip)]
+    source: Option<HotkeySource>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct HotkeySource {
+    raw: Value,
+    normalized: Value,
 }
 
 impl HotkeySettings {
@@ -1221,6 +1230,7 @@ impl HotkeySettings {
                 status: HotkeyStatus::NotConfigured,
             },
             task_settings,
+            source: None,
         }
     }
 }
@@ -1280,13 +1290,84 @@ impl HotkeysConfig {
     }
 
     pub fn load_or_default(path: &Path, default_task: &TaskSettings) -> (Self, bool) {
-        let mut cfg = load_json_with_fallback::<Self>(path).unwrap_or_default();
-        let changed = cfg.sanitize(default_task);
+        let (cfg, _, changed) = Self::load_profile(path, default_task);
         (cfg, changed)
     }
 
+    pub fn load_profile(path: &Path, default_task: &TaskSettings) -> (Self, ConfigOrigin, bool) {
+        let (loaded, origin) = load_profile::<Self>(path);
+        let (mut cfg, raw) = loaded.unwrap_or_default();
+        let sources = raw["Hotkeys"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .zip(cfg.hotkeys.iter())
+            .filter(|(_, entry)| entry.task_settings.job.is_allowed())
+            .map(|(raw, _)| raw);
+        let sources: Vec<_> = sources.collect();
+        let changed = cfg.sanitize(default_task);
+        for (entry, raw) in cfg.hotkeys.iter_mut().zip(sources) {
+            if let Ok(normalized) = serde_json::to_value(&*entry) {
+                entry.source = Some(HotkeySource {
+                    raw: raw.clone(),
+                    normalized,
+                });
+            }
+        }
+        (cfg, origin, changed)
+    }
+
     pub fn save_atomic(&self, path: &Path) -> CoreResult<()> {
-        save_json_atomic(path, self)
+        save_config(path, self, |raw, mut old| {
+            let old_hotkeys = std::mem::take(&mut old.hotkeys);
+            let projected = Self {
+                hotkeys: Vec::new(),
+                application_version: self.application_version.clone(),
+            };
+            merge_changed(
+                raw,
+                &serde_json::to_value(old)?,
+                &serde_json::to_value(&projected)?,
+            );
+
+            let raw_entries = raw["Hotkeys"].as_array();
+            if raw_entries.is_none()
+                && serde_json::to_value(&old_hotkeys)? == serde_json::to_value(&self.hotkeys)?
+            {
+                return Ok(());
+            }
+            let old_raw = raw_entries.into_iter().flatten();
+            let mut visible = self.hotkeys.iter();
+            let mut merged = Vec::new();
+            for (known, old_entry) in old_hotkeys.iter().zip(old_raw) {
+                if known.task_settings.job.is_allowed() {
+                    if let Some(next) = visible.next() {
+                        merged.push(hotkey_json(next)?);
+                    }
+                } else {
+                    merged.push(old_entry.clone());
+                }
+            }
+            for next in visible {
+                merged.push(hotkey_json(next)?);
+            }
+            if !merged.is_empty() || !old_hotkeys.is_empty() {
+                raw["Hotkeys"] = Value::Array(merged);
+            }
+            Ok(())
+        })
+    }
+}
+
+fn hotkey_json(entry: &HotkeySettings) -> CoreResult<Value> {
+    let after = serde_json::to_value(entry)?;
+    match &entry.source {
+        Some(source) => {
+            let mut raw = source.raw.clone();
+            merge_changed(&mut raw, &source.normalized, &after);
+            Ok(raw)
+        }
+        None => Ok(after),
     }
 }
 
@@ -1508,56 +1589,132 @@ impl ApplicationConfig {
     }
 
     pub fn load_or_default(path: &Path) -> (Self, bool) {
-        let mut cfg = load_json_with_fallback::<Self>(path).unwrap_or_default();
-        let changed = cfg.sanitize();
+        let (cfg, _, changed) = Self::load_profile(path);
         (cfg, changed)
     }
 
+    pub fn load_profile(path: &Path) -> (Self, ConfigOrigin, bool) {
+        let (loaded, origin) = load_profile::<Self>(path);
+        let mut cfg = loaded.map_or_else(Self::default, |(cfg, _)| cfg);
+        let changed = cfg.sanitize();
+        (cfg, origin, changed)
+    }
+
     pub fn save_atomic(&self, path: &Path) -> CoreResult<()> {
-        save_json_atomic(path, self)
+        save_config(path, self, |raw, mut old| {
+            old.sanitize();
+            merge_changed(
+                raw,
+                &serde_json::to_value(old)?,
+                &serde_json::to_value(self)?,
+            );
+            Ok(())
+        })
     }
 }
 
-fn load_json_with_fallback<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
-    let temp = path.with_extension("json.temp");
-    for candidate in [path, temp.as_path()] {
-        if let Ok(bytes) = std::fs::read(candidate) {
-            let trimmed = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
-            if !trimmed.is_empty()
-                && let Ok(parsed) = serde_json::from_slice::<T>(trimmed)
-            {
-                return Some(parsed);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigOrigin {
+    Absent,
+    Primary,
+    Fallback,
+    Unreadable,
+}
+
+fn load_profile<T: DeserializeOwned>(path: &Path) -> (Option<(T, Value)>, ConfigOrigin) {
+    let primary = read_config(path);
+    if let Ok(Some(found)) = primary {
+        return (Some(found), ConfigOrigin::Primary);
+    }
+    let fallback = read_config(&path.with_extension("json.temp"));
+    if let Ok(Some(found)) = fallback {
+        return (Some(found), ConfigOrigin::Fallback);
+    }
+    let origin = if primary.is_err() || fallback.is_err() {
+        ConfigOrigin::Unreadable
+    } else {
+        ConfigOrigin::Absent
+    };
+    (None, origin)
+}
+
+fn read_config<T: DeserializeOwned>(path: &Path) -> CoreResult<Option<(T, Value)>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let raw: Value =
+        serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes))?;
+    if !raw.is_object() {
+        return Err(CoreError::InvalidConfig(
+            "Expected a JSON object".to_string(),
+        ));
+    }
+    let typed = serde_json::from_value(raw.clone())?;
+    Ok(Some((typed, raw)))
+}
+
+fn merge_changed(raw: &mut Value, before: &Value, after: &Value) {
+    if before == after {
+        return;
+    }
+    if let (Some(old), Some(new)) = (before.as_object(), after.as_object()) {
+        if !raw.is_object() {
+            *raw = Value::Object(serde_json::Map::new());
+        }
+        for (key, value) in new {
+            match old.get(key) {
+                Some(previous) if previous != value => {
+                    merge_changed(&mut raw[key], previous, value)
+                }
+                None => raw[key] = value.clone(),
+                _ => {}
             }
         }
+    } else {
+        *raw = after.clone();
     }
-    None
 }
 
-/// Atomically write JSON via `<path>.temp`, `sync_all`, and rename.
-pub fn save_json_atomic<T: Serialize>(path: &Path, value: &T) -> CoreResult<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
+fn save_config<T: Serialize + DeserializeOwned>(
+    path: &Path,
+    value: &T,
+    update: impl FnOnce(&mut Value, T) -> CoreResult<()>,
+) -> CoreResult<()> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join(".config.lock"))?;
+    lock.lock()?;
 
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("config.json");
-    let temp_path = path.with_file_name(format!("{file_name}.temp"));
+    let existing = read_config(path)?;
+    let existing = match existing {
+        Some(profile) => Some(profile),
+        None => read_config(&path.with_extension("json.temp"))?,
+    };
+    let payload = if let Some((old, mut raw)) = existing {
+        let previous = raw.clone();
+        update(&mut raw, old)?;
+        if raw == previous {
+            return Ok(());
+        }
+        raw
+    } else {
+        serde_json::to_value(value)?
+    };
 
-    let payload = serde_json::to_vec_pretty(value)?;
-    {
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&temp_path)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
-    }
-
-    std::fs::rename(&temp_path, path)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer_pretty(&mut temp, &payload)?;
+    temp.flush()?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|err| err.error)?;
     Ok(())
 }
