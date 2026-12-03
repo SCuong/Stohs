@@ -648,7 +648,7 @@ fn run_hotkey_index(
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
     logger: Option<&logging::FileLogger>,
-    #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+    #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
 ) {
     let job_opt = bridge
         .borrow()
@@ -681,24 +681,24 @@ fn run_hotkey_index(
             st.view.hotkeys.hotkeys[hk_idx].task_settings.clone(),
         )
     };
-    let mut env = PipelineEnv {
-        controller_hwnd: ctrl_hwnd,
-        paths,
-        config: &mut cfg,
-        task_settings: &mut hk_task,
-        is_default_task: false,
-        overlay,
-        toast,
-        uia,
-        last_region: *last_region,
-        next_card_id,
-        logger,
-        #[cfg(feature = "sqlite")]
-        history_store,
+    let res = {
+        let mut env = PipelineEnv {
+            controller_hwnd: ctrl_hwnd,
+            paths,
+            config: &mut cfg,
+            task_settings: &mut hk_task,
+            is_default_task: false,
+            overlay,
+            toast,
+            uia,
+            last_region: *last_region,
+            next_card_id,
+            logger,
+            #[cfg(feature = "sqlite")]
+            history_store: history_store.as_deref_mut(),
+        };
+        execute_capture_job(job, None, None, &mut env)
     };
-    let res = execute_capture_job(job, None, None, &mut env);
-    #[cfg(feature = "sqlite")]
-    let history_store = env.history_store.take();
     if res.last_region.is_some() {
         *last_region = res.last_region;
     }
@@ -743,28 +743,28 @@ fn run_default_job(
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
     logger: Option<&logging::FileLogger>,
-    #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+    #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
 ) {
     let mut cfg = bridge.borrow().view.config.clone();
     let mut default_task = cfg.default_task_settings.clone();
-    let mut env = PipelineEnv {
-        controller_hwnd: ctrl_hwnd,
-        paths,
-        config: &mut cfg,
-        task_settings: &mut default_task,
-        is_default_task: true,
-        overlay,
-        toast,
-        uia,
-        last_region: *last_region,
-        next_card_id,
-        logger,
-        #[cfg(feature = "sqlite")]
-        history_store,
+    let res = {
+        let mut env = PipelineEnv {
+            controller_hwnd: ctrl_hwnd,
+            paths,
+            config: &mut cfg,
+            task_settings: &mut default_task,
+            is_default_task: true,
+            overlay,
+            toast,
+            uia,
+            last_region: *last_region,
+            next_card_id,
+            logger,
+            #[cfg(feature = "sqlite")]
+            history_store: history_store.as_deref_mut(),
+        };
+        execute_capture_job(job, target_hwnd, monitor_index, &mut env)
     };
-    let res = execute_capture_job(job, target_hwnd, monitor_index, &mut env);
-    #[cfg(feature = "sqlite")]
-    let history_store = env.history_store.take();
     cfg.default_task_settings = default_task;
     if res.last_region.is_some() {
         *last_region = res.last_region;
