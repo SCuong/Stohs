@@ -15,6 +15,7 @@ use crate::actions::{
 };
 use crate::history_window::{HistoryViewState, show_history_panel};
 use crate::hotkeys_window::{HotkeySettingsViewState, show_hotkey_settings};
+use crate::icons::{UiIcon, draw_stohs_brand_mark, icon_button};
 use crate::settings::{
     AppSettingsTab, TaskSettingsTab, show_application_settings, show_task_settings,
 };
@@ -106,6 +107,11 @@ impl MainWindowView {
             .show(ui, |ui| {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
+                    let (logo_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::hover());
+                    if ui.is_rect_visible(logo_rect) {
+                        draw_stohs_brand_mark(ui.painter(), logo_rect);
+                    }
                     ui.heading("Stohs");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let hk_label = if self.config.disable_hotkeys {
@@ -123,7 +129,14 @@ impl MainWindowView {
 
                 ScrollArea::vertical().show(ui, |ui| {
                     // 1. Capture
-                    if nav_button(ui, "Capture", self.flyout == NavFlyout::Capture).clicked() {
+                    if nav_button(
+                        ui,
+                        UiIcon::Capture,
+                        "Capture",
+                        self.flyout == NavFlyout::Capture,
+                    )
+                    .clicked()
+                    {
                         self.flyout = if self.flyout == NavFlyout::Capture {
                             NavFlyout::None
                         } else {
@@ -134,6 +147,7 @@ impl MainWindowView {
                     // 2. After capture tasks
                     if nav_button(
                         ui,
+                        UiIcon::AfterCapture,
                         "After capture tasks",
                         self.flyout == NavFlyout::AfterCapture,
                     )
@@ -147,7 +161,9 @@ impl MainWindowView {
                         };
                     }
                     // 3. Tools
-                    if nav_button(ui, "Tools", self.flyout == NavFlyout::Tools).clicked() {
+                    if nav_button(ui, UiIcon::Tools, "Tools", self.flyout == NavFlyout::Tools)
+                        .clicked()
+                    {
                         self.flyout = if self.flyout == NavFlyout::Tools {
                             NavFlyout::None
                         } else {
@@ -158,6 +174,7 @@ impl MainWindowView {
                     // 4. History
                     if nav_button(
                         ui,
+                        UiIcon::History,
                         "History",
                         self.active_dialog == MainWindowDialog::History,
                     )
@@ -168,7 +185,7 @@ impl MainWindowView {
                         self.commands.push(UiCommand::RefreshHistory);
                     }
                     // 5. Screenshots folder
-                    if nav_button(ui, "Screenshots folder", false).clicked() {
+                    if nav_button(ui, UiIcon::Folder, "Screenshots folder", false).clicked() {
                         self.flyout = NavFlyout::None;
                         self.commands.push(UiCommand::OpenScreenshotsFolder);
                     }
@@ -178,6 +195,7 @@ impl MainWindowView {
                     // 6. Application settings
                     if nav_button(
                         ui,
+                        UiIcon::AppSettings,
                         "Application settings",
                         self.active_dialog == MainWindowDialog::ApplicationSettings,
                     )
@@ -189,6 +207,7 @@ impl MainWindowView {
                     // 7. Task settings
                     if nav_button(
                         ui,
+                        UiIcon::TaskSettings,
                         "Task settings",
                         self.active_dialog == MainWindowDialog::TaskSettings,
                     )
@@ -200,6 +219,7 @@ impl MainWindowView {
                     // 8. Hotkey settings
                     if nav_button(
                         ui,
+                        UiIcon::Hotkeys,
                         "Hotkey settings",
                         self.active_dialog == MainWindowDialog::HotkeySettings,
                     )
@@ -212,8 +232,13 @@ impl MainWindowView {
                     ui.separator();
 
                     // 9. About
-                    if nav_button(ui, "About", self.active_dialog == MainWindowDialog::About)
-                        .clicked()
+                    if nav_button(
+                        ui,
+                        UiIcon::About,
+                        "About",
+                        self.active_dialog == MainWindowDialog::About,
+                    )
+                    .clicked()
                     {
                         self.flyout = NavFlyout::None;
                         self.active_dialog = MainWindowDialog::About;
@@ -327,19 +352,31 @@ impl MainWindowView {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("Capture").strong());
                     ui.add_space(6.0);
-                    if primary_button(ui, "Region").clicked() {
+                    if icon_button(
+                        ui,
+                        UiIcon::Region,
+                        "Region",
+                        None,
+                        30.0,
+                        tokens.accent,
+                        tokens.accent_fg,
+                        Stroke::new(1.0, tokens.accent),
+                        true,
+                    )
+                    .clicked()
+                    {
                         self.commands.push(UiCommand::CaptureRegion);
                     }
-                    if ui.button("Window").clicked() {
+                    if secondary_capture_button(ui, UiIcon::Window, "Window").clicked() {
                         self.commands.push(UiCommand::CaptureWindow { hwnd: None });
                     }
-                    if ui.button("Monitor").clicked() {
+                    if secondary_capture_button(ui, UiIcon::Monitor, "Monitor").clicked() {
                         self.commands.push(UiCommand::CaptureMonitor { monitor_index: None });
                     }
-                    if ui.button("Screen recording").clicked() {
+                    if secondary_capture_button(ui, UiIcon::Record, "Screen recording").clicked() {
                         self.commands.push(UiCommand::StartScreenRecording);
                     }
-                    if ui.button("GIF").clicked() {
+                    if secondary_capture_button(ui, UiIcon::Gif, "GIF").clicked() {
                         self.commands.push(UiCommand::StartScreenRecordingGif);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -736,7 +773,7 @@ impl MainWindowView {
     }
 }
 
-fn nav_button(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
+fn nav_button(ui: &mut Ui, icon: UiIcon, label: &str, selected: bool) -> egui::Response {
     let tokens = ThemeTokens::for_ui(ui);
     let fill = if selected {
         tokens.accent
@@ -748,10 +785,30 @@ fn nav_button(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     } else {
         tokens.text_primary
     };
-    let btn = egui::Button::new(RichText::new(label).color(text_col))
-        .fill(fill)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(6))
-        .min_size(egui::vec2(ui.available_width(), 32.0));
-    ui.add(btn)
+    icon_button(
+        ui,
+        icon,
+        label,
+        Some(ui.available_width()),
+        32.0,
+        fill,
+        text_col,
+        Stroke::NONE,
+        false,
+    )
+}
+
+fn secondary_capture_button(ui: &mut Ui, icon: UiIcon, label: &str) -> egui::Response {
+    let tokens = ThemeTokens::for_ui(ui);
+    icon_button(
+        ui,
+        icon,
+        label,
+        None,
+        30.0,
+        tokens.bg_nav,
+        tokens.text_primary,
+        Stroke::new(1.0, tokens.border_hairline),
+        true,
+    )
 }

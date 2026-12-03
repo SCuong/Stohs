@@ -566,3 +566,28 @@ proptest! {
         prop_assert!(r.contains_point(b));
     }
 }
+
+#[test]
+fn embedded_brand_icons_have_all_multi_resolution_png_entries() {
+    use stohs_win32::icons::{
+        STOHS_COLOR_ICO, STOHS_WHITE_ICO, parse_ico_widths, select_ico_entry,
+    };
+
+    let expected_widths = [16, 20, 24, 32, 48, 64, 128, 256];
+    for ico in [STOHS_COLOR_ICO, STOHS_WHITE_ICO] {
+        let entries = parse_ico_widths(ico).expect("valid ICO directory");
+        let widths: Vec<u32> = entries.iter().map(|(w, _)| *w).collect();
+        assert_eq!(widths, expected_widths);
+        for w in expected_widths {
+            let slice = select_ico_entry(ico, w as i32).expect("matching ICO entry");
+            assert!(
+                slice.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "expected PNG payload at {w}px"
+            );
+        }
+        // Fallback above 256 or non-exact size picks nearest valid entry
+        assert!(select_ico_entry(ico, 22).is_some());
+        assert!(select_ico_entry(ico, 512).is_some());
+    }
+    assert!(select_ico_entry(&[0, 1, 2], 16).is_none());
+}

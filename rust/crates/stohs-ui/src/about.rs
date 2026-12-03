@@ -1,7 +1,8 @@
 //! Minimal About view (`Stohs (Rust)` metadata and GPL-3.0 licensing summary).
 
-use egui::Ui;
+use egui::{Ui, vec2};
 
+use crate::icons::draw_stohs_brand_mark;
 use crate::theme::{ThemeTokens, primary_button, section_card_frame};
 
 pub fn show_about_panel(ui: &mut Ui) -> bool {
@@ -10,16 +11,25 @@ pub fn show_about_panel(ui: &mut Ui) -> bool {
 
     section_card_frame(ui).show(ui, |ui| {
         ui.set_max_width(480.0);
-        ui.heading("About Stohs");
-        ui.add_space(4.0);
-        ui.colored_label(
-            tokens.text_secondary,
-            format!(
-                "Version {} — Native Rust Windows screenshot utility",
-                env!("CARGO_PKG_VERSION")
-            ),
-        );
-        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), egui::Sense::hover());
+            if ui.is_rect_visible(rect) {
+                draw_stohs_brand_mark(ui.painter(), rect);
+            }
+            ui.add_space(6.0);
+            ui.vertical(|ui| {
+                ui.heading("About Stohs");
+                ui.add_space(2.0);
+                ui.colored_label(
+                    tokens.text_secondary,
+                    format!(
+                        "Version {} — Native Rust Windows screenshot utility",
+                        env!("CARGO_PKG_VERSION")
+                    ),
+                );
+            });
+        });
+        ui.add_space(12.0);
         ui.label("Workflow: Region Capture -> Annotate / Edit -> Save & Clipboard.");
         ui.label("Architecture: Win32 + Direct2D/DirectWrite + Direct3D 11 + tiny-skia + SQLite.");
         ui.add_space(6.0);

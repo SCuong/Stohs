@@ -56,20 +56,22 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
-    GetWindowLongPtrW, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_NO, IDC_SIZEALL,
-    IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, IsWindow, IsWindowVisible,
-    KillTimer, LoadCursorW, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOW, SetCursor,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WM_APP, WM_CHAR,
-    WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SIZE, WM_SYSKEYDOWN,
-    WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetSystemMetrics,
+    GetWindowLongPtrW, ICON_BIG, ICON_SMALL, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_NO,
+    IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, IsWindow,
+    IsWindowVisible, KillTimer, LoadCursorW, PostMessageW, RegisterClassW, SM_CXICON, SM_CXSMICON,
+    SW_HIDE, SW_SHOW, SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowTextW, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP,
+    WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETFOCUS, WM_SETICON, WM_SIZE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCSTR, PCWSTR};
 
 use crate::clipboard;
-use crate::raii::last_win32_error;
+use crate::icons::load_app_icon;
+use crate::raii::{OwnedIcon, last_win32_error};
 use crate::single_instance::to_wide;
 use crate::{Win32Error, Win32Result};
 
@@ -1000,6 +1002,8 @@ struct WindowHostState {
     dark_theme: bool,
     hide_on_close: bool,
     closed_flag: Arc<std::sync::atomic::AtomicBool>,
+    _icon_big: Option<OwnedIcon>,
+    _icon_small: Option<OwnedIcon>,
 }
 
 /// Managed Win32 + Direct3D11 + egui + UIA host window.
@@ -1039,6 +1043,34 @@ impl EguiD3D11Window {
 
         apply_dwm_dark_titlebar(hwnd, options.dark_theme);
 
+        // SAFETY: Read-only OS icon metric queries (`SM_CXICON` / `SM_CXSMICON`).
+        let (big_px, small_px) =
+            unsafe { (GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CXSMICON)) };
+        let icon_big = load_app_icon(big_px.max(32), false);
+        let icon_small = load_app_icon(small_px.clamp(16, 64), false);
+        if let Some(ref ic) = icon_big {
+            // SAFETY: Assigns owned large icon to `hwnd` (`icon_big` kept alive on `WindowHostState`).
+            unsafe {
+                let _ = SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(ICON_BIG as usize)),
+                    Some(LPARAM(ic.0.0 as isize)),
+                );
+            }
+        }
+        if let Some(ref ic) = icon_small {
+            // SAFETY: Assigns owned small titlebar icon to `hwnd` (`icon_small` kept alive on `WindowHostState`).
+            unsafe {
+                let _ = SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(ICON_SMALL as usize)),
+                    Some(LPARAM(ic.0.0 as isize)),
+                );
+            }
+        }
+
         // SAFETY: Queries monitor DPI for this HWND.
         let dpi = unsafe { GetDpiForWindow(hwnd) };
         let dpi_scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
@@ -1075,6 +1107,8 @@ impl EguiD3D11Window {
             dark_theme: options.dark_theme,
             hide_on_close: options.hide_on_close,
             closed_flag: Arc::clone(&closed_flag),
+            _icon_big: icon_big,
+            _icon_small: icon_small,
         });
 
         // SAFETY: Attaches boxed `WindowHostState` before showing window.

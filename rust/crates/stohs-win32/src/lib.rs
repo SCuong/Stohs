@@ -4,6 +4,7 @@
 //! all targets; Windows-specific Win32/COM/Direct2D/D3D11 modules are gated behind `#[cfg(windows)]`.
 
 pub mod error;
+pub mod icons;
 pub mod overlay_state;
 pub mod window_hit_test;
 

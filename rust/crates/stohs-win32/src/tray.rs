@@ -1,23 +1,20 @@
 //! Win32 `Shell_NotifyIconW` tray icon with `TaskbarCreated` auto-recovery and native popup menu.
 
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPV5HEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
-};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics,
-    HMENU, ICONINFO, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
-    RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    TPM_RETURNCMD, TrackPopupMenuEx, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MBUTTONUP,
-    WM_RBUTTONUP,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, HMENU, MF_CHECKED,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, RegisterWindowMessageW, SM_CXSMICON,
+    SetForegroundWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenuEx, WM_APP,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
 };
 use windows::core::PCWSTR;
 
-use crate::raii::{OwnedGdiObject, OwnedIcon};
+use crate::icons::load_app_icon;
+use crate::raii::OwnedIcon;
 use crate::single_instance::to_wide;
 
 pub const TRAY_CALLBACK_MSG: u32 = WM_APP + 107;
@@ -208,88 +205,10 @@ fn populate_menu(hmenu: HMENU, items: &[NativeMenuItem], child_menus: &mut Vec<H
     }
 }
 
-/// Synthesize a crisp `SM_CXSMICON`-sized Stohs icon (camera/crosshair glyph) in native RGBA DIB
-/// with zero external `.ico` parsing dependencies.
+/// Load the native multi-resolution Stohs brand icon (`stohs.ico` / `stohs-white.ico`)
+/// at the system's small tray metric (`SM_CXSMICON`).
 fn create_stohs_tray_icon(white_variant: bool) -> Option<OwnedIcon> {
-    // SAFETY: Read-only metric query.
+    // SAFETY: Read-only OS metric query for taskbar small icon dimension.
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64);
-    let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-    let header = BITMAPV5HEADER {
-        bV5Size: std::mem::size_of::<BITMAPV5HEADER>() as u32,
-        bV5Width: size,
-        bV5Height: -size,
-        bV5Planes: 1,
-        bV5BitCount: 32,
-        bV5Compression: BI_RGB,
-        bV5RedMask: 0x00FF_0000,
-        bV5GreenMask: 0x0000_FF00,
-        bV5BlueMask: 0x0000_00FF,
-        bV5AlphaMask: 0xFF00_0000,
-        ..Default::default()
-    };
-    let bmi = windows::Win32::Graphics::Gdi::BITMAPINFO {
-        bmiHeader: windows::Win32::Graphics::Gdi::BITMAPINFOHEADER {
-            biSize: header.bV5Size,
-            biWidth: size,
-            biHeight: -size,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    // SAFETY: Creates 32bpp ARGB color DIB for `CreateIconIndirect`.
-    let color_bmp: HBITMAP =
-        unsafe { CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut ptr, None, 0) }.ok()?;
-    let _color_guard = OwnedGdiObject::new(color_bmp.into())?;
-    if ptr.is_null() {
-        return None;
-    }
-
-    let len = (size * size) as usize;
-    // SAFETY: `ptr` points to `len` BGRA u32 pixels owned by `_color_guard`.
-    let pixels = unsafe { std::slice::from_raw_parts_mut(ptr.cast::<u32>(), len) };
-    let (bg, fg): (u32, u32) = if white_variant {
-        (0xFF28_2828, 0xFFFF_FFFF)
-    } else {
-        (0xFF00_78D4, 0xFFFF_FFFF)
-    };
-    let s = size as f32;
-    let cx = s * 0.5;
-    let cy = s * 0.5;
-    for y in 0..size {
-        for x in 0..size {
-            let fx = x as f32 + 0.5 - cx;
-            let fy = y as f32 + 0.5 - cy;
-            let r = (fx * fx + fy * fy).sqrt();
-            let px = if r > s * 0.48 {
-                0x0000_0000
-            } else if (r - s * 0.24).abs() < 1.3
-                || (fx.abs() < 1.0 && fy.abs() < s * 0.36)
-                || (fy.abs() < 1.0 && fx.abs() < s * 0.36)
-            {
-                fg
-            } else {
-                bg
-            };
-            pixels[(y * size + x) as usize] = px;
-        }
-    }
-
-    // SAFETY: Monochrome 1bpp mask bitmap (all 0 => alpha channel drives transparency).
-    let mask_bmp = unsafe { windows::Win32::Graphics::Gdi::CreateBitmap(size, size, 1, 1, None) };
-    let _mask_guard = OwnedGdiObject::new(mask_bmp.into());
-
-    let ii = ICONINFO {
-        fIcon: true.into(),
-        xHotspot: 0,
-        yHotspot: 0,
-        hbmMask: mask_bmp,
-        hbmColor: color_bmp,
-    };
-    // SAFETY: `ii` references valid color & mask bitmaps; returned `HICON` owned by `OwnedIcon`.
-    let icon = unsafe { CreateIconIndirect(&ii) }.ok()?;
-    let _ = DeleteObject;
-    Some(OwnedIcon(icon))
+    load_app_icon(size, white_variant)
 }

@@ -9,6 +9,7 @@ pub mod after_capture;
 pub mod editor_window;
 pub mod history_window;
 pub mod hotkeys_window;
+pub mod icons;
 pub mod main_window;
 pub mod settings;
 pub mod theme;
