@@ -155,118 +155,116 @@ impl EditorView {
         let tokens = ThemeTokens::for_ui(ui);
 
         // 1. Top command bar (Undo/Redo, Z-Order, Zoom, Beautify, Mode footer actions)
-        egui::Panel::top("editor_top_bar")
-            .exact_size(44.0)
-            .show(ui, |ui| {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(self.session.can_undo(), egui::Button::new("Undo"))
-                        .on_hover_text("Ctrl+Z")
-                        .clicked()
-                    {
-                        self.undo();
-                    }
-                    if ui
-                        .add_enabled(self.session.can_redo(), egui::Button::new("Redo"))
-                        .on_hover_text("Ctrl+Y")
-                        .clicked()
-                    {
-                        self.redo();
-                    }
-                    let has_sel = self.session.selected_id.is_some();
-                    if ui
-                        .add_enabled(has_sel, egui::Button::new("Duplicate"))
-                        .on_hover_text("Ctrl+D")
-                        .clicked()
-                        && self.session.duplicate_selected(16.0).is_some()
-                    {
-                        self.mark_dirty();
-                    }
-                    if ui
-                        .add_enabled(has_sel, egui::Button::new("Delete"))
-                        .on_hover_text("Delete key")
-                        .clicked()
-                        && self.session.delete_selected()
-                    {
-                        self.mark_dirty();
-                    }
-                    if ui
-                        .add_enabled(has_sel, egui::Button::new("Front"))
-                        .clicked()
-                        && self.session.bring_to_front()
-                    {
-                        self.mark_dirty();
-                    }
-                    if ui.add_enabled(has_sel, egui::Button::new("Back")).clicked()
-                        && self.session.send_to_back()
-                    {
-                        self.mark_dirty();
-                    }
+        egui::Panel::top("editor_top_bar").show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(self.session.can_undo(), egui::Button::new("Undo"))
+                    .on_hover_text("Ctrl+Z")
+                    .clicked()
+                {
+                    self.undo();
+                }
+                if ui
+                    .add_enabled(self.session.can_redo(), egui::Button::new("Redo"))
+                    .on_hover_text("Ctrl+Y")
+                    .clicked()
+                {
+                    self.redo();
+                }
+                let has_sel = self.session.selected_id.is_some();
+                if ui
+                    .add_enabled(has_sel, egui::Button::new("Duplicate"))
+                    .on_hover_text("Ctrl+D")
+                    .clicked()
+                    && self.session.duplicate_selected(16.0).is_some()
+                {
+                    self.mark_dirty();
+                }
+                if ui
+                    .add_enabled(has_sel, egui::Button::new("Delete"))
+                    .on_hover_text("Delete key")
+                    .clicked()
+                    && self.session.delete_selected()
+                {
+                    self.mark_dirty();
+                }
+                if ui
+                    .add_enabled(has_sel, egui::Button::new("Front"))
+                    .clicked()
+                    && self.session.bring_to_front()
+                {
+                    self.mark_dirty();
+                }
+                if ui.add_enabled(has_sel, egui::Button::new("Back")).clicked()
+                    && self.session.send_to_back()
+                {
+                    self.mark_dirty();
+                }
 
-                    ui.separator();
-                    if ui.button("-").clicked() {
-                        self.zoom = (self.zoom * 0.85).clamp(0.15, 8.0);
-                    }
-                    ui.label(format!("{:.0}%", self.zoom * 100.0));
-                    if ui.button("+").clicked() {
-                        self.zoom = (self.zoom * 1.15).clamp(0.15, 8.0);
-                    }
-                    if ui.button("100%").clicked() {
-                        self.zoom = 1.0;
-                        self.pan = Vec2::ZERO;
-                    }
+                ui.separator();
+                if ui.button("-").clicked() {
+                    self.zoom = (self.zoom * 0.85).clamp(0.15, 8.0);
+                }
+                ui.label(format!("{:.0}%", self.zoom * 100.0));
+                if ui.button("+").clicked() {
+                    self.zoom = (self.zoom * 1.15).clamp(0.15, 8.0);
+                }
+                if ui.button("100%").clicked() {
+                    self.zoom = 1.0;
+                    self.pan = Vec2::ZERO;
+                }
 
-                    ui.separator();
-                    let mut beautify_on = self.session.beautify.enabled;
-                    if ui.checkbox(&mut beautify_on, "Beautify").changed() {
-                        let mut cfg: BeautifyConfig = self.session.beautify.clone();
-                        cfg.enabled = beautify_on;
-                        self.session.set_beautify(cfg);
-                        self.mark_dirty();
-                    }
+                ui.separator();
+                let mut beautify_on = self.session.beautify.enabled;
+                if ui.checkbox(&mut beautify_on, "Beautify").changed() {
+                    let mut cfg: BeautifyConfig = self.session.beautify.clone();
+                    cfg.enabled = beautify_on;
+                    self.session.set_beautify(cfg);
+                    self.mark_dirty();
+                }
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.session.is_task_mode {
-                            if ui.button("Cancel").clicked() {
-                                self.pending_actions.push(EditorAction::CancelTask);
-                            }
-                            if primary_button(ui, "Continue").clicked()
-                                && let Some(img) = self.flatten_current()
-                            {
-                                self.pending_actions
-                                    .push(EditorAction::ContinueTask { image: img });
-                            }
-                        } else {
-                            if ui.button("Save as...").clicked()
-                                && let Some(img) = self.flatten_current()
-                            {
-                                self.pending_actions
-                                    .push(EditorAction::SaveAs { image: img });
-                            }
-                            if primary_button(ui, "Save").clicked()
-                                && let Some(img) = self.flatten_current()
-                            {
-                                self.pending_actions.push(EditorAction::Save { image: img });
-                            }
-                            if ui.button("Copy image").clicked()
-                                && let Some(img) = self.flatten_current()
-                            {
-                                self.pending_actions
-                                    .push(EditorAction::CopyImage { image: img });
-                                self.status_note = Some("Copied image to clipboard".to_string());
-                            }
-                        }
-                    });
-                });
+                ui.separator();
+                if self.session.is_task_mode {
+                    if primary_button(ui, "Continue").clicked()
+                        && let Some(img) = self.flatten_current()
+                    {
+                        self.pending_actions
+                            .push(EditorAction::ContinueTask { image: img });
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.pending_actions.push(EditorAction::CancelTask);
+                    }
+                } else {
+                    if ui.button("Copy image").clicked()
+                        && let Some(img) = self.flatten_current()
+                    {
+                        self.pending_actions
+                            .push(EditorAction::CopyImage { image: img });
+                        self.status_note = Some("Copied image to clipboard".to_string());
+                    }
+                    if primary_button(ui, "Save").clicked()
+                        && let Some(img) = self.flatten_current()
+                    {
+                        self.pending_actions.push(EditorAction::Save { image: img });
+                    }
+                    if ui.button("Save as...").clicked()
+                        && let Some(img) = self.flatten_current()
+                    {
+                        self.pending_actions
+                            .push(EditorAction::SaveAs { image: img });
+                    }
+                }
             });
+            ui.add_space(4.0);
+        });
 
         // 2. Contextual style inspector bar
-        egui::Panel::bottom("editor_style_bar")
-            .exact_size(40.0)
-            .show(ui, |ui| {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
+        egui::Panel::bottom("editor_style_bar").show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().slider_width = 96.0;
+            ui.horizontal_wrapped(|ui| {
                     ui.label("Stroke:");
                     for (name, col) in [
                         ("Red", ColorRgba::PRIMARY_RED),
@@ -278,9 +276,14 @@ impl EditorView {
                     ] {
                         let active = self.session.default_style.stroke_color == col;
                         let sw = Color32::from_rgba_unmultiplied(col.r, col.g, col.b, 255);
+                        let swatch_stroke = if active {
+                            Stroke::new(2.5, tokens.accent)
+                        } else {
+                            Stroke::new(1.0, tokens.border_hairline)
+                        };
                         let btn = egui::Button::new(" ")
                             .fill(sw)
-                            .stroke(Stroke::new(if active { 2.5 } else { 1.0 }, Color32::WHITE))
+                            .stroke(swatch_stroke)
                             .min_size(egui::vec2(20.0, 20.0));
                         let resp = ui.add(btn).on_hover_text(name);
                         resp.widget_info(|| {
@@ -397,16 +400,18 @@ impl EditorView {
                 ui.add_space(4.0);
                 ui.label(RichText::new("Tools").strong());
                 ui.separator();
-                ScrollArea::vertical().show(ui, |ui| {
-                    for &tool in &EditorTool::ALL {
-                        let selected = self.session.active_tool == tool;
-                        let label =
-                            format!("{} ({})", editor_tool_label(tool), tool.shortcut_key());
-                        if ui.selectable_label(selected, label).clicked() {
-                            self.set_tool(tool);
+                ScrollArea::vertical()
+                    .max_height((ui.available_height() - 6.0).max(80.0))
+                    .show(ui, |ui| {
+                        for &tool in &EditorTool::ALL {
+                            let selected = self.session.active_tool == tool;
+                            let label =
+                                format!("{} ({})", editor_tool_label(tool), tool.shortcut_key());
+                            if ui.selectable_label(selected, label).clicked() {
+                                self.set_tool(tool);
+                            }
                         }
-                    }
-                });
+                    });
             });
 
         // 4. Central interactive canvas

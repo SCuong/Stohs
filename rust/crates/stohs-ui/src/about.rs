@@ -10,7 +10,7 @@ pub fn show_about_panel(ui: &mut Ui) -> bool {
     let mut close = false;
 
     section_card_frame(ui).show(ui, |ui| {
-        ui.set_max_width(480.0);
+        ui.set_max_width(ui.available_width().min(480.0));
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), egui::Sense::hover());
             if ui.is_rect_visible(rect) {

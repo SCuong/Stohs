@@ -283,7 +283,8 @@ pub fn icon_button(
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
-        let active_fill = if resp.is_pointer_button_down_on() {
+        let pressed = resp.is_pointer_button_down_on();
+        let active_fill = if pressed {
             tokens.accent
         } else if hovered && fill == Color32::TRANSPARENT {
             tokens.bg_card_hover
@@ -298,10 +299,15 @@ pub fn icon_button(
         } else {
             fill
         };
+        let active_text_color = if pressed {
+            tokens.accent_fg
+        } else {
+            text_color
+        };
 
         let active_stroke = if hovered && border == Stroke::NONE && fill == Color32::TRANSPARENT {
             Stroke::NONE
-        } else if hovered {
+        } else if hovered || pressed {
             Stroke::new(1.0, tokens.accent)
         } else {
             border
@@ -324,7 +330,7 @@ pub fn icon_button(
             pos2(start_x, rect.center().y - icon_sz * 0.5),
             vec2(icon_sz, icon_sz),
         );
-        icon.paint(ui.painter(), icon_rect, text_color);
+        icon.paint(ui.painter(), icon_rect, active_text_color);
 
         let text_pos = pos2(start_x + icon_sz + gap, rect.center().y);
         ui.painter().text(
@@ -332,7 +338,7 @@ pub fn icon_button(
             Align2::LEFT_CENTER,
             label,
             FontId::proportional(13.5),
-            text_color,
+            active_text_color,
         );
     }
 

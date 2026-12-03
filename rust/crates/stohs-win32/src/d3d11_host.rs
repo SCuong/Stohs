@@ -1071,9 +1071,39 @@ impl EguiD3D11Window {
             }
         }
 
-        // SAFETY: Queries monitor DPI for this HWND.
+        // SAFETY: Queries monitor DPI for this HWND and scales logical DIP dimensions to physical pixels.
         let dpi = unsafe { GetDpiForWindow(hwnd) };
         let dpi_scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
+        if (dpi_scale - 1.0).abs() > 0.01 {
+            let phys_w = ((options.width.max(320) as f32) * dpi_scale).round() as i32;
+            let phys_h = ((options.height.max(240) as f32) * dpi_scale).round() as i32;
+            let screen_w = unsafe { GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN) };
+            let screen_h = unsafe { GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN) };
+            let clamped_w = if screen_w > 0 {
+                phys_w.min((screen_w as f32 * 0.92) as i32)
+            } else {
+                phys_w
+            };
+            let clamped_h = if screen_h > 0 {
+                phys_h.min((screen_h as f32 * 0.88) as i32)
+            } else {
+                phys_h
+            };
+            // SAFETY: Resizes initially hidden HWND to DPI-appropriate physical dimensions.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    clamped_w,
+                    clamped_h,
+                    windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE
+                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER
+                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
+                );
+            }
+        }
 
         let ctx = Context::default();
         install_windows_system_fonts(&ctx);

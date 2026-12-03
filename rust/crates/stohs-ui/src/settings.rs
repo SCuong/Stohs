@@ -52,7 +52,7 @@ pub fn show_application_settings(
         });
         ui.separator();
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(tab, AppSettingsTab::General, "General");
             ui.selectable_value(tab, AppSettingsTab::Paths, "Paths");
             ui.selectable_value(tab, AppSettingsTab::Advanced, "Advanced");
@@ -60,7 +60,8 @@ pub fn show_application_settings(
         ui.separator();
 
         ScrollArea::vertical()
-            .max_height(430.0)
+            .max_height((ui.available_height() - 8.0).max(160.0))
+            .auto_shrink([false, false])
             .show(ui, |ui| match tab {
                 AppSettingsTab::General => {
                     let mut dark = config.theme_options.use_dark_theme;
@@ -125,23 +126,21 @@ pub fn show_application_settings(
                         &mut config.use_custom_screenshots_path,
                         "Use custom screenshots folder",
                     );
-                    ui.horizontal(|ui| {
-                        let lbl = ui.label("Folder:");
-                        ui.add_enabled(
-                            config.use_custom_screenshots_path,
-                            egui::TextEdit::singleline(&mut config.custom_screenshots_path)
-                                .desired_width(320.0),
-                        )
-                        .labelled_by(lbl.id);
-                    });
-                    ui.horizontal(|ui| {
-                        let lbl = ui.label("Subfolder pattern:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut config.save_image_sub_folder_pattern)
-                                .desired_width(240.0),
-                        )
-                        .labelled_by(lbl.id);
-                    });
+                    ui.add_space(4.0);
+                    let folder_lbl = ui.label("Folder:");
+                    ui.add_enabled(
+                        config.use_custom_screenshots_path,
+                        egui::TextEdit::singleline(&mut config.custom_screenshots_path)
+                            .desired_width((ui.available_width() - 8.0).clamp(160.0, 420.0)),
+                    )
+                    .labelled_by(folder_lbl.id);
+                    ui.add_space(4.0);
+                    let sub_lbl = ui.label("Subfolder pattern:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut config.save_image_sub_folder_pattern)
+                            .desired_width((ui.available_width() - 8.0).clamp(160.0, 320.0)),
+                    )
+                    .labelled_by(sub_lbl.id);
                     ui.colored_label(
                         tokens.text_secondary,
                         "Tokens like %y-%mo expand safely inside the screenshots folder.",
@@ -194,7 +193,7 @@ pub fn show_task_settings(
         });
         ui.separator();
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(tab, TaskSettingsTab::General, "General & Notifications");
             ui.selectable_value(tab, TaskSettingsTab::Image, "Image");
             ui.selectable_value(tab, TaskSettingsTab::FileNaming, "File naming");
@@ -204,8 +203,11 @@ pub fn show_task_settings(
         ui.separator();
 
         ScrollArea::vertical()
-            .max_height(430.0)
-            .show(ui, |ui| match tab {
+            .max_height((ui.available_height() - 8.0).max(160.0))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().slider_width = (ui.available_width() * 0.42).clamp(110.0, 220.0);
+                match tab {
                 TaskSettingsTab::General => {
                     ui.checkbox(
                         &mut task.general_settings.play_sound_after_capture,
@@ -350,26 +352,22 @@ pub fn show_task_settings(
                         });
                 }
                 TaskSettingsTab::FileNaming => {
-                    ui.horizontal(|ui| {
-                        let lbl = ui.label("Pattern:");
-                        ui.add(
-                            egui::TextEdit::singleline(
-                                &mut task.upload_settings.name_format_pattern,
-                            )
-                            .desired_width(280.0),
+                    let field_w = (ui.available_width() - 8.0).clamp(160.0, 360.0);
+                    let pat_lbl = ui.label("Pattern:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut task.upload_settings.name_format_pattern)
+                            .desired_width(field_w),
+                    )
+                    .labelled_by(pat_lbl.id);
+                    ui.add_space(4.0);
+                    let win_lbl = ui.label("Active window pattern:");
+                    ui.add(
+                        egui::TextEdit::singleline(
+                            &mut task.upload_settings.name_format_pattern_active_window,
                         )
-                        .labelled_by(lbl.id);
-                    });
-                    ui.horizontal(|ui| {
-                        let lbl = ui.label("Active window pattern:");
-                        ui.add(
-                            egui::TextEdit::singleline(
-                                &mut task.upload_settings.name_format_pattern_active_window,
-                            )
-                            .desired_width(280.0),
-                        )
-                        .labelled_by(lbl.id);
-                    });
+                        .desired_width(field_w),
+                    )
+                    .labelled_by(win_lbl.id);
                     let mut preview_ctx = NameContext {
                         window_title: Some("Notepad".to_string()),
                         process_name: Some("notepad".to_string()),
@@ -428,6 +426,7 @@ pub fn show_task_settings(
                             .step_by(2.0)
                             .text("Magnifier grid cells"),
                     );
+                }
                 }
             });
     });

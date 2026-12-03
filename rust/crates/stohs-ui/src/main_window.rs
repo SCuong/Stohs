@@ -347,56 +347,63 @@ impl MainWindowView {
                 ui.add_space(8.0);
             }
 
-            // Capture header card (Region primary + Window / Monitor / Screen recording / GIF)
-            section_card_frame(ui).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Capture").strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let cursor_on =
-                            &mut self.config.default_task_settings.capture_settings.show_cursor;
-                        if ui.checkbox(cursor_on, "Cursor").changed() {
-                            self.commands.push(UiCommand::SaveConfigs);
+            // Capture header card (hidden when Capture flyout drawer is expanded so Capture isn't duplicated)
+            if self.flyout != NavFlyout::Capture {
+                section_card_frame(ui).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Capture").strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let cursor_on =
+                                &mut self.config.default_task_settings.capture_settings.show_cursor;
+                            if ui.checkbox(cursor_on, "Cursor").changed() {
+                                self.commands.push(UiCommand::SaveConfigs);
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                        if icon_button(
+                            ui,
+                            UiIcon::Region,
+                            "Region",
+                            None,
+                            30.0,
+                            tokens.accent,
+                            tokens.accent_fg,
+                            Stroke::new(1.0, tokens.accent),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.commands.push(UiCommand::CaptureRegion);
+                        }
+                        if secondary_capture_button(ui, UiIcon::Window, "Window").clicked() {
+                            self.commands.push(UiCommand::CaptureWindow { hwnd: None });
+                        }
+                        if secondary_capture_button(ui, UiIcon::Monitor, "Monitor").clicked() {
+                            self.commands.push(UiCommand::CaptureMonitor {
+                                monitor_index: None,
+                            });
+                        }
+                        if secondary_capture_button(ui, UiIcon::Record, "Screen recording")
+                            .clicked()
+                        {
+                            self.commands.push(UiCommand::StartScreenRecording);
+                        }
+                        if secondary_capture_button(ui, UiIcon::Gif, "GIF").clicked() {
+                            self.commands.push(UiCommand::StartScreenRecordingGif);
                         }
                     });
                 });
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    if icon_button(
-                        ui,
-                        UiIcon::Region,
-                        "Region",
-                        None,
-                        30.0,
-                        tokens.accent,
-                        tokens.accent_fg,
-                        Stroke::new(1.0, tokens.accent),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.commands.push(UiCommand::CaptureRegion);
-                    }
-                    if secondary_capture_button(ui, UiIcon::Window, "Window").clicked() {
-                        self.commands.push(UiCommand::CaptureWindow { hwnd: None });
-                    }
-                    if secondary_capture_button(ui, UiIcon::Monitor, "Monitor").clicked() {
-                        self.commands.push(UiCommand::CaptureMonitor { monitor_index: None });
-                    }
-                    if secondary_capture_button(ui, UiIcon::Record, "Screen recording").clicked() {
-                        self.commands.push(UiCommand::StartScreenRecording);
-                    }
-                    if secondary_capture_button(ui, UiIcon::Gif, "GIF").clicked() {
-                        self.commands.push(UiCommand::StartScreenRecordingGif);
-                    }
-                });
-            });
 
-            ui.add_space(10.0);
+                ui.add_space(10.0);
+            }
 
             if self.session_cards.is_empty() {
                 // Empty state: Stohs hotkeys panel listing only allowed active shortcuts
                 section_card_frame(ui).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.heading("Stohs hotkeys");
                     ui.add_space(4.0);
                     ui.colored_label(
@@ -502,7 +509,7 @@ impl MainWindowView {
                 }
             });
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .checkbox(
                         &mut self
@@ -517,7 +524,7 @@ impl MainWindowView {
                     self.commands.push(UiCommand::SaveConfigs);
                 }
                 ui.separator();
-                ui.label("Screenshot delay (s):");
+                let delay_lbl = ui.label("Screenshot delay (s):");
                 if ui
                     .add(
                         egui::DragValue::new(
@@ -530,6 +537,7 @@ impl MainWindowView {
                         .range(0.0..=15.0)
                         .speed(0.5),
                     )
+                    .labelled_by(delay_lbl.id)
                     .changed()
                 {
                     self.commands.push(UiCommand::SaveConfigs);
@@ -625,7 +633,7 @@ impl MainWindowView {
             let srgba = [c32.r(), c32.g(), c32.b()];
             self.picked_color_preview = srgba;
             let hex = format!("#{:02X}{:02X}{:02X}", srgba[0], srgba[1], srgba[2]);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(format!(
                     "RGB: {}, {}, {}   Hex: {hex}",
                     srgba[0], srgba[1], srgba[2]
@@ -669,110 +677,160 @@ impl MainWindowView {
         ui.add_space(4.0);
 
         ScrollArea::vertical().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (card_id, file_name, file_path, w, h, _ts, thumb) in cards_meta {
-                    ui.push_id(card_id, |ui| {
-                        let is_selected = self.selected_card_id == Some(card_id);
-                        let frame = egui::Frame::NONE
-                            .fill(tokens.bg_card)
-                            .stroke(Stroke::new(
-                                if is_selected { 2.0 } else { 1.0 },
-                                if is_selected {
-                                    tokens.accent
-                                } else {
-                                    tokens.border_hairline
-                                },
-                            ))
-                            .corner_radius(CornerRadius::same(8))
-                            .inner_margin(egui::Margin::same(8));
+            let gap = 10.0;
+            let avail_w = (ui.available_width() - 4.0).max(200.0);
+            let cols = ((avail_w + gap) / (216.0 + gap)).floor().clamp(1.0, 4.0) as usize;
+            let card_outer_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
+            let card_inner_w = (card_outer_w - 20.0).max(150.0);
+            let thumb_box_h = 122.0;
 
-                        let inner = frame.show(ui, |ui| {
-                            ui.set_width(190.0);
-                            if let Some(ref img) = thumb {
-                                let tex = self.card_textures.entry(card_id).or_insert_with(|| {
-                                    ui.ctx().load_texture(
-                                        format!("stohs_card_{card_id}"),
-                                        Arc::new(rgba_to_color_image(img)),
-                                        TextureOptions::LINEAR,
-                                    )
+            for row in cards_meta.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (card_id, file_name, file_path, w, h, _ts, thumb) in row {
+                        let card_id = *card_id;
+                        let w = *w;
+                        let h = *h;
+                        ui.push_id(card_id, |ui| {
+                            let is_selected = self.selected_card_id == Some(card_id);
+                            let frame = egui::Frame::NONE
+                                .fill(tokens.bg_card)
+                                .stroke(Stroke::new(
+                                    if is_selected { 2.0 } else { 1.0 },
+                                    if is_selected {
+                                        tokens.accent
+                                    } else {
+                                        tokens.border_hairline
+                                    },
+                                ))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(egui::Margin::same(10));
+
+                            let inner = frame.show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_width(card_inner_w);
+                                    let (stage_rect, _) = ui.allocate_exact_size(
+                                        egui::vec2(card_inner_w, thumb_box_h),
+                                        Sense::hover(),
+                                    );
+                                    ui.painter().rect(
+                                        stage_rect,
+                                        CornerRadius::same(5),
+                                        tokens.bg_nav,
+                                        Stroke::new(1.0, tokens.border_hairline),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    if let Some(img) = thumb {
+                                        let tex =
+                                            self.card_textures.entry(card_id).or_insert_with(|| {
+                                                ui.ctx().load_texture(
+                                                    format!("stohs_card_{card_id}"),
+                                                    Arc::new(rgba_to_color_image(img)),
+                                                    TextureOptions::LINEAR,
+                                                )
+                                            });
+                                        let aspect =
+                                            img.width as f32 / (img.height.max(1) as f32);
+                                        let pad = 4.0;
+                                        let max_w = (card_inner_w - pad * 2.0).max(16.0);
+                                        let max_h = (thumb_box_h - pad * 2.0).max(16.0);
+                                        let (dw, dh) = if max_w / max_h > aspect {
+                                            (max_h * aspect, max_h)
+                                        } else {
+                                            (max_w, max_w / aspect.max(0.01))
+                                        };
+                                        let img_rect = egui::Rect::from_center_size(
+                                            stage_rect.center(),
+                                            egui::vec2(dw, dh),
+                                        );
+                                        ui.painter().image(
+                                            tex.id(),
+                                            img_rect,
+                                            egui::Rect::from_min_max(
+                                                egui::pos2(0.0, 0.0),
+                                                egui::pos2(1.0, 1.0),
+                                            ),
+                                            Color32::WHITE,
+                                        );
+                                    }
+                                    ui.add_space(6.0);
+                                    ui.add(
+                                        egui::Label::new(RichText::new(file_name).strong())
+                                            .truncate(),
+                                    );
+                                    ui.colored_label(
+                                        tokens.text_secondary,
+                                        RichText::new(format!("{w} × {h}")).small(),
+                                    );
+                                    ui.add_space(4.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        if let Some(p) = file_path {
+                                            if ui.small_button("Edit").clicked() {
+                                                self.commands.push(
+                                                    UiCommand::OpenImageEditorFile(p.clone()),
+                                                );
+                                            }
+                                            if ui.small_button("Copy").clicked() {
+                                                self.commands.push(
+                                                    UiCommand::CopyImageFromFile(p.clone()),
+                                                );
+                                            }
+                                            if ui.small_button("Pin").clicked() {
+                                                self.commands
+                                                    .push(UiCommand::PinFile(p.clone()));
+                                            }
+                                        }
+                                    });
                                 });
-                                let aspect = img.width as f32 / (img.height.max(1) as f32);
-                                let dw = 186.0f32.min(115.0 * aspect);
-                                let dh = dw / aspect.max(0.01);
-                                ui.image(egui::load::SizedTexture::new(
-                                    tex.id(),
-                                    egui::vec2(dw, dh),
-                                ));
-                            } else {
-                                let (rect, _) =
-                                    ui.allocate_exact_size(egui::vec2(186.0, 96.0), Sense::hover());
-                                ui.painter().rect_filled(
-                                    rect,
-                                    CornerRadius::same(4),
-                                    tokens.bg_nav,
-                                );
+                            });
+
+                            let resp = ui.interact(
+                                inner.response.rect,
+                                ui.make_persistent_id(("card_click", card_id)),
+                                Sense::click(),
+                            );
+                            if resp.clicked() {
+                                self.selected_card_id = Some(card_id);
                             }
-                            ui.add_space(4.0);
-                            ui.label(RichText::new(&file_name).strong());
-                            ui.colored_label(tokens.text_secondary, format!("{w} x {h}"));
-                            ui.horizontal(|ui| {
-                                if let Some(ref p) = file_path {
-                                    if ui.small_button("Edit").clicked() {
+                            if resp.double_clicked()
+                                && let Some(p) = file_path
+                            {
+                                self.commands.push(UiCommand::OpenFile(p.clone()));
+                            }
+                            resp.context_menu(|ui| {
+                                if let Some(p) = file_path {
+                                    if ui.button("Edit image").clicked() {
+                                        ui.close();
                                         self.commands
                                             .push(UiCommand::OpenImageEditorFile(p.clone()));
                                     }
-                                    if ui.small_button("Copy").clicked() {
-                                        self.commands.push(UiCommand::CopyImageFromFile(p.clone()));
+                                    if ui.button("Copy image").clicked() {
+                                        ui.close();
+                                        self.commands
+                                            .push(UiCommand::CopyImageFromFile(p.clone()));
                                     }
-                                    if ui.small_button("Pin").clicked() {
-                                        self.commands.push(UiCommand::PinFile(p.clone()));
+                                    if ui.button("Copy file").clicked() {
+                                        ui.close();
+                                        self.commands
+                                            .push(UiCommand::CopyFileToClipboard(p.clone()));
                                     }
+                                    if ui.button("Open folder").clicked() {
+                                        ui.close();
+                                        self.commands
+                                            .push(UiCommand::OpenFolderForFile(p.clone()));
+                                    }
+                                }
+                                if ui.button("Remove from list").clicked() {
+                                    ui.close();
+                                    self.commands.push(UiCommand::RemoveSessionCard(card_id));
                                 }
                             });
                         });
-
-                        let resp = ui.interact(
-                            inner.response.rect,
-                            ui.make_persistent_id(("card_click", card_id)),
-                            Sense::click(),
-                        );
-                        if resp.clicked() {
-                            self.selected_card_id = Some(card_id);
-                        }
-                        if resp.double_clicked()
-                            && let Some(ref p) = file_path
-                        {
-                            self.commands.push(UiCommand::OpenFile(p.clone()));
-                        }
-                        resp.context_menu(|ui| {
-                            if let Some(ref p) = file_path {
-                                if ui.button("Edit image").clicked() {
-                                    ui.close();
-                                    self.commands
-                                        .push(UiCommand::OpenImageEditorFile(p.clone()));
-                                }
-                                if ui.button("Copy image").clicked() {
-                                    ui.close();
-                                    self.commands.push(UiCommand::CopyImageFromFile(p.clone()));
-                                }
-                                if ui.button("Copy file").clicked() {
-                                    ui.close();
-                                    self.commands
-                                        .push(UiCommand::CopyFileToClipboard(p.clone()));
-                                }
-                                if ui.button("Open folder").clicked() {
-                                    ui.close();
-                                    self.commands.push(UiCommand::OpenFolderForFile(p.clone()));
-                                }
-                            }
-                            if ui.button("Remove from list").clicked() {
-                                ui.close();
-                                self.commands.push(UiCommand::RemoveSessionCard(card_id));
-                            }
-                        });
-                    });
-                }
-            });
+                    }
+                });
+                ui.add_space(gap);
+            }
         });
     }
 }

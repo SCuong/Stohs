@@ -58,6 +58,7 @@ pub struct PipelineEnv<'a> {
     pub uia: &'a UiaCacheManager,
     pub last_region: Option<ScreenRect>,
     pub next_card_id: &'a mut u64,
+    pub logger: Option<&'a stohs_core::logging::FileLogger>,
     #[cfg(feature = "sqlite")]
     pub history_store: Option<&'a mut HistoryStore>,
 }
@@ -180,8 +181,17 @@ fn acquire_image_for_job(
                 multi_region: opts.multi_region_mode,
                 quick_capture: opts.quick_capture,
             };
-            let Ok((output, _metrics)) = env.overlay.run_capture(&opts, mode, env.uia) else {
-                return None;
+            let (output, _metrics) = match env.overlay.run_capture(&opts, mode, env.uia) {
+                Ok(res) => res,
+                Err(err) => {
+                    tracing::error!("Region overlay capture failed: {err}");
+                    if let Some(logger) = env.logger {
+                        logger.write_line_immediate(&format!(
+                            "Region overlay capture failed: {err}"
+                        ));
+                    }
+                    return None;
+                }
             };
             match output {
                 OverlayCaptureOutput::RegionCaptured { mut image, bounds } => {

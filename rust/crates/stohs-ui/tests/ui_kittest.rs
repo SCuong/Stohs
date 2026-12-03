@@ -251,3 +251,48 @@ fn settings_hotkeys_history_and_about_render_at_compact_size() {
         );
     }
 }
+
+#[test]
+fn light_theme_strong_text_is_dark_and_capture_flyout_does_not_duplicate_header() {
+    let mut harness = build_main_harness(false);
+    {
+        let st = harness.state_mut();
+        for i in 1..=4 {
+            st.push_capture_card(RecentCaptureCard {
+                card_id: i,
+                history_id: Some(i as i64),
+                file_name: format!("capture_sample_{i}.png"),
+                file_path: Some(format!("capture_sample_{i}.png").into()),
+                width: 787,
+                height: 640,
+                timestamp: "09:00".to_string(),
+                thumbnail: RgbaImage::new(120, 80).ok(),
+            });
+        }
+    }
+    harness.run();
+
+    // Strong text in Light theme MUST be dark high-contrast, never white-on-white.
+    let strong_col = harness
+        .ctx
+        .style_of(egui::Theme::Light)
+        .visuals
+        .strong_text_color();
+    assert!(
+        strong_col.r() < 80 && strong_col.g() < 80 && strong_col.b() < 80,
+        "Light theme strong_text_color must be dark, got {strong_col:?}"
+    );
+
+    // Expanding the Capture nav flyout must hide the duplicate compact Capture header card.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Capture")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("Region capture").is_some());
+    assert!(
+        harness.query_by_label("Region").is_none(),
+        "compact Region button must not duplicate the open Capture menu flyout"
+    );
+    assert!(harness.query_by_label("capture_sample_1.png").is_some());
+    assert!(harness.query_by_label("capture_sample_4.png").is_some());
+}

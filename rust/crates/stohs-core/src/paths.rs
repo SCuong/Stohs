@@ -92,7 +92,7 @@ impl AppPaths {
         if let Some(reg_path) = input
             .registry_personal_path
             .as_deref()
-            .map(str::trim)
+            .map(|s| s.trim_start_matches('\u{feff}').trim())
             .filter(|s| !s.is_empty())
         {
             return Self {
@@ -107,7 +107,7 @@ impl AppPaths {
         let default_cfg = default_personal.join(Self::PERSONAL_PATH_CFG);
         for cfg in [exe_cfg, default_cfg] {
             if let Ok(contents) = std::fs::read_to_string(&cfg) {
-                let trimmed = contents.trim();
+                let trimmed = contents.trim_start_matches('\u{feff}').trim();
                 if !trimmed.is_empty() {
                     return Self {
                         personal_folder: resolve_relative(&input.exe_dir, trimmed),

@@ -10,6 +10,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::CoreResult;
 
+/// Deserialize an explicit JSON `null` as `T::default()`, matching C# Newtonsoft.Json behavior
+/// where nullable reference fields (`string`, nested settings objects, lists) serialize as `null`.
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// Supported UI languages (matches `SupportedLanguage` in `Stohs/Enums.cs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SupportedLanguage {
@@ -775,6 +785,7 @@ pub struct RegionCaptureOptions {
     pub region_capture_action_x2_click: RegionCaptureAction,
     pub show_info: bool,
     pub use_custom_info_text: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub custom_info_text: String,
     pub show_magnifier: bool,
     pub use_square_magnifier: bool,
@@ -931,6 +942,7 @@ pub struct TaskSettingsImage {
     pub file_exist_action: FileExistAction,
     pub thumbnail_width: i32,
     pub thumbnail_height: i32,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub thumbnail_name: String,
     pub thumbnail_check_size: bool,
 }
@@ -969,6 +981,7 @@ pub struct TaskSettingsCapture {
     pub capture_auto_hide_desktop_icons: bool,
     #[serde(rename = "HDRScreenshotColorCorrection")]
     pub hdr_screenshot_color_correction: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub region_capture_options: RegionCaptureOptions,
     pub screen_record_use_native: bool,
     #[serde(rename = "ScreenRecordFPS")]
@@ -996,10 +1009,12 @@ impl Default for TaskSettingsCapture {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct TaskSettingsUpload {
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub name_format_pattern: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub name_format_pattern_active_window: String,
 }
 
@@ -1015,6 +1030,7 @@ impl Default for TaskSettingsUpload {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct TaskSettingsTools {
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub image_editor_options: ImageEditorOptions,
 }
 
@@ -1040,23 +1056,31 @@ impl Default for TaskSettingsAdvanced {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct TaskSettings {
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub description: String,
     pub job: HotkeyType,
     pub use_default_after_capture_job: bool,
     pub after_capture_job: AfterCaptureTasks,
     pub override_screenshots_folder: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub screenshots_folder: String,
     pub use_default_general_settings: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub general_settings: TaskSettingsGeneral,
     pub use_default_image_settings: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub image_settings: TaskSettingsImage,
     pub use_default_capture_settings: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub capture_settings: TaskSettingsCapture,
     pub use_default_upload_settings: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub upload_settings: TaskSettingsUpload,
     pub use_default_tools_settings: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub tools_settings: TaskSettingsTools,
     pub use_default_advanced_settings: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub advanced_settings: TaskSettingsAdvanced,
 }
 
@@ -1178,7 +1202,9 @@ impl TaskSettings {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct HotkeySettings {
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub hotkey_info: HotkeyInfo,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub task_settings: TaskSettings,
 }
 
@@ -1202,7 +1228,9 @@ impl HotkeySettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct HotkeysConfig {
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub application_version: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub hotkeys: Vec<HotkeySettings>,
 }
 
@@ -1280,7 +1308,9 @@ impl Default for ApplicationThemeOptions {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct ApplicationConfig {
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub application_version: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub default_task_settings: TaskSettings,
     pub show_start_screen: bool,
     pub name_parser_auto_increment_number: i32,
@@ -1290,23 +1320,31 @@ pub struct ApplicationConfig {
     pub silent_run: bool,
     pub use_white_stohs_icon: bool,
     pub remember_main_form_position: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub main_form_position: Point2i,
     pub remember_main_form_size: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub main_form_size: Size2i,
     pub tray_left_click_action: HotkeyType,
     pub tray_left_double_click_action: HotkeyType,
     pub tray_middle_click_action: HotkeyType,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub theme_options: ApplicationThemeOptions,
     pub use_custom_screenshots_path: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub custom_screenshots_path: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub custom_screenshots_path2: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub save_image_sub_folder_pattern: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub save_image_sub_folder_pattern_window: String,
     pub auto_cleanup_backup_files: bool,
     pub auto_cleanup_log_files: bool,
     pub cleanup_keep_file_count: usize,
     pub show_thumbnail_title: bool,
     pub thumbnail_title_location: ThumbnailTitleLocation,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub thumbnail_size: Size2i,
     pub thumbnail_click_action: ThumbnailViewClickAction,
     pub history_save_tasks: bool,
@@ -1320,6 +1358,7 @@ pub struct ApplicationConfig {
     pub use_alternative_clipboard_get_image: bool,
     #[serde(rename = "PNGStripColorSpaceInformation")]
     pub png_strip_color_space_information: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub actions_toolbar_list: Vec<HotkeyType>,
 }
 

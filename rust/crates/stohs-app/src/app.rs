@@ -328,6 +328,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             &mut tray,
             &mut last_region,
             &mut next_card_id,
+            file_logger.as_ref(),
             #[cfg(feature = "sqlite")]
             history_store.as_mut(),
         );
@@ -345,8 +346,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             .map(|mut q| q.drain(..).collect())
             .unwrap_or_default();
         for batch in forwarded_batches {
+            if let Some(ref logger) = file_logger {
+                logger.write_line_immediate(&format!("IPC forwarded args: {batch:?}"));
+            }
             let parsed = CliOptions::parse(batch);
-            for cmd in parsed.commands {
+            let commands = if parsed.commands.is_empty() && !parsed.silent {
+                vec![CliCommand::ActivateMainWindow]
+            } else {
+                parsed.commands
+            };
+            for cmd in commands {
                 handle_cli_command(
                     cmd,
                     ctrl_hwnd,
@@ -361,6 +370,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     &mut tray,
                     &mut last_region,
                     &mut next_card_id,
+                    file_logger.as_ref(),
                     #[cfg(feature = "sqlite")]
                     history_store.as_mut(),
                 );
@@ -394,6 +404,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     &uia,
                     &mut last_region,
                     &mut next_card_id,
+                    file_logger.as_ref(),
                     #[cfg(feature = "sqlite")]
                     history_store.as_mut(),
                 );
@@ -413,6 +424,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 &mut tray,
                 &mut last_region,
                 &mut next_card_id,
+                file_logger.as_ref(),
                 #[cfg(feature = "sqlite")]
                 history_store.as_mut(),
             );
@@ -435,6 +447,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 &mut tray,
                 &mut last_region,
                 &mut next_card_id,
+                file_logger.as_ref(),
                 #[cfg(feature = "sqlite")]
                 history_store.as_mut(),
             );
@@ -492,6 +505,7 @@ fn handle_cli_command(
     _tray: &mut TrayIcon,
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
+    logger: Option<&logging::FileLogger>,
     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
 ) {
     match cmd {
@@ -518,6 +532,7 @@ fn handle_cli_command(
                 uia,
                 last_region,
                 next_card_id,
+                logger,
                 #[cfg(feature = "sqlite")]
                 history_store,
             );
@@ -557,6 +572,7 @@ fn run_hotkey_index(
     uia: &UiaCacheManager,
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
+    logger: Option<&logging::FileLogger>,
     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
 ) {
     let job_opt = bridge
@@ -598,6 +614,7 @@ fn run_hotkey_index(
         uia,
         last_region: *last_region,
         next_card_id,
+        logger,
         #[cfg(feature = "sqlite")]
         history_store,
     };
@@ -641,6 +658,7 @@ fn run_default_job(
     uia: &UiaCacheManager,
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
+    logger: Option<&logging::FileLogger>,
     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
 ) {
     let mut cfg = bridge.borrow().view.config.clone();
@@ -656,6 +674,7 @@ fn run_default_job(
         uia,
         last_region: *last_region,
         next_card_id,
+        logger,
         #[cfg(feature = "sqlite")]
         history_store,
     };
@@ -695,6 +714,7 @@ fn handle_ui_command(
     _tray: &mut TrayIcon,
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
+    logger: Option<&logging::FileLogger>,
     #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
 ) {
     match cmd {
@@ -712,6 +732,7 @@ fn handle_ui_command(
                 uia,
                 last_region,
                 next_card_id,
+                logger,
                 #[cfg(feature = "sqlite")]
                 history_store,
             );
@@ -730,6 +751,7 @@ fn handle_ui_command(
                 uia,
                 last_region,
                 next_card_id,
+                logger,
                 #[cfg(feature = "sqlite")]
                 history_store,
             );
@@ -748,6 +770,7 @@ fn handle_ui_command(
                 uia,
                 last_region,
                 next_card_id,
+                logger,
                 #[cfg(feature = "sqlite")]
                 history_store,
             );
@@ -766,6 +789,7 @@ fn handle_ui_command(
                 uia,
                 last_region,
                 next_card_id,
+                logger,
                 #[cfg(feature = "sqlite")]
                 history_store,
             );
@@ -920,6 +944,7 @@ fn handle_tray_click(
     tray: &mut TrayIcon,
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
+    logger: Option<&logging::FileLogger>,
     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
 ) {
     match click {
@@ -950,6 +975,7 @@ fn handle_tray_click(
                     uia,
                     last_region,
                     next_card_id,
+                    logger,
                     #[cfg(feature = "sqlite")]
                     history_store,
                 );
@@ -1066,6 +1092,7 @@ fn handle_tray_click(
                         uia,
                         last_region,
                         next_card_id,
+                        logger,
                         #[cfg(feature = "sqlite")]
                         history_store,
                     ),
@@ -1082,6 +1109,7 @@ fn handle_tray_click(
                         uia,
                         last_region,
                         next_card_id,
+                        logger,
                         #[cfg(feature = "sqlite")]
                         history_store,
                     ),
@@ -1098,6 +1126,7 @@ fn handle_tray_click(
                         uia,
                         last_region,
                         next_card_id,
+                        logger,
                         #[cfg(feature = "sqlite")]
                         history_store,
                     ),
@@ -1145,12 +1174,20 @@ fn handle_tray_click(
                         let idx = (x - TRAY_CMD_AFTER_CAPTURE_BASE) as usize;
                         if let Some(&flag) = AfterCaptureTasks::TRAY_SAVE_COPY_TASKS.get(idx) {
                             let mut st = bridge.borrow_mut();
-                            st.view
+                            let enabled = !st
+                                .view
                                 .config
                                 .default_task_settings
                                 .after_capture_job
-                                .toggle(flag);
-                            let _ = st.view.config.save_atomic(&paths.application_config_path());
+                                .contains(flag);
+                            let view = &mut st.view;
+                            view.config.set_default_after_capture_task(
+                                flag,
+                                enabled,
+                                Some(&mut view.hotkeys),
+                            );
+                            let _ = view.config.save_atomic(&paths.application_config_path());
+                            let _ = view.hotkeys.save_atomic(&paths.hotkeys_config_path());
                         }
                     }
                     _ => {}

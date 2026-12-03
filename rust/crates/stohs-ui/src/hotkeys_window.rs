@@ -64,91 +64,91 @@ pub fn show_hotkey_settings(
     }
 
     section_card_frame(ui).show(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.heading("Hotkey settings");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary_button(ui, "Done").clicked() {
-                    commands.push(UiCommand::ReRegisterHotkeys);
-                    commands.push(UiCommand::SaveConfigs);
-                    close = true;
-                }
-                if ui.button("Reset hotkeys").clicked() {
-                    hotkeys.hotkeys = HotkeysConfig::default_hotkey_list();
-                    state.selected_index = (!hotkeys.hotkeys.is_empty()).then_some(0);
-                    state.capturing_index = None;
-                    commands.push(UiCommand::ResetHotkeys);
-                }
-                if ui.button("Add").clicked() {
-                    hotkeys.hotkeys.push(HotkeySettings::new(
-                        HotkeyType::RectangleRegion,
-                        InputKey::default(),
-                    ));
-                    state.selected_index = Some(hotkeys.hotkeys.len().saturating_sub(1));
-                    commands.push(UiCommand::SaveConfigs);
-                }
-            });
+            ui.add_space(8.0);
+            if ui.button("Add").clicked() {
+                hotkeys.hotkeys.push(HotkeySettings::new(
+                    HotkeyType::RectangleRegion,
+                    InputKey::default(),
+                ));
+                state.selected_index = Some(hotkeys.hotkeys.len().saturating_sub(1));
+                commands.push(UiCommand::SaveConfigs);
+            }
+            if ui.button("Reset hotkeys").clicked() {
+                hotkeys.hotkeys = HotkeysConfig::default_hotkey_list();
+                state.selected_index = (!hotkeys.hotkeys.is_empty()).then_some(0);
+                state.capturing_index = None;
+                commands.push(UiCommand::ResetHotkeys);
+            }
+            if primary_button(ui, "Done").clicked() {
+                commands.push(UiCommand::ReRegisterHotkeys);
+                commands.push(UiCommand::SaveConfigs);
+                close = true;
+            }
         });
         ui.separator();
 
         let mut remove_idx: Option<usize> = None;
 
-        ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
-            for (idx, item) in hotkeys.hotkeys.iter_mut().enumerate() {
-                ui.push_id(idx, |ui| {
-                    ui.group(|ui| {
-                        ui.horizontal(|ui| {
-                            let is_capturing = state.capturing_index == Some(idx);
-                            let key_text = if is_capturing {
-                                "Press shortcut... (Esc cancels)".to_string()
-                            } else {
-                                item.hotkey_info.hotkey.to_string()
-                            };
-                            if ui.button(&key_text).clicked() {
-                                state.capturing_index = if is_capturing { None } else { Some(idx) };
-                            }
+        ScrollArea::vertical()
+            .max_height((ui.available_height() - 8.0).max(180.0))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (idx, item) in hotkeys.hotkeys.iter_mut().enumerate() {
+                    ui.push_id(idx, |ui| {
+                        ui.group(|ui| {
+                            ui.set_width((ui.available_width() - 4.0).max(180.0));
+                            ui.horizontal_wrapped(|ui| {
+                                let is_capturing = state.capturing_index == Some(idx);
+                                let key_text = if is_capturing {
+                                    "Press shortcut... (Esc cancels)".to_string()
+                                } else {
+                                    item.hotkey_info.hotkey.to_string()
+                                };
+                                if ui.button(&key_text).clicked() {
+                                    state.capturing_index =
+                                        if is_capturing { None } else { Some(idx) };
+                                }
 
-                            ComboBox::from_label(format!("Action #{}", idx + 1))
-                                .selected_text(hotkey_type_label(item.task_settings.job))
-                                .show_ui(ui, |ui| {
-                                    for &allowed in &HotkeyType::ALLOWED_JOBS {
-                                        if ui
-                                            .selectable_value(
-                                                &mut item.task_settings.job,
-                                                allowed,
-                                                hotkey_type_label(allowed),
-                                            )
-                                            .changed()
-                                        {
-                                            commands.push(UiCommand::ReRegisterHotkeys);
+                                ComboBox::from_label(format!("#{}", idx + 1))
+                                    .selected_text(hotkey_type_label(item.task_settings.job))
+                                    .width(138.0)
+                                    .show_ui(ui, |ui| {
+                                        for &allowed in &HotkeyType::ALLOWED_JOBS {
+                                            if ui
+                                                .selectable_value(
+                                                    &mut item.task_settings.job,
+                                                    allowed,
+                                                    hotkey_type_label(allowed),
+                                                )
+                                                .changed()
+                                            {
+                                                commands.push(UiCommand::ReRegisterHotkeys);
+                                            }
                                         }
-                                    }
-                                });
+                                    });
 
-                            let status_label = match item.hotkey_info.status {
-                                HotkeyStatus::Registered => "Registered",
-                                HotkeyStatus::Failed => "Conflict",
-                                HotkeyStatus::NotConfigured => "Not set",
-                            };
-                            let status_col = match item.hotkey_info.status {
-                                HotkeyStatus::Failed => tokens.danger,
-                                _ => tokens.text_secondary,
-                            };
-                            ui.colored_label(status_col, status_label);
+                                let status_label = match item.hotkey_info.status {
+                                    HotkeyStatus::Registered => "Registered",
+                                    HotkeyStatus::Failed => "Conflict",
+                                    HotkeyStatus::NotConfigured => "Not set",
+                                };
+                                let status_col = match item.hotkey_info.status {
+                                    HotkeyStatus::Failed => tokens.danger,
+                                    _ => tokens.text_secondary,
+                                };
+                                ui.colored_label(status_col, status_label);
 
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button("Remove").clicked() {
-                                        remove_idx = Some(idx);
-                                    }
-                                    let is_selected = state.selected_index == Some(idx);
-                                    if ui.selectable_label(is_selected, "Override").clicked() {
-                                        state.selected_index =
-                                            if is_selected { None } else { Some(idx) };
-                                    }
-                                },
-                            );
-                        });
+                                let is_selected = state.selected_index == Some(idx);
+                                if ui.selectable_label(is_selected, "Override").clicked() {
+                                    state.selected_index =
+                                        if is_selected { None } else { Some(idx) };
+                                }
+                                if ui.small_button("Remove").clicked() {
+                                    remove_idx = Some(idx);
+                                }
+                            });
 
                         if state.selected_index == Some(idx) {
                             ui.separator();

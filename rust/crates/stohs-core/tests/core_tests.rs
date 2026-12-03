@@ -1058,3 +1058,93 @@ fn config_load_supports_utf8_bom() {
         AfterCaptureTasks::SAVE_IMAGE_TO_FILE
     );
 }
+
+#[test]
+fn personal_path_cfg_with_utf8_bom_resolves_absolute_path() {
+    let tmp = TempDir::new().unwrap();
+    let exe_dir = tmp.path().join("bin");
+    let docs_dir = tmp.path().join("docs");
+    let target_dir = tmp.path().join("custom_screenshots");
+    std::fs::create_dir_all(&exe_dir).unwrap();
+    std::fs::create_dir_all(docs_dir.join("Stohs")).unwrap();
+
+    let mut payload = vec![0xEF, 0xBB, 0xBF];
+    payload.extend_from_slice(target_dir.to_string_lossy().as_bytes());
+    std::fs::write(docs_dir.join("Stohs").join(AppPaths::PERSONAL_PATH_CFG), payload).unwrap();
+
+    let resolved = AppPaths::resolve(&PathResolutionInput {
+        exe_dir,
+        documents_dir: docs_dir,
+        sandbox_flag: false,
+        portable_flag: false,
+        registry_personal_path: None,
+    });
+    assert_eq!(
+        resolved.detection_method,
+        DetectionMethod::PersonalPathConfigFile
+    );
+    assert_eq!(resolved.personal_folder, target_dir);
+}
+
+#[test]
+fn csharp_config_and_hotkeys_with_explicit_nulls_preserve_user_settings() {
+    let tmp = TempDir::new().unwrap();
+    let app_path = tmp.path().join("ApplicationConfig.json");
+    let hk_path = tmp.path().join("HotkeysConfig.json");
+
+    let app_json = r#"{
+        "Language": "Vietnamese",
+        "UseCustomScreenshotsPath": true,
+        "CustomScreenshotsPath": "A:\\scuong\\Pictures\\Screenshots",
+        "CustomScreenshotsPath2": null,
+        "SaveImageSubFolderPattern": "",
+        "DefaultTaskSettings": {
+            "AfterCaptureJob": "CopyImageToClipboard, SaveImageToFile",
+            "ScreenshotsFolder": null
+        }
+    }"#;
+    std::fs::write(&app_path, app_json).unwrap();
+
+    let hk_json = r#"{
+        "Hotkeys": [
+            {
+                "HotkeyInfo": {
+                    "Hotkey": "S, Shift, Control",
+                    "Win": false
+                },
+                "TaskSettings": {
+                    "Description": "",
+                    "Job": "RectangleRegion",
+                    "UseDefaultAfterCaptureJob": true,
+                    "AfterCaptureJob": "CopyImageToClipboard, SaveImageToFile",
+                    "UseDefaultGeneralSettings": true,
+                    "GeneralSettings": null,
+                    "UseDefaultImageSettings": true,
+                    "ImageSettings": null,
+                    "UseDefaultCaptureSettings": true,
+                    "CaptureSettings": null,
+                    "UseDefaultUploadSettings": true,
+                    "UploadSettings": null,
+                    "UseDefaultToolsSettings": true,
+                    "ToolsSettings": null,
+                    "UseDefaultAdvancedSettings": true,
+                    "AdvancedSettings": null
+                }
+            }
+        ],
+        "ApplicationVersion": "22.2.0"
+    }"#;
+    std::fs::write(&hk_path, hk_json).unwrap();
+
+    let (app, _) = ApplicationConfig::load_or_default(&app_path);
+    assert_eq!(app.language, SupportedLanguage::Vietnamese);
+    assert!(app.use_custom_screenshots_path);
+    assert_eq!(app.custom_screenshots_path, r"A:\scuong\Pictures\Screenshots");
+    assert_eq!(app.custom_screenshots_path2, "");
+    assert_eq!(app.save_image_sub_folder_pattern, "");
+
+    let (hk, _) = HotkeysConfig::load_or_default(&hk_path, &app.default_task_settings);
+    assert_eq!(hk.hotkeys.len(), 1);
+    assert_eq!(hk.hotkeys[0].task_settings.job, HotkeyType::RectangleRegion);
+    assert_eq!(hk.hotkeys[0].hotkey_info.hotkey, InputKey::new(0x53, true, true, false));
+}

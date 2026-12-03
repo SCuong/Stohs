@@ -91,6 +91,11 @@ pub fn set_autostart(enabled: bool, exe_path: &Path) -> Win32Result<()> {
                 detail: set_res.to_hresult().message(),
             });
         }
+        if let Some(lnk) = legacy_startup_link()
+            && lnk.exists()
+        {
+            let _ = std::fs::remove_file(lnk);
+        }
     } else {
         let mut hkey = HKEY::default();
         // SAFETY: Opens HKCU Run key to delete `"Stohs"` if present.

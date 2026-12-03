@@ -141,20 +141,39 @@ impl AfterCaptureView {
                             )
                         });
                         let avail = ui.available_width().max(120.0);
+                        let stage_h = (ui.available_height() - 32.0).clamp(140.0, 260.0);
+                        let (stage_rect, _) =
+                            ui.allocate_exact_size(egui::vec2(avail, stage_h), egui::Sense::hover());
+                        ui.painter().rect(
+                            stage_rect,
+                            egui::CornerRadius::same(6),
+                            tokens.bg_nav,
+                            egui::Stroke::new(1.0, tokens.border_hairline),
+                            egui::StrokeKind::Inside,
+                        );
                         let aspect = img.width as f32 / (img.height.max(1) as f32);
-                        let w = avail.min(img.width as f32);
-                        let h = (w / aspect).min(240.0);
-                        let dw = (h * aspect).min(avail);
-                        ui.centered_and_justified(|ui| {
-                            ui.image(egui::load::SizedTexture::new(tex.id(), egui::vec2(dw, h)));
-                        });
+                        let max_w = (avail - 8.0).max(16.0);
+                        let max_h = (stage_h - 8.0).max(16.0);
+                        let (dw, dh) = if max_w / max_h > aspect {
+                            (max_h * aspect, max_h)
+                        } else {
+                            (max_w, max_w / aspect.max(0.01))
+                        };
+                        let img_rect =
+                            egui::Rect::from_center_size(stage_rect.center(), egui::vec2(dw, dh));
+                        ui.painter().image(
+                            tex.id(),
+                            img_rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
                         ui.add_space(6.0);
                         ui.colored_label(
                             tokens.text_secondary,
-                            format!("{} x {} px", img.width, img.height),
+                            format!("{} × {} px", img.width, img.height),
                         );
                     } else {
-                        ui.colored_label(Color32::GRAY, "No image preview available");
+                        ui.colored_label(tokens.text_secondary, "No image preview available");
                     }
                 });
 
@@ -170,7 +189,9 @@ impl AfterCaptureView {
                     ui.add_space(8.0);
                     ui.label(RichText::new("After capture tasks").strong());
                     ui.add_space(4.0);
-                    ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                    ScrollArea::vertical()
+                        .max_height((ui.available_height() - 8.0).max(160.0))
+                        .show(ui, |ui| {
                         for &flag in Self::selectable_tasks() {
                             let mut checked = self.selected_tasks.contains(flag);
                             if ui

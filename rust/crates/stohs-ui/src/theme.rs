@@ -78,7 +78,9 @@ pub fn apply_stohs_theme(ctx: &Context, dark: bool) {
     visuals.window_fill = tokens.bg_card;
     visuals.faint_bg_color = tokens.bg_nav;
     visuals.extreme_bg_color = tokens.bg_input;
-    visuals.override_text_color = Some(tokens.text_primary);
+    // Leave `override_text_color` as `None` so selected tabs / `selectable_value` honor
+    // `visuals.selection.stroke.color` (white on blue accent) instead of forcing dark text.
+    visuals.override_text_color = None;
     visuals.error_fg_color = tokens.danger;
 
     visuals.selection.bg_fill = tokens.accent;
@@ -115,12 +117,23 @@ pub fn apply_stohs_theme(ctx: &Context, dark: bool) {
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, tokens.text_primary);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
 
-    visuals.widgets.active.bg_fill = tokens.accent;
-    visuals.widgets.active.weak_bg_fill = tokens.accent;
+    visuals.widgets.active.bg_fill = if dark {
+        Color32::from_rgb(35, 76, 118)
+    } else {
+        Color32::from_rgb(208, 224, 245)
+    };
+    visuals.widgets.active.weak_bg_fill = visuals.widgets.active.bg_fill;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, tokens.accent);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.5, tokens.accent_fg);
+    // NOTE: In egui, `Visuals::strong_text_color()` returns `widgets.active.fg_stroke.color`.
+    // Keep this `tokens.text_primary` so `.strong()` headings/labels stay high-contrast in Light mode.
+    visuals.widgets.active.fg_stroke = Stroke::new(1.5, tokens.text_primary);
     visuals.widgets.active.corner_radius = CornerRadius::same(6);
 
+    ctx.set_theme(if dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    });
     ctx.set_visuals(visuals);
 
     ctx.all_styles_mut(|style| {
