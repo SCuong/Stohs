@@ -1,7 +1,7 @@
 //! Checked image buffer representation, PNG/JPEG/BMP encoding, Auto-JPEG, and DIB conversion.
 
 use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, ErrorKind, Read, Write};
 
 use image::ImageDecoder;
 use std::path::Path;
@@ -383,7 +383,34 @@ pub fn decode_dib(bytes: &[u8]) -> CoreResult<RgbaImage> {
             "The clipboard bitmap exceeds 256 MiB".into(),
         ));
     }
-    let decoder = image::codecs::bmp::BmpDecoder::new_without_file_header(Cursor::new(bytes))
+    use image::codecs::bmp::BmpDecoder;
+
+    if let (Some([header_size @ (108 | 124), 0, 0, 0]), Some([3, 0, 0, 0])) =
+        (bytes.get(..4), bytes.get(16..20))
+        && let Some(&[b0, b1, b2, b3]) = bytes.get(32..36)
+    {
+        // V4/V5 embed the color masks. Provide the pixel offset explicitly to the BMP decoder.
+        let colors = u32::from_le_bytes([b0, b1, b2, b3]);
+        let offset = colors
+            .saturating_mul(4)
+            .saturating_add(u32::from(*header_size) + 14);
+        let len = bytes.len() + 14;
+        if offset as usize >= len {
+            return Err(CoreError::ImageDecode(
+                "Bitmap color table exceeds the clipboard data".into(),
+            ));
+        }
+        let mut bmp = Vec::with_capacity(len);
+        bmp.extend_from_slice(b"BM");
+        bmp.extend_from_slice(&(len as u32).to_le_bytes());
+        bmp.extend_from_slice(&[0; 4]);
+        bmp.extend_from_slice(&offset.to_le_bytes());
+        bmp.extend_from_slice(bytes);
+        let decoder =
+            BmpDecoder::new(Cursor::new(bmp)).map_err(|e| CoreError::ImageDecode(e.to_string()))?;
+        return decode_checked(decoder);
+    }
+    let decoder = BmpDecoder::new_without_file_header(Cursor::new(bytes))
         .map_err(|e| CoreError::ImageDecode(e.to_string()))?;
     decode_checked(decoder)
 }
@@ -617,12 +644,33 @@ pub fn generate_thumbnail(
 }
 
 pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> CoreResult<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
+    write_output(path, bytes, true)
+}
+
+pub fn write_new_bytes_atomic(path: &Path, bytes: &[u8]) -> CoreResult<()> {
+    write_output(path, bytes, false)
+}
+
+fn write_output(path: &Path, bytes: &[u8], overwrite: bool) -> CoreResult<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    if overwrite {
+        staged.persist(path).map_err(|err| err.error)?;
+    } else {
+        staged.persist_noclobber(path).map_err(|err| {
+            if err.error.kind() == ErrorKind::AlreadyExists {
+                CoreError::FileAlreadyExists(path.display().to_string())
+            } else {
+                err.error.into()
+            }
+        })?;
     }
-    std::fs::write(path, bytes)?;
     Ok(())
 }
 

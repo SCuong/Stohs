@@ -559,6 +559,37 @@ proptest! {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn atomic_output_distinguishes_concurrent_creation_from_authorized_overwrite() {
+    use stohs_core::image_io::{write_bytes_atomic, write_new_bytes_atomic};
+
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("Ảnh đã lưu.png");
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| write_new_bytes_atomic(&path, b"first"));
+        let second = scope.spawn(|| write_new_bytes_atomic(&path, b"second"));
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    let winner = if first.is_ok() {
+        assert!(matches!(
+            second,
+            Err(stohs_core::CoreError::FileAlreadyExists(_))
+        ));
+        b"first".as_slice()
+    } else {
+        assert!(matches!(
+            first,
+            Err(stohs_core::CoreError::FileAlreadyExists(_))
+        ));
+        assert!(second.is_ok());
+        b"second".as_slice()
+    };
+    assert_eq!(std::fs::read(&path).unwrap(), winner);
+    write_bytes_atomic(&path, b"replacement").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
+}
+
+#[test]
 fn dibv5_preserves_masked_alpha_and_legacy_dib_remains_opaque() {
     use stohs_core::image_io::decode_dib;
 

@@ -5,16 +5,22 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use chrono::Local;
-use stohs_core::config::{AfterCaptureTasks, ApplicationConfig, HotkeyType, TaskSettings};
+use stohs_core::config::{
+    AfterCaptureTasks, ApplicationConfig, FileExistAction, HotkeyType, TaskSettings,
+};
 use stohs_core::history::HistoryItem;
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
 use stohs_core::image_io::{
     RgbaImage, decode_image_file, encode_png, encode_with_settings, generate_thumbnail,
-    write_bytes_atomic,
+    write_bytes_atomic, write_new_bytes_atomic,
 };
-use stohs_core::name_parser::{NameContext, resolve_safe_output_path};
+use stohs_core::name_parser::{
+    NameContext, format_file_name, resolve_output_path_for_stem, resolve_safe_output_path,
+    sanitize_file_component,
+};
 use stohs_core::paths::AppPaths;
+use stohs_core::{CoreError, CoreResult};
 use stohs_editor::model::BeautifyConfig;
 use stohs_editor::render::apply_beautify;
 use stohs_ui::{AfterCaptureView, EditorAction, EditorView, RecentCaptureCard, apply_stohs_theme};
@@ -284,15 +290,18 @@ fn process_captured_image(
     let mut outcome = PipelineOutcome::default();
     let mut jobs = effective.after_capture_job.without_upload_tasks();
 
-    let mut custom_name: Option<String> = None;
+    let mut name_ctx = make_name_ctx(&image, env.config);
+    let mut saved_name = format_file_name(
+        &effective.upload_settings.name_format_pattern,
+        &mut name_ctx,
+    );
 
     // 1. Optional AfterCaptureWindow modal prompt
     if jobs.contains(AfterCaptureTasks::SHOW_AFTER_CAPTURE_WINDOW) {
-        let initial_name = build_default_file_name(&image, effective, env.config);
         match run_modal_after_capture(
             env.task_settings.clone(),
             &env.config.default_task_settings,
-            initial_name,
+            saved_name.clone(),
             image.clone(),
             env.is_default_task,
             env.config.theme_options.use_dark_theme,
@@ -310,7 +319,7 @@ fn process_captured_image(
                     env.task_settings.after_capture_job = jobs;
                 }
                 if !ac_out.file_name.trim().is_empty() {
-                    custom_name = Some(ac_out.file_name.trim().to_string());
+                    saved_name = ac_out.file_name.trim().to_string();
                 }
                 outcome.modified_config = true;
             }
@@ -365,56 +374,13 @@ fn process_captured_image(
         None
     };
 
-    // 5. Save image to file (+ optional thumbnail)
-    let mut saved_path: Option<PathBuf> = None;
-    let mut saved_name = build_default_file_name(&image, effective, env.config);
-    if let Some(ref override_name) = custom_name {
-        saved_name = override_name.clone();
-    }
-
-    if (jobs.contains(AfterCaptureTasks::SAVE_IMAGE_TO_FILE)
-        || jobs.contains(AfterCaptureTasks::SAVE_IMAGE_TO_FILE_DIALOG))
-        && let Ok(encoded) = encode_with_settings(&image, &effective.image_settings)
-    {
-        let root = effective_screenshots_root(env.paths, env.config, effective);
-        let mut ctx = make_name_ctx(&image, env.config);
-        let ext = encoded.format.extension();
-        let target = resolve_safe_output_path(
-            &root,
-            &env.config.save_image_sub_folder_pattern,
-            &saved_name,
-            ext,
-            effective.image_settings.file_exist_action,
-            &mut ctx,
-        );
-        if let Ok(out_path) = target
-            && write_bytes_atomic(&out_path, &encoded.bytes).is_ok()
-        {
-            if let Some(stem) = out_path.file_name() {
-                saved_name = stem.to_string_lossy().into_owned();
-            }
-            if jobs.contains(AfterCaptureTasks::SAVE_THUMBNAIL_TO_FILE)
-                && let Ok(Some(thumb)) = generate_thumbnail(
-                    &image,
-                    effective.image_settings.thumbnail_width,
-                    effective.image_settings.thumbnail_height,
-                    effective.image_settings.thumbnail_check_size,
-                )
-                && let Ok(thumb_png) =
-                    encode_png(&thumb, effective.image_settings.image_png_bit_depth, 1)
-            {
-                let stem = out_path
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "thumb".to_string());
-                let thumb_path = out_path.with_file_name(format!(
-                    "{stem}{}.png",
-                    effective.image_settings.thumbnail_name
-                ));
-                let _ = write_bytes_atomic(&thumb_path, &thumb_png);
-            }
-            saved_path = Some(out_path);
-        }
+    name_ctx.image_width = image.width;
+    name_ctx.image_height = image.height;
+    let files = save_capture_files(&image, jobs, &saved_name, &mut name_ctx, effective, env);
+    let saved_path = files.saved_path;
+    if let Some(name) = saved_path.as_deref().and_then(Path::file_name) {
+        saved_name = name.to_string_lossy().into_owned();
+        outcome.modified_config = true;
     }
 
     // 6. Copy file / copy path / Pin to screen / Reveal in Explorer
@@ -477,20 +443,31 @@ fn process_captured_image(
 
     let copy_failed = matches!(clipboard_result, Some(Err(_)));
     let mut notification = effective.general_settings.clone();
-    if notification.show_toast_notification_after_task_completed || copy_failed {
+    if notification.show_toast_notification_after_task_completed
+        || copy_failed
+        || files.error.is_some()
+    {
         notification.show_toast_notification_after_task_completed = true;
-        let title = if copy_failed {
+        let title = if files.error.is_some() {
+            "Capture save failed"
+        } else if copy_failed {
             "Clipboard copy failed"
+        } else if files.cancelled {
+            "Save cancelled"
         } else {
             "Capture completed"
         };
-        let sub = match clipboard_result {
-            Some(Err(err)) => format!("{err}. Try copying again."),
-            Some(Ok(action)) => format!("{}x{} — {action}", image.width, image.height),
-            None => saved_path.as_ref().map_or_else(
-                || format!("{}x{}", image.width, image.height),
-                |path| format!("{}x{} — {}", image.width, image.height, path.display()),
-            ),
+        let sub = if let Some(error) = files.error {
+            error
+        } else {
+            match clipboard_result {
+                Some(Err(err)) => format!("{err}. Try copying again."),
+                Some(Ok(action)) => format!("{}x{} — {action}", image.width, image.height),
+                None => saved_path.as_ref().map_or_else(
+                    || format!("{}x{}", image.width, image.height),
+                    |path| format!("{}x{} — {}", image.width, image.height, path.display()),
+                ),
+            }
         };
         outcome.toast = Some(ToastPayload {
             title: title.to_string(),
@@ -502,6 +479,177 @@ fn process_captured_image(
     }
 
     outcome
+}
+
+#[derive(Default)]
+struct CaptureFiles {
+    saved_path: Option<PathBuf>,
+    error: Option<String>,
+    cancelled: bool,
+}
+
+fn save_capture_files(
+    image: &RgbaImage,
+    jobs: AfterCaptureTasks,
+    name: &str,
+    ctx: &mut NameContext,
+    effective: &TaskSettings,
+    env: &PipelineEnv<'_>,
+) -> CaptureFiles {
+    use AfterCaptureTasks as Tasks;
+    let mut result = CaptureFiles::default();
+    if !jobs.intersects(
+        Tasks::SAVE_IMAGE_TO_FILE
+            | Tasks::SAVE_IMAGE_TO_FILE_DIALOG
+            | Tasks::SAVE_THUMBNAIL_TO_FILE,
+    ) {
+        return result;
+    }
+    let output = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let encoded = encode_with_settings(image, &effective.image_settings)?;
+        let extension = encoded.format.extension();
+        let root = effective_screenshots_root(env.paths, env.config, effective);
+        let suggested = resolve_output_path_for_stem(
+            &root,
+            &env.config.save_image_sub_folder_pattern,
+            name,
+            extension,
+            FileExistAction::Overwrite,
+            ctx,
+        )?;
+        if jobs.contains(Tasks::SAVE_IMAGE_TO_FILE) {
+            match save_image_bytes(
+                env.controller_hwnd,
+                &suggested,
+                &encoded.bytes,
+                effective.image_settings.file_exist_action,
+            ) {
+                Ok(Some(path)) => result.saved_path = Some(path),
+                Ok(None) => result.cancelled = true,
+                Err(err) => result.error = Some(err.to_string()),
+            }
+        }
+        if jobs.contains(Tasks::SAVE_IMAGE_TO_FILE_DIALOG) {
+            if env.paths.sandbox {
+                result.cancelled = true;
+            } else if let Some(path) = stohs_win32::file_dialog::choose_save_path(
+                env.controller_hwnd,
+                &suggested,
+                &[extension],
+            )? {
+                match save_image_bytes(
+                    env.controller_hwnd,
+                    &path,
+                    &encoded.bytes,
+                    FileExistAction::Ask,
+                )? {
+                    Some(path) => result.saved_path = Some(path),
+                    None => result.cancelled = true,
+                }
+            } else {
+                result.cancelled = true;
+            }
+        }
+
+        if jobs.contains(Tasks::SAVE_THUMBNAIL_TO_FILE)
+            && let Some(thumb) = generate_thumbnail(
+                image,
+                effective.image_settings.thumbnail_width,
+                effective.image_settings.thumbnail_height,
+                effective.image_settings.thumbnail_check_size,
+            )?
+        {
+            let original = result.saved_path.as_deref().unwrap_or(&suggested);
+            let stem = original
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("image");
+            let suffix = sanitize_file_component(&effective.image_settings.thumbnail_name);
+            let thumb_path = original.with_file_name(format!("{stem}{suffix}.png"));
+            let png = encode_png(&thumb, effective.image_settings.image_png_bit_depth, 1)?;
+            if thumb_path == original || suffix.is_empty() {
+                return Err(CoreError::UnsafePath(
+                    "Thumbnail suffix must distinguish it from the original image".into(),
+                )
+                .into());
+            }
+            let _ = save_image_bytes(
+                env.controller_hwnd,
+                &thumb_path,
+                &png,
+                effective.image_settings.file_exist_action,
+            )?;
+        }
+        Ok(())
+    })();
+    if let Err(err) = output {
+        result.error = Some(err.to_string());
+    }
+    result
+}
+
+fn save_image_bytes(
+    owner: HWND,
+    path: &Path,
+    bytes: &[u8],
+    action: FileExistAction,
+) -> CoreResult<Option<PathBuf>> {
+    if action == FileExistAction::Overwrite {
+        write_bytes_atomic(path, bytes)?;
+        return Ok(Some(path.to_owned()));
+    }
+    match write_new_bytes_atomic(path, bytes) {
+        Ok(()) => return Ok(Some(path.to_owned())),
+        Err(CoreError::FileAlreadyExists(_)) if action == FileExistAction::Ask => {
+            if confirm_replace(owner, path) {
+                write_bytes_atomic(path, bytes)?;
+                return Ok(Some(path.to_owned()));
+            }
+            return Ok(None);
+        }
+        Err(CoreError::FileAlreadyExists(_)) if action == FileExistAction::UniqueName => {}
+        Err(err) => return Err(err),
+    }
+
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default();
+    for index in 1..=10_000 {
+        let candidate = path.with_file_name(format!("{stem} ({index}){extension}"));
+        if candidate.try_exists()? {
+            continue;
+        }
+        match write_new_bytes_atomic(&candidate, bytes) {
+            Ok(()) => return Ok(Some(candidate)),
+            Err(CoreError::FileAlreadyExists(_)) => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(CoreError::UnsafePath(
+        "Could not reserve a unique filename".into(),
+    ))
+}
+
+fn confirm_replace(owner: HWND, path: &Path) -> bool {
+    use stohs_win32::single_instance::to_wide;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
+    };
+    use windows::core::{PCWSTR, w};
+
+    let message = to_wide(&format!("Replace the existing file?\n{}", path.display()));
+    // SAFETY: The GUI-thread owner and NUL-terminated text remain valid throughout the prompt.
+    let response = unsafe {
+        MessageBoxW(
+            Some(owner),
+            PCWSTR(message.as_ptr()),
+            w!("Stohs"),
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
+        )
+    };
+    response == IDYES
 }
 
 pub enum EditorSource<'a> {

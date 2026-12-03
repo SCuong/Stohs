@@ -82,7 +82,11 @@ const WINDOWS_RESERVED: [&str; 22] = [
 /// Expand a filename pattern (single path segment, never allowing directory separators).
 pub fn format_file_name(pattern: &str, ctx: &mut NameContext) -> String {
     let expanded = expand_tokens(pattern, ctx);
-    let sanitized = sanitize_file_component(&expanded);
+    normalize_stem(&expanded, ctx)
+}
+
+fn normalize_stem(name: &str, ctx: &NameContext) -> String {
+    let sanitized = sanitize_file_component(name);
     let clamped = truncate_chars(&sanitized, ctx.max_name_length);
     let safe = neutralize_reserved_name(clamped);
     if safe.is_empty() {
@@ -121,12 +125,31 @@ pub fn resolve_safe_output_path(
     exist_action: FileExistAction,
     ctx: &mut NameContext,
 ) -> CoreResult<PathBuf> {
+    let stem = format_file_name(file_name_pattern, ctx);
+    resolve_output_path_for_stem(
+        screenshots_root,
+        subfolder_pattern,
+        &stem,
+        extension,
+        exist_action,
+        ctx,
+    )
+}
+
+pub fn resolve_output_path_for_stem(
+    screenshots_root: &Path,
+    subfolder_pattern: &str,
+    stem: &str,
+    extension: &str,
+    exist_action: FileExistAction,
+    ctx: &mut NameContext,
+) -> CoreResult<PathBuf> {
     let mut dir = screenshots_root.to_path_buf();
     for seg in format_subfolder_components(subfolder_pattern, ctx) {
         dir.push(seg);
     }
 
-    let base_stem = format_file_name(file_name_pattern, ctx);
+    let base_stem = normalize_stem(stem, ctx);
     let ext = sanitize_file_component(extension)
         .trim_start_matches('.')
         .to_ascii_lowercase();

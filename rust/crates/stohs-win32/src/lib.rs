@@ -19,6 +19,8 @@ pub mod d3d11_host;
 #[cfg(windows)]
 pub mod dpi;
 #[cfg(windows)]
+pub mod file_dialog;
+#[cfg(windows)]
 pub mod hotkeys;
 #[cfg(windows)]
 pub mod overlay;
