@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use chrono::Local;
+use sha2::{Digest, Sha256};
 use stohs_core::config::{
-    AfterCaptureTasks, ApplicationConfig, FileExistAction, HotkeyType, TaskSettings,
+    AfterCaptureTasks, ApplicationConfig, FileExistAction, HotkeyType, ImageFormat, TaskSettings,
+    TaskSettingsImage,
 };
 use stohs_core::history::HistoryItem;
 #[cfg(feature = "sqlite")]
@@ -16,8 +18,7 @@ use stohs_core::image_io::{
     write_bytes_atomic, write_new_bytes_atomic,
 };
 use stohs_core::name_parser::{
-    NameContext, format_file_name, resolve_output_path_for_stem, resolve_safe_output_path,
-    sanitize_file_component,
+    NameContext, format_file_name, resolve_output_path_for_stem, sanitize_file_component,
 };
 use stohs_core::paths::AppPaths;
 use stohs_core::{CoreError, CoreResult};
@@ -38,7 +39,8 @@ use stohs_win32::toast::{ToastHost, ToastPayload};
 use stohs_win32::uia::UiaCacheManager;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WaitMessage,
+    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, TranslateMessage, WM_QUIT,
+    WaitMessage,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -349,11 +351,16 @@ fn process_captured_image(
             .auto_copy_image_to_clipboard;
         match run_modal_editor(
             image,
-            true,
-            auto_copy,
-            suppress_auto_copy,
+            EditorMode::Task {
+                auto_copy,
+                suppress_auto_copy,
+            },
             env.controller_hwnd,
             env.config.theme_options.use_dark_theme,
+            effective
+                .tools_settings
+                .image_editor_options
+                .show_exit_confirmation,
         ) {
             Some(edited) => image = edited,
             None => return outcome,
@@ -652,6 +659,7 @@ fn confirm_replace(owner: HWND, path: &Path) -> bool {
     response == IDYES
 }
 
+#[derive(Clone, Copy)]
 pub enum EditorSource<'a> {
     Empty,
     Clipboard,
@@ -682,25 +690,51 @@ pub fn open_standalone_editor(
         }
     };
 
-    if let Some(edited) = run_modal_editor(base, false, false, false, controller_hwnd, dark_theme)
-        && let Ok(encoded) =
-            encode_with_settings(&edited, &config.default_task_settings.image_settings)
-    {
-        let default_task_snapshot = config.default_task_settings.clone();
-        let root = effective_screenshots_root(paths, config, &default_task_snapshot);
-        let mut ctx = make_name_ctx(&edited, config);
-        let pat = build_default_file_name(&edited, &default_task_snapshot, config);
-        if let Ok(out) = resolve_safe_output_path(
-            &root,
-            &config.save_image_sub_folder_pattern,
-            &pat,
-            encoded.format.extension(),
-            default_task_snapshot.image_settings.file_exist_action,
-            &mut ctx,
-        ) {
-            let _ = write_bytes_atomic(&out, &encoded.bytes);
+    let task = config.default_task_settings.clone();
+    let root = effective_screenshots_root(paths, config, &task);
+    let mut ctx = make_name_ctx(&base, config);
+    let name = format_file_name(&task.upload_settings.name_format_pattern, &mut ctx);
+    let default_extension = match task.image_settings.image_format {
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Bmp => "bmp",
+        _ => "png",
+    };
+    let suggested = match resolve_output_path_for_stem(
+        &root,
+        &config.save_image_sub_folder_pattern,
+        &name,
+        default_extension,
+        FileExistAction::Overwrite,
+        &mut ctx,
+    ) {
+        Ok(path) => path,
+        Err(err) => {
+            show_action_error(
+                controller_hwnd,
+                "Stohs — Invalid save destination",
+                &err.to_string(),
+            );
+            return;
         }
-    }
+    };
+    let initial = match source {
+        EditorSource::File(path) => Some(path.to_owned()),
+        _ => None,
+    };
+    let _ = run_modal_editor(
+        base,
+        EditorMode::Standalone(EditorFileTarget {
+            current: initial,
+            suggested,
+            settings: &task.image_settings,
+            sandbox: paths.sandbox,
+        }),
+        controller_hwnd,
+        dark_theme,
+        task.tools_settings
+            .image_editor_options
+            .show_exit_confirmation,
+    );
 }
 
 pub fn show_image_open_error(owner: HWND, detail: &str) {
@@ -759,18 +793,6 @@ fn make_name_ctx(img: &RgbaImage, config: &mut ApplicationConfig) -> NameContext
             .name_pattern_max_title_length,
         ..NameContext::default()
     }
-}
-
-fn build_default_file_name(
-    img: &RgbaImage,
-    effective: &TaskSettings,
-    config: &mut ApplicationConfig,
-) -> String {
-    let mut ctx = make_name_ctx(img, config);
-    stohs_core::name_parser::format_file_name(
-        &effective.upload_settings.name_format_pattern,
-        &mut ctx,
-    )
 }
 
 fn run_modal_after_capture(
@@ -842,70 +864,56 @@ fn run_modal_after_capture(
     shared.borrow().view.outcome.clone()
 }
 
+enum EditorMode<'a> {
+    Task {
+        auto_copy: bool,
+        suppress_auto_copy: bool,
+    },
+    Standalone(EditorFileTarget<'a>),
+}
+
+struct EditorFileTarget<'a> {
+    current: Option<PathBuf>,
+    suggested: PathBuf,
+    settings: &'a TaskSettingsImage,
+    sandbox: bool,
+}
+
 fn run_modal_editor(
     image: RgbaImage,
-    is_task_mode: bool,
-    auto_copy: bool,
-    suppress_auto_copy: bool,
+    mode: EditorMode<'_>,
     controller_hwnd: HWND,
     dark_theme: bool,
+    confirm_exit: bool,
 ) -> Option<RgbaImage> {
-    struct SharedEd {
-        view: EditorView,
-        done: bool,
-        result: Option<RgbaImage>,
-    }
-    struct EdApp {
-        shared: Rc<RefCell<SharedEd>>,
-        dark: bool,
-        ctrl_hwnd: HWND,
-    }
+    struct EdApp(Rc<RefCell<EditorView>>, bool);
     impl EguiAppUi for EdApp {
         fn render(&mut self, ui: &mut egui::Ui) {
-            apply_stohs_theme(ui.ctx(), self.dark);
-            let actions = {
-                let mut st = self.shared.borrow_mut();
-                st.view.render(ui);
-                std::mem::take(&mut st.view.pending_actions)
-            };
-            for act in actions {
-                match act {
-                    EditorAction::ContinueTask { image }
-                    | EditorAction::Save { image }
-                    | EditorAction::SaveAs { image } => {
-                        let mut st = self.shared.borrow_mut();
-                        st.result = Some(image);
-                        st.done = true;
-                    }
-                    EditorAction::CancelTask => {
-                        let mut st = self.shared.borrow_mut();
-                        st.result = None;
-                        st.done = true;
-                    }
-                    EditorAction::CopyImage { image } | EditorAction::AutoCopy { image } => {
-                        let status = match set_clipboard_image(self.ctrl_hwnd, &image, false, false)
-                        {
-                            Ok(()) => "Copied image to clipboard".to_string(),
-                            Err(err) => format!("Could not copy image. {err}"),
-                        };
-                        self.shared.borrow_mut().view.set_status_note(status);
-                        ui.ctx().request_repaint();
-                    }
-                }
-            }
+            apply_stohs_theme(ui.ctx(), self.1);
+            self.0.borrow_mut().render(ui);
         }
         fn on_close_requested(&mut self) -> bool {
-            self.shared.borrow_mut().done = true;
-            true
+            self.0
+                .borrow_mut()
+                .pending_actions
+                .push(EditorAction::CancelTask);
+            false
         }
     }
 
-    let shared = Rc::new(RefCell::new(SharedEd {
-        view: EditorView::new(image, is_task_mode, auto_copy, suppress_auto_copy),
-        done: false,
-        result: None,
-    }));
-
+    let (mut file_target, is_task, auto_copy, suppress_auto_copy) = match mode {
+        EditorMode::Task {
+            auto_copy,
+            suppress_auto_copy,
+        } => (None, true, auto_copy, suppress_auto_copy),
+        EditorMode::Standalone(target) => (Some(target), false, false, false),
+    };
+    let shared = Rc::new(RefCell::new(EditorView::new(
+        image,
+        is_task,
+        auto_copy,
+        suppress_auto_copy,
+    )));
     let win = EguiD3D11Window::create(
         HostWindowOptions {
             title: "Stohs - Image editor".to_string(),
@@ -914,30 +922,199 @@ fn run_modal_editor(
             dark_theme,
             hide_on_close: false,
         },
-        Box::new(EdApp {
-            shared: Rc::clone(&shared),
-            dark: dark_theme,
-            ctrl_hwnd: controller_hwnd,
-        }),
+        Box::new(EdApp(Rc::clone(&shared), dark_theme)),
         move |ctx| apply_stohs_theme(ctx, dark_theme),
     )
     .ok()?;
     win.show_and_focus();
 
+    let mut checkpoint = None;
     let mut msg = MSG::default();
-    while !shared.borrow().done && win.is_alive() {
-        // SAFETY: Pumps modal editor messages until Continue/Cancel/Close.
+    while win.is_alive() {
+        // SAFETY: Dispatches messages on the editor's GUI thread before handling any modal actions.
         unsafe {
             if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    PostQuitMessage(msg.wParam.0 as i32);
+                    return None;
+                }
                 let _ = TranslateMessage(&msg);
                 let _ = DispatchMessageW(&msg);
             } else {
                 let _ = WaitMessage();
             }
         }
+
+        let actions = std::mem::take(&mut shared.borrow_mut().pending_actions);
+        for action in actions {
+            let (image, save_as, close_after) = match action {
+                EditorAction::ContinueTask { image } => return Some(image),
+                EditorAction::Save { image } => (image, false, false),
+                EditorAction::SaveAs { image } => (image, true, false),
+                EditorAction::CancelTask => {
+                    if !confirm_exit {
+                        return None;
+                    }
+                    let (dirty, image) = {
+                        let mut view = shared.borrow_mut();
+                        match checkpoint {
+                            Some((revision, _)) if view.revision() == revision => (false, None),
+                            None if !view.session.is_dirty() => (false, None),
+                            previous => {
+                                let image = view.flatten_current();
+                                let dirty = match (&image, previous) {
+                                    (Some(image), Some((_, digest))) => {
+                                        editor_image_digest(image) != digest
+                                    }
+                                    _ => true,
+                                };
+                                (dirty, image)
+                            }
+                        }
+                    };
+                    if !dirty {
+                        return None;
+                    }
+                    match editor_close_choice(win.hwnd()) {
+                        EditorClose::Stay => continue,
+                        EditorClose::Discard => return None,
+                        EditorClose::Save if is_task => {
+                            if let Some(image) = image {
+                                return Some(image);
+                            }
+                            shared
+                                .borrow_mut()
+                                .set_status_note("Could not render the image for saving.".into());
+                            win.request_repaint();
+                            continue;
+                        }
+                        EditorClose::Save => {
+                            let Some(image) = image else {
+                                shared.borrow_mut().set_status_note(
+                                    "Could not render the image for saving.".into(),
+                                );
+                                win.request_repaint();
+                                continue;
+                            };
+                            (image, false, true)
+                        }
+                    }
+                }
+                EditorAction::CopyImage { image } | EditorAction::AutoCopy { image } => {
+                    let status = match set_clipboard_image(controller_hwnd, &image, false, false) {
+                        Ok(()) => "Copied image to clipboard".into(),
+                        Err(err) => format!("Could not copy image. {err}"),
+                    };
+                    shared.borrow_mut().set_status_note(status);
+                    win.request_repaint();
+                    continue;
+                }
+            };
+
+            if let Some(target) = &mut file_target {
+                let revision = shared.borrow().revision();
+                let message = match save_editor_image(win.hwnd(), &image, target, save_as) {
+                    Ok(Some(path)) => {
+                        checkpoint = Some((revision, editor_image_digest(&image)));
+                        let message = format!("Saved {}", path.display());
+                        target.current = Some(path);
+                        if close_after {
+                            return None;
+                        }
+                        message
+                    }
+                    Ok(None) => "Save cancelled".into(),
+                    Err(err) => format!("Could not save image. {err}"),
+                };
+                shared.borrow_mut().set_status_note(message);
+                win.request_repaint();
+            }
+        }
     }
-    drop(win);
-    shared.borrow().result.clone()
+    None
+}
+
+fn editor_image_digest(image: &RgbaImage) -> [u8; 32] {
+    let mut sha = Sha256::new();
+    sha.update(image.width.to_le_bytes());
+    sha.update(image.height.to_le_bytes());
+    sha.update(&image.pixels);
+    sha.finalize().into()
+}
+
+fn editor_file_format(path: &Path) -> Option<ImageFormat> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some(ImageFormat::Png),
+        "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
+        "bmp" => Some(ImageFormat::Bmp),
+        _ => None,
+    }
+}
+
+fn save_editor_image(
+    owner: HWND,
+    image: &RgbaImage,
+    target: &EditorFileTarget<'_>,
+    save_as: bool,
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    if target.sandbox {
+        return Err("Open the editor in a regular session to save to disk.".into());
+    }
+    let existing = target
+        .current
+        .as_deref()
+        .filter(|path| editor_file_format(path).is_some());
+    let (path, action) = if let Some(path) = existing.filter(|_| !save_as) {
+        (path.to_owned(), FileExistAction::Overwrite)
+    } else {
+        let suggested = existing.unwrap_or(&target.suggested);
+        let formats = match editor_file_format(suggested) {
+            Some(ImageFormat::Jpeg) => ["jpg", "png", "bmp"],
+            Some(ImageFormat::Bmp) => ["bmp", "png", "jpg"],
+            _ => ["png", "jpg", "bmp"],
+        };
+        let Some(selected) =
+            stohs_win32::file_dialog::choose_save_path(owner, suggested, &formats)?
+        else {
+            return Ok(None);
+        };
+        (selected, FileExistAction::Ask)
+    };
+    let mut settings = target.settings.clone();
+    settings.image_format = editor_file_format(&path).ok_or("Choose PNG, JPEG, or BMP.")?;
+    settings.image_auto_use_jpeg = false;
+    let encoded = encode_with_settings(image, &settings)?;
+    Ok(save_image_bytes(owner, &path, &encoded.bytes, action)?)
+}
+
+enum EditorClose {
+    Save,
+    Discard,
+    Stay,
+}
+
+fn editor_close_choice(owner: HWND) -> EditorClose {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDNO, IDYES, MB_DEFBUTTON3, MB_ICONWARNING, MB_YESNOCANCEL, MessageBoxW,
+    };
+    use windows::core::w;
+
+    // SAFETY: Called on the GUI thread outside any active editor view borrow.
+    let answer = unsafe {
+        MessageBoxW(
+            Some(owner),
+            w!(
+                "Save your changes before closing?\nYes saves, No discards, and Cancel keeps the editor open."
+            ),
+            w!("Stohs — Unsaved changes"),
+            MB_YESNOCANCEL | MB_DEFBUTTON3 | MB_ICONWARNING,
+        )
+    };
+    match answer {
+        IDYES => EditorClose::Save,
+        IDNO => EditorClose::Discard,
+        _ => EditorClose::Stay,
+    }
 }
 
 pub fn handle_toast_click(

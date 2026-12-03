@@ -799,6 +799,75 @@ function Test-EditorSource {
     }
 }
 
+function Test-EditorSaveAs {
+    $source = Join-Path $WorkRoot 'selected image.png'
+    $target = Join-Path $WorkRoot 'saved from editor.png'
+    $inputHash = (Get-FileHash -LiteralPath $source).Hash
+    $editorRoot = Join-Path $WorkRoot 'editor-save-fixture'
+    New-Item -ItemType Directory -Path $editorRoot | Out-Null
+    $editorExe = Join-Path $editorRoot 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $editorExe
+    New-Item -ItemType File -Path (Join-Path $editorRoot 'Portable') | Out-Null
+    $editorArgs = @('-NoHotkeys', '-ImageEditor', ('"' + $source + '"'))
+    $process = Start-Process -FilePath $editorExe -ArgumentList $editorArgs -WorkingDirectory $editorRoot -PassThru
+    try {
+        $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 10000
+        if (-not $editor) { throw 'The editor could not be opened for Save As' }
+        $opened = $false
+        for ($attempt = 0; $attempt -lt 30 -and -not $opened; $attempt++) {
+            $opened = Invoke-UiaByName $editor 'Save as...'
+            if (-not $opened) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $opened) { throw 'Save As could not be invoked through UI Automation' }
+        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save As' -TimeoutMs 8000
+        if (-not $dialog) { throw 'Save As did not open a file dialog' }
+        [StohsVerifyNative]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle) | Out-Null
+        [StohsVerifyNative]::SendEscape()
+        Start-Sleep -Milliseconds 400
+        $cancelled = [StohsVerifyNative]::IsWindowVisible([IntPtr]$editor.Current.NativeWindowHandle) -and
+            ((Get-FileHash -LiteralPath $source).Hash -eq $inputHash) -and
+            (-not (Test-Path -LiteralPath $target))
+        $status = if ($cancelled) { 'PASS' } else { 'FAIL' }
+        Add-Check 'EditorSaveAsCancel' $status "EditorAndSourcePreserved=$cancelled"
+
+        if (-not (Invoke-UiaByName $editor 'Save as...')) { throw 'The editor could not reopen Save As' }
+        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save As' -TimeoutMs 8000
+        if (-not $dialog) { throw 'The destination dialog did not return for the save attempt' }
+        $editType = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Edit)
+        $fileName = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'File name:')
+        $node = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.AndCondition]::new($editType, $fileName))
+        [object]$value = $null
+        if (-not $node -or -not $node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value)) {
+            Add-Check 'EditorSaveAsCommit' 'BLOCKED' 'The native file name field was unavailable through UI Automation'
+            return
+        }
+        $value.SetValue($target)
+        if (-not (Invoke-UiaByName $dialog 'Save')) { throw 'Save could not be invoked in the native dialog' }
+        for ($attempt = 0; $attempt -lt 40 -and -not (Test-Path -LiteralPath $target); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $committed = $false
+        if (Test-Path -LiteralPath $target) {
+            $written = [System.Drawing.Image]::FromFile($target)
+            try {
+                $committed = $written.Width -eq 64 -and $written.Height -eq 48 -and
+                    [StohsVerifyNative]::IsWindowVisible([IntPtr]$editor.Current.NativeWindowHandle) -and
+                    ((Get-FileHash -LiteralPath $source).Hash -eq $inputHash)
+            } finally { $written.Dispose() }
+        }
+        $status = if ($committed) { 'PASS' } else { 'FAIL' }
+        Add-Check 'EditorSaveAsCommit' $status "SelectedFileWrittenAndEditorStillOpen=$committed"
+    } finally {
+        if (-not $process.HasExited) {
+            if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(1500)) { $process.Kill() }
+        }
+    }
+}
+
 if ($env:GITHUB_ACTIONS -eq 'true') {
     try {
         Test-ProfileRoundTrip
@@ -809,6 +878,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-EditorSource
     } catch {
         Add-Check 'EditorVerification' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-EditorSaveAs
+    } catch {
+        Add-Check 'EditorSaveAs' 'FAIL' $_.Exception.Message
     }
 }
 

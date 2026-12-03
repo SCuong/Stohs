@@ -504,6 +504,26 @@ impl EditorView {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.pending_actions.push(EditorAction::CancelTask);
+            return;
+        }
+        if !self.session.is_task_mode {
+            let save_as =
+                egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+            let save = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+            let as_new = ui.input_mut(|i| i.consume_shortcut(&save_as));
+            if (as_new || ui.input_mut(|i| i.consume_shortcut(&save)))
+                && let Some(image) = self.flatten_current()
+            {
+                self.pending_actions.push(if as_new {
+                    EditorAction::SaveAs { image }
+                } else {
+                    EditorAction::Save { image }
+                });
+                return;
+            }
+        }
         let undo_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
         let redo_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
         let dup_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
