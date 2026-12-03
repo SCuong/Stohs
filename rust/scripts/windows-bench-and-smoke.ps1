@@ -70,6 +70,7 @@ using System.Windows.Forms;
 public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
@@ -884,7 +885,9 @@ function Find-EditorSaveDialog($Editor, [int]$OwnerPid) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.ElapsedMilliseconds -lt 8000) {
         $dialog = $Editor.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
-        if ($dialog) { return $dialog }
+        if ($dialog -and [StohsVerifyNative]::IsWindowVisible([IntPtr]$dialog.Current.NativeWindowHandle)) {
+            return $dialog
+        }
         Start-Sleep -Milliseconds 50
     }
 }
@@ -945,9 +948,15 @@ function Test-EditorSaveAs {
         $dialogHwnd = [IntPtr]$dialog.Current.NativeWindowHandle
         [StohsVerifyNative]::SetForegroundWindow($dialogHwnd) | Out-Null
         $node.SetFocus()
-        $value.SetValue($target)
+        if ([StohsVerifyNative]::GetForegroundWindow() -ne $dialogHwnd) {
+            throw 'The owner-scoped file dialog is not foreground'
+        }
+        [System.Windows.Forms.SendKeys]::SendWait('^a')
+        [System.Windows.Forms.Clipboard]::SetText($target)
+        [System.Windows.Forms.SendKeys]::SendWait('^v')
         if ($value.Current.Value -ne $target) { throw 'The native file name did not accept the test path' }
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        Dump-UiaDescendants $dialog (Join-Path $OutDir 'editor-save-as-commit-input.txt')
+        if (-not (Invoke-UiaByName $dialog 'Save')) { throw 'Save was unavailable in the native dialog' }
         for ($attempt = 0; $attempt -lt 40 -and -not (Test-Path -LiteralPath $target); $attempt++) {
             Start-Sleep -Milliseconds 100
         }
