@@ -1,6 +1,6 @@
 //! Simplified Stohs Main Window (`MainMenuBuilder.cs` + `simplified-ui.md` + `removed-capture-features.md` parity).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use egui::{
@@ -654,24 +654,12 @@ impl MainWindowView {
 
     fn render_thumbnail_gallery(&mut self, ui: &mut Ui) {
         let tokens = ThemeTokens::for_ui(ui);
-        let cards_meta: Vec<_> = self
-            .session_cards
-            .iter()
-            .map(|c| {
-                (
-                    c.card_id,
-                    c.file_name.clone(),
-                    c.file_path.clone(),
-                    c.width,
-                    c.height,
-                    c.timestamp.clone(),
-                    c.thumbnail.clone(),
-                )
-            })
-            .collect();
+        let mut resident_cards = HashSet::new();
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Recent captures ({})", cards_meta.len())).strong());
+            ui.label(
+                RichText::new(format!("Recent captures ({})", self.session_cards.len())).strong(),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Clear session").clicked() {
                     self.commands.push(UiCommand::ClearSessionCards);
@@ -688,13 +676,13 @@ impl MainWindowView {
             let card_inner_w = (card_outer_w - 20.0).max(150.0);
             let thumb_box_h = 122.0;
 
-            for row in cards_meta.chunks(cols) {
+            for row in self.session_cards.chunks(cols) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
-                    for (card_id, file_name, file_path, w, h, _ts, thumb) in row {
-                        let card_id = *card_id;
-                        let w = *w;
-                        let h = *h;
+                    for card in row {
+                        let card_id = card.card_id;
+                        let (w, h) = (card.width, card.height);
+                        let file_path = card.file_path.as_ref();
                         ui.push_id(card_id, |ui| {
                             let is_selected = self.selected_card_id == Some(card_id);
                             let frame = egui::Frame::NONE
@@ -724,7 +712,10 @@ impl MainWindowView {
                                         Stroke::new(1.0, tokens.border_hairline),
                                         egui::StrokeKind::Inside,
                                     );
-                                    if let Some(img) = thumb {
+                                    if let Some(img) = &card.thumbnail
+                                        && ui.clip_rect().expand(thumb_box_h).intersects(stage_rect)
+                                    {
+                                        resident_cards.insert(card_id);
                                         let tex = self.card_textures.entry(card_id).or_insert_with(
                                             || {
                                                 ui.ctx().load_texture(
@@ -759,7 +750,7 @@ impl MainWindowView {
                                     }
                                     ui.add_space(6.0);
                                     ui.add(
-                                        egui::Label::new(RichText::new(file_name).strong())
+                                        egui::Label::new(RichText::new(&card.file_name).strong())
                                             .truncate(),
                                     );
                                     ui.colored_label(
@@ -832,6 +823,8 @@ impl MainWindowView {
                 ui.add_space(gap);
             }
         });
+        self.card_textures
+            .retain(|id, _| resident_cards.contains(id));
     }
 }
 

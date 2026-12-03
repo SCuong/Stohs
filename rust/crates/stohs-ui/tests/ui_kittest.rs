@@ -329,3 +329,39 @@ fn retained_capture_controls_route_to_qualified_jobs() {
         assert_eq!(command.capture_job(), Some(expected));
     }
 }
+
+#[test]
+fn gallery_keeps_offscreen_cards_without_allocating_their_textures() {
+    let mut harness = build_main_harness(false);
+    for card_id in 1..=200 {
+        harness.state_mut().push_capture_card(RecentCaptureCard {
+            card_id,
+            history_id: Some(card_id as i64),
+            file_name: format!("capture_{card_id}.png"),
+            file_path: None,
+            width: 64,
+            height: 40,
+            timestamp: String::new(),
+            thumbnail: RgbaImage::new(64, 40).ok(),
+        });
+    }
+
+    harness.run();
+    let textures = harness.ctx.tex_manager();
+    let visible_textures = textures
+        .read()
+        .allocated()
+        .filter(|(_, meta)| meta.name.starts_with("stohs_card_"))
+        .count();
+    assert!(visible_textures > 0 && visible_textures < 40);
+    assert_eq!(harness.state().session_cards.len(), 200);
+    harness.state_mut().clear_cards();
+    harness.run();
+    let textures = harness.ctx.tex_manager();
+    assert!(
+        textures
+            .read()
+            .allocated()
+            .all(|(_, meta)| !meta.name.starts_with("stohs_card_"))
+    );
+}
