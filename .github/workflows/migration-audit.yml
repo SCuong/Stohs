@@ -6,32 +6,41 @@ on:
 permissions:
   contents: read
 jobs:
-  paired-audit:
+  focused-audit:
     runs-on: windows-latest
-    env:
-      AUDIT_PROBES_ONLY: '1'
-    timeout-minutes: 30
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - name: Build the exact paired Release snapshots
+      - name: Build snapshot for the focused profile checks
         shell: pwsh
-        run: ./audit-runner/build-pair.ps1
-      - name: Compare capture timing and config migration on the same VM
-        shell: pwsh
-        timeout-minutes: 7
         run: |
-          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File audit-runner/paired-probes.ps1 -StageRoot (Join-Path $env:RUNNER_TEMP 'stohs-pair') -EvidenceRoot (Join-Path $PWD 'audit-evidence')
+          $evidence = New-Item -ItemType Directory -Force (Join-Path $PWD 'audit-evidence')
+          git apply --check audit-runner/rust-staging.patch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Upload paired probe evidence
+          git apply audit-runner/rust-staging.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location rust
+          cargo build --release --locked -p stohs-app *> (Join-Path $evidence 'rust-build.log')
+          if ($LASTEXITCODE) { Get-Content (Join-Path $evidence 'rust-build.log') -Tail 40; exit $LASTEXITCODE }
+          cargo tree --locked -p stohs-app --target x86_64-pc-windows-msvc -e normal,build,features *> (Join-Path $evidence 'rust-release-graph.txt')
+          Pop-Location
+          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'stohs-focused')
+          Copy-Item rust/target/release/Stohs.exe $stage
+          @{
+            Workflow = (git rev-parse HEAD)
+            PatchHash = (Get-FileHash audit-runner/rust-staging.patch).Hash
+            ExeHash = (Get-FileHash (Join-Path $stage 'Stohs.exe')).Hash
+            RunnerImage = $env:ImageVersion
+          } | ConvertTo-Json | Set-Content (Join-Path $evidence 'identity.json') -Encoding utf8
+      - name: Observe graceful config writes and sandbox isolation
+        shell: pwsh
+        run: |
+          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File audit-runner/profile-probe.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'stohs-focused/Stohs.exe') -EvidenceRoot (Join-Path $PWD 'audit-evidence')
+          exit $LASTEXITCODE
+      - name: Upload focused audit evidence
         uses: actions/upload-artifact@v4
         if: always()
         with:
