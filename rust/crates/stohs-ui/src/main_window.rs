@@ -46,7 +46,7 @@ pub struct MainWindowView {
     app_settings_tab: AppSettingsTab,
     task_settings_tab: TaskSettingsTab,
     hotkey_state: HotkeySettingsViewState,
-    history_state: HistoryViewState,
+    pub history_state: HistoryViewState,
     card_textures: HashMap<u64, TextureHandle>,
     picked_color_preview: [u8; 3],
 }

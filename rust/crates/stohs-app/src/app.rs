@@ -337,14 +337,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let initial_dark = app_cfg.theme_options.use_dark_theme;
     let initial_hide_to_tray = app_cfg.show_tray;
-    #[cfg_attr(not(feature = "sqlite"), allow(unused_mut))]
-    let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
-    #[cfg(feature = "sqlite")]
-    if let Some(ref store) = history_store
-        && let Ok(items) = store.list_recent(100)
-    {
-        initial_view.history_items = items;
-    }
+    let initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
 
     let bridge = Rc::new(RefCell::new(SharedUiBridge {
         view: initial_view,
@@ -707,8 +700,12 @@ fn run_hotkey_index(
         if let Some(card) = res.card {
             st.view.push_capture_card(card);
         }
-        if let Some(item) = res.history_item {
-            st.view.history_items.insert(0, item);
+        #[cfg(feature = "sqlite")]
+        if res.history_item.is_some()
+            && st.view.active_dialog == MainWindowDialog::History
+            && st.view.history_state.page_cursors.is_empty()
+        {
+            refresh_history(&mut st.view, env.history_store.as_deref());
         }
         if res.modified_config {
             save_application_config(paths, &st.view.config);
@@ -765,8 +762,12 @@ fn run_default_job(
         if let Some(card) = res.card {
             st.view.push_capture_card(card);
         }
-        if let Some(item) = res.history_item {
-            st.view.history_items.insert(0, item);
+        #[cfg(feature = "sqlite")]
+        if res.history_item.is_some()
+            && st.view.active_dialog == MainWindowDialog::History
+            && st.view.history_state.page_cursors.is_empty()
+        {
+            refresh_history(&mut st.view, env.history_store.as_deref());
         }
         if res.modified_config {
             save_application_config(paths, &st.view.config);
@@ -791,8 +792,37 @@ fn handle_ui_command(
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
     logger: Option<&logging::FileLogger>,
-    #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
+    #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
 ) {
+    #[cfg(feature = "sqlite")]
+    let cmd = match cmd {
+        UiCommand::HistoryFile { id, action } => {
+            use stohs_ui::actions::HistoryFileAction;
+
+            let path = history_store
+                .as_deref()
+                .and_then(|store| store.get(id).ok().flatten())
+                .map(|item| PathBuf::from(item.file_path));
+            let usable = path.filter(|path| match action {
+                HistoryFileAction::OpenFolder => path.parent().is_some_and(Path::is_dir),
+                _ => path.is_file(),
+            });
+            let Some(path) = usable else {
+                bridge.borrow_mut().view.history_state.error =
+                    Some("The capture file is unavailable. Its history entry was kept.");
+                main_win.request_repaint();
+                return;
+            };
+            bridge.borrow_mut().view.history_state.error = None;
+            match action {
+                HistoryFileAction::Open => UiCommand::OpenFile(path),
+                HistoryFileAction::OpenFolder => UiCommand::OpenFolderForFile(path),
+                HistoryFileAction::Edit => UiCommand::OpenImageEditorFile(path),
+                HistoryFileAction::CopyImage => UiCommand::CopyImageFromFile(path),
+            }
+        }
+        other => other,
+    };
     match cmd {
         UiCommand::CaptureRegion => {
             run_default_job(
@@ -967,35 +997,25 @@ fn handle_ui_command(
         }
         #[cfg(feature = "sqlite")]
         UiCommand::RefreshHistory => {
-            if let Some(ref mut store) = history_store
-                && let Ok(items) = store.list_recent(100)
-            {
-                bridge.borrow_mut().view.history_items = items;
-                main_win.request_repaint();
-            }
-        }
-        #[cfg(feature = "sqlite")]
-        UiCommand::DeleteHistoryItem(id) => {
-            if let Some(ref mut store) = history_store {
-                let _ = store.delete(id);
-            }
-            bridge
-                .borrow_mut()
-                .view
-                .history_items
-                .retain(|it| it.id != id);
+            refresh_history(&mut bridge.borrow_mut().view, history_store.as_deref());
             main_win.request_repaint();
         }
         #[cfg(feature = "sqlite")]
-        UiCommand::ToggleFavoriteHistoryItem(id) => {
-            let mut st = bridge.borrow_mut();
-            if let Some(item) = st.view.history_items.iter_mut().find(|it| it.id == id) {
-                let fav = !item.is_favorite();
-                item.set_favorite(fav);
-                let clone = item.clone();
-                if let Some(ref mut store) = history_store {
-                    let _ = store.update(&clone);
+        UiCommand::DeleteHistoryItem(id) | UiCommand::ToggleFavoriteHistoryItem(id) => {
+            let store = history_store.as_deref();
+            let result = store.map(|store| {
+                if matches!(cmd, UiCommand::DeleteHistoryItem(_)) {
+                    store.delete(id)
+                } else {
+                    store.toggle_favorite(id)
                 }
+            });
+            let mut st = bridge.borrow_mut();
+            if matches!(result, Some(Ok(()))) {
+                refresh_history(&mut st.view, store);
+            } else {
+                st.view.history_state.error =
+                    Some("Could not update History. The existing entry was kept.");
             }
             main_win.request_repaint();
         }
@@ -1005,6 +1025,36 @@ fn handle_ui_command(
             unsafe { PostQuitMessage(0) };
         }
         _ => {}
+    }
+}
+
+#[cfg(feature = "sqlite")]
+fn refresh_history(view: &mut MainWindowView, store: Option<&HistoryStore>) {
+    const PAGE_SIZE: usize = 100;
+    let state = &mut view.history_state;
+    if let Some(Ok(mut rows)) = store.map(|store| {
+        store.search_before(
+            &state.search_query,
+            state.favorites_only,
+            state.page_cursors.last().copied(),
+            PAGE_SIZE + 1,
+        )
+    }) {
+        state.has_older = rows.len() > PAGE_SIZE;
+        state.error = None;
+        rows.truncate(PAGE_SIZE);
+        if state
+            .selected_id
+            .is_some_and(|id| !rows.iter().any(|row| row.id == id))
+        {
+            state.selected_id = None;
+        }
+        view.history_items = rows;
+    } else {
+        state.error = Some("Could not load History. Try Refresh.");
+        state.has_older = false;
+        state.selected_id = None;
+        view.history_items.clear();
     }
 }
 
@@ -1216,7 +1266,11 @@ fn handle_tray_click(
                         save_application_config(paths, &st.view.config);
                     }
                     TRAY_CMD_HISTORY => {
-                        bridge.borrow_mut().view.active_dialog = MainWindowDialog::History;
+                        let mut st = bridge.borrow_mut();
+                        st.view.active_dialog = MainWindowDialog::History;
+                        #[cfg(feature = "sqlite")]
+                        refresh_history(&mut st.view, history_store.as_deref());
+                        drop(st);
                         main_win.show_and_focus();
                     }
                     TRAY_CMD_FOLDER => {

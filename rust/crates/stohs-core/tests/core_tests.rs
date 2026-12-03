@@ -1001,6 +1001,46 @@ fn cli_parses_task_workflow_and_uninstall_flags() {
 }
 
 #[test]
+fn history_search_and_page_cursors_cover_the_full_store() {
+    let mut store = HistoryStore::open_in_memory().unwrap();
+    let mut old = HistoryItem::new_image("100% saved.png", r"C:\fixtures\old.png", "2026-12-03");
+    old.tags
+        .insert("WindowTitle".into(), Some("Old window".into()));
+    store.insert(&mut old).unwrap();
+    assert_eq!(store.search("100%", false, 100).unwrap(), vec![old.clone()]);
+    for n in 0..999 {
+        store
+            .insert(&mut HistoryItem::new_image(
+                format!("{n}.png"),
+                "new.png",
+                "2026-12-03",
+            ))
+            .unwrap();
+    }
+    assert_eq!(store.search("100%", false, 100).unwrap(), vec![old.clone()]);
+    assert!(store.search("Old window", true, 100).unwrap().is_empty());
+    store.toggle_favorite(old.id).unwrap();
+    assert_eq!(store.search("Old window", true, 100).unwrap()[0].id, old.id);
+    assert!(store.get(old.id).unwrap().unwrap().is_favorite());
+
+    let first_page = store.search_before("", false, None, 100).unwrap();
+    let cursor = first_page.last().unwrap().id;
+    store
+        .insert(&mut HistoryItem::new_image(
+            "newest.png",
+            "newest.png",
+            "2026-12-03",
+        ))
+        .unwrap();
+    let next_page = store.search_before("", false, Some(cursor), 100).unwrap();
+    assert_eq!(next_page.len(), 100);
+    assert_eq!(next_page[0].id, cursor - 1);
+    assert!(next_page.iter().all(|row| row.id < cursor));
+    store.toggle_favorite(old.id).unwrap();
+    assert!(!store.get(old.id).unwrap().unwrap().is_favorite());
+}
+
+#[test]
 fn history_store_updates_and_persists_to_disk() {
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("History.db");

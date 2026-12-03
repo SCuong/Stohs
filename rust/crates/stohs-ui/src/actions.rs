@@ -25,6 +25,7 @@ pub enum UiCommand {
     CopyImageFromFile(PathBuf),
     CopyFileToClipboard(PathBuf),
     CopyText(String),
+    HistoryFile { id: i64, action: HistoryFileAction },
     DeleteHistoryItem(i64),
     ToggleFavoriteHistoryItem(i64),
     RemoveSessionCard(u64),
@@ -37,6 +38,14 @@ pub enum UiCommand {
     UpdateTheme { dark: bool },
     RefreshHistory,
     ExitApp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryFileAction {
+    Open,
+    OpenFolder,
+    Edit,
+    CopyImage,
 }
 
 /// Recent capture card shown in the Main Window thumbnail grid.

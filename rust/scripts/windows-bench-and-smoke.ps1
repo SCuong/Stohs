@@ -599,60 +599,9 @@ try {
         $status = if ($mr.Closed -and $copyOk -and $saveOk -and $exitedM) { "PASS" } else { "FAIL" }
         Add-Check $mc.Id $status ("Closed={0} ClipboardChanged={1}(expect {2}) NewPngs={3}(expect {4}) CleanExit={5}" -f $mr.Closed, $mr.ClipboardChanged, $mc.ExpectCopy, $pngDelta, $expectedDelta, $exitedM)
     }
-
-    if ($env:GITHUB_ACTIONS -eq 'true') {
-        $importRoot = Join-Path $WorkRoot 'legacy-import-fixture'
-        $legacyRoot = Join-Path $importRoot 'Stohs'
-        New-Item -ItemType Directory -Path $legacyRoot -Force | Out-Null
-        $importExe = Join-Path $importRoot 'Stohs.exe'
-        Copy-Item -LiteralPath $stagedExe -Destination $importExe
-        New-Item -ItemType File -Path (Join-Path $importRoot 'Portable') | Out-Null
-        $legacyCfg = Join-Path $legacyRoot 'ApplicationConfig.json'
-        Set-Content -LiteralPath $legacyCfg -Encoding UTF8 -Value '{"AutoCheckUpdate":false,"UseCustomScreenshotsPath":true,"CustomScreenshotsPath":"Original","DefaultTaskSettings":{"TaskbarProgressEnabled":false}}'
-        $historyJson = Join-Path $legacyRoot 'History.json'
-        Set-Content -LiteralPath $historyJson -Encoding UTF8 -Value '{"Id":7,"FileName":"fake.png","FilePath":"C:/fixtures/fake.png","Tags":{"Favorite":null}}'
-        $originalCfgHash = (Get-FileHash -LiteralPath $legacyCfg).Hash
-        $originalHistoryHash = (Get-FileHash -LiteralPath $historyJson).Hash
-        $import = Start-Process -FilePath $importExe -ArgumentList '-ImportLegacyProfile' -WorkingDirectory $importRoot -PassThru
-        $imported = $import.WaitForExit(15000) -and $import.ExitCode -eq 0
-        $targetCfg = Join-Path $importRoot 'Stohs-Rust\ApplicationConfig.json'
-        $targetHistory = Join-Path $importRoot 'Stohs-Rust\History.db'
-        $verified = $false
-        if ($imported -and (Test-Path -LiteralPath $targetCfg) -and (Test-Path -LiteralPath $targetHistory)) {
-            $raw = Get-Content -LiteralPath $targetCfg -Raw | ConvertFrom-Json
-            $verified = $raw.AutoCheckUpdate -eq $false -and
-                $raw.DefaultTaskSettings.TaskbarProgressEnabled -eq $false -and
-                $raw.UseCustomScreenshotsPath -eq $false -and
-                $originalCfgHash -eq (Get-FileHash -LiteralPath $legacyCfg).Hash -and
-                $originalHistoryHash -eq (Get-FileHash -LiteralPath $historyJson).Hash
-        }
-        if (-not $import.HasExited) { $import.Kill() }
-        $status = if ($verified) { 'PASS' } else { 'FAIL' }
-        Add-Check 'LegacyProfileFirstImport' $status "ImportExitedSuccessfully=$imported RawFieldsAndSourceVerified=$verified"
-
-        if ($verified) {
-            $archive = Join-Path $importRoot 'test backup.sxb'
-            $export = Start-Process -FilePath $importExe -ArgumentList '-ExportBackup', ('"' + $archive + '"') -WorkingDirectory $importRoot -PassThru
-            $exported = $export.WaitForExit(15000) -and $export.ExitCode -eq 0 -and (Test-Path -LiteralPath $archive)
-            if (-not $export.HasExited) { $export.Kill() }
-            $restored = $false
-            if ($exported) {
-                $restoreRoot = Join-Path $WorkRoot 'legacy-backup-restore'
-                New-Item -ItemType Directory -Path $restoreRoot | Out-Null
-                $restoreExe = Join-Path $restoreRoot 'Stohs.exe'
-                Copy-Item -LiteralPath $stagedExe -Destination $restoreExe
-                New-Item -ItemType File -Path (Join-Path $restoreRoot 'Portable') | Out-Null
-                $restore = Start-Process -FilePath $restoreExe -ArgumentList '-ImportBackup', ('"' + $archive + '"') -WorkingDirectory $restoreRoot -PassThru
-                $restored = $restore.WaitForExit(15000) -and $restore.ExitCode -eq 0 -and
-                    (Test-Path -LiteralPath (Join-Path $restoreRoot 'Stohs-Rust\History.db'))
-                if (-not $restore.HasExited) { $restore.Kill() }
-            }
-            $status = if ($exported -and $restored) { 'PASS' } else { 'FAIL' }
-            Add-Check 'SxbBackupRoundTrip' $status "Exported=$exported Restored=$restored"
-        } else {
-            Add-Check 'SxbBackupRoundTrip' 'BLOCKED' 'Legacy profile setup failed'
-        }
-    }
+}
+catch {
+    Add-Check 'DesktopSmoke' 'FAIL' $_.Exception.Message
 }
 finally {
     if ($null -ne $proc -and -not $proc.HasExited) {
@@ -670,6 +619,131 @@ finally {
         } else {
             Add-Check "LogHotkeyVerify" "FAIL" "Hotkey registration entry (`Job: RectangleRegion`) missing in log"
         }
+    }
+}
+
+function Test-ProfileRoundTrip {
+    $importRoot = Join-Path $WorkRoot 'legacy-import-fixture'
+    $legacyRoot = Join-Path $importRoot 'Stohs'
+    New-Item -ItemType Directory -Path $legacyRoot -Force | Out-Null
+    $importExe = Join-Path $importRoot 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $importExe
+    New-Item -ItemType File -Path (Join-Path $importRoot 'Portable') | Out-Null
+    $legacyCfg = Join-Path $legacyRoot 'ApplicationConfig.json'
+    Set-Content -LiteralPath $legacyCfg -Encoding UTF8 -Value '{"AutoCheckUpdate":false,"UseCustomScreenshotsPath":true,"CustomScreenshotsPath":"Original","DefaultTaskSettings":{"TaskbarProgressEnabled":false}}'
+    $historyJson = Join-Path $legacyRoot 'History.json'
+    $records = @('{"Id":7,"FileName":"fake.png","FilePath":"C:/fixtures/fake.png","Tags":{"Favorite":null}}')
+    $records += 8..1006 | ForEach-Object {
+        '{"Id":' + $_ + ',"FileName":"capture-' + $_ + '.png","FilePath":"C:/fixtures/other.png"}'
+    }
+    Set-Content -LiteralPath $historyJson -Encoding UTF8 -Value ($records -join (',' + [Environment]::NewLine))
+    $originalCfgHash = (Get-FileHash -LiteralPath $legacyCfg).Hash
+    $originalHistoryHash = (Get-FileHash -LiteralPath $historyJson).Hash
+    $import = Start-Process -FilePath $importExe -ArgumentList '-ImportLegacyProfile' -WorkingDirectory $importRoot -PassThru
+    $imported = $import.WaitForExit(15000) -and $import.ExitCode -eq 0
+    $targetCfg = Join-Path $importRoot 'Stohs-Rust\ApplicationConfig.json'
+    $targetHistory = Join-Path $importRoot 'Stohs-Rust\History.db'
+    $verified = $false
+    if ($imported -and (Test-Path -LiteralPath $targetCfg) -and (Test-Path -LiteralPath $targetHistory)) {
+        $raw = Get-Content -LiteralPath $targetCfg -Raw | ConvertFrom-Json
+        $verified = $raw.AutoCheckUpdate -eq $false -and
+            $raw.DefaultTaskSettings.TaskbarProgressEnabled -eq $false -and
+            $raw.UseCustomScreenshotsPath -eq $false -and
+            $originalCfgHash -eq (Get-FileHash -LiteralPath $legacyCfg).Hash -and
+            $originalHistoryHash -eq (Get-FileHash -LiteralPath $historyJson).Hash
+    }
+    if (-not $import.HasExited) { $import.Kill() }
+    $status = if ($verified) { 'PASS' } else { 'FAIL' }
+    Add-Check 'LegacyProfileFirstImport' $status "ImportExitedSuccessfully=$imported RawFieldsAndSourceVerified=$verified"
+
+    if ($verified) {
+        $archive = Join-Path $importRoot 'test backup.sxb'
+        $export = Start-Process -FilePath $importExe -ArgumentList '-ExportBackup', ('"' + $archive + '"') -WorkingDirectory $importRoot -PassThru
+        $exported = $export.WaitForExit(15000) -and $export.ExitCode -eq 0 -and (Test-Path -LiteralPath $archive)
+        if (-not $export.HasExited) { $export.Kill() }
+        $restored = $false
+        if ($exported) {
+            $restoreRoot = Join-Path $WorkRoot 'legacy-backup-restore'
+            New-Item -ItemType Directory -Path $restoreRoot | Out-Null
+            $restoreExe = Join-Path $restoreRoot 'Stohs.exe'
+            Copy-Item -LiteralPath $stagedExe -Destination $restoreExe
+            New-Item -ItemType File -Path (Join-Path $restoreRoot 'Portable') | Out-Null
+            $restore = Start-Process -FilePath $restoreExe -ArgumentList '-ImportBackup', ('"' + $archive + '"') -WorkingDirectory $restoreRoot -PassThru
+            $restored = $restore.WaitForExit(15000) -and $restore.ExitCode -eq 0 -and
+                (Test-Path -LiteralPath (Join-Path $restoreRoot 'Stohs-Rust\History.db'))
+            if (-not $restore.HasExited) { $restore.Kill() }
+        }
+        $status = if ($exported -and $restored) { 'PASS' } else { 'FAIL' }
+        Add-Check 'SxbBackupRoundTrip' $status "Exported=$exported Restored=$restored"
+        if ($restored) {
+            Test-ImportedHistorySearch $restoreExe $restoreRoot
+        } else {
+            Add-Check 'HistorySearchBeyondFirstPage' 'BLOCKED' 'Backup restore setup failed'
+        }
+    } else {
+        Add-Check 'SxbBackupRoundTrip' 'BLOCKED' 'Legacy profile setup failed'
+        Add-Check 'HistorySearchBeyondFirstPage' 'BLOCKED' 'Legacy profile setup failed'
+    }
+}
+
+function Test-ImportedHistorySearch([string]$RestoreExe, [string]$RestoreRoot) {
+    $process = Start-Process -FilePath $RestoreExe -ArgumentList '-NoHotkeys' -WorkingDirectory $RestoreRoot -PassThru
+    $status = 'BLOCKED'
+    $detail = 'Could not reach the search field in the History panel'
+    try {
+        $window = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 12000
+        if ($window) {
+            $handle = [IntPtr]$window.Current.NativeWindowHandle
+            [StohsVerifyNative]::SetForegroundWindow($handle) | Out-Null
+            $edit = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                [System.Windows.Automation.ControlType]::Edit)
+            $row = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, '* fake.png')
+            $tree = [System.Windows.Automation.TreeScope]::Descendants
+            $input = $null
+            for ($attempt = 0; $attempt -lt 40 -and $null -eq $input; $attempt++) {
+                if (Invoke-UiaByName $window 'History') {
+                    $input = $window.FindFirst($tree, $edit)
+                }
+                if (-not $input) { Start-Sleep -Milliseconds 100 }
+            }
+            if ($input) {
+                [object]$valuePattern = $null
+                if ($input.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valuePattern)) {
+                    $valuePattern.SetValue('fake.png')
+                } else {
+                    $input.SetFocus()
+                    [System.Windows.Forms.SendKeys]::SendWait('fake.png')
+                }
+                $status = 'FAIL'
+                $detail = 'The oldest row did not appear after searching the 1000-row fixture'
+                for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                    if ($window.FindFirst($tree, $row)) {
+                        $status = 'PASS'
+                        $detail = 'The executable displayed the matching oldest favorite'
+                        [StohsVerifyNative]::SaveWindowPng($handle, (Join-Path $OutDir 'history-search.png')) | Out-Null
+                        break
+                    }
+                    Start-Sleep -Milliseconds 100
+                }
+            }
+        }
+    } finally {
+        if (-not $process.HasExited) {
+            $exit = Start-Process -FilePath $RestoreExe -ArgumentList '-ExitStohs' -WorkingDirectory $RestoreRoot -PassThru
+            $null = $exit.WaitForExit(3000)
+            if (-not $process.WaitForExit(5000)) { $process.Kill() }
+        }
+        Add-Check 'HistorySearchBeyondFirstPage' $status $detail
+    }
+}
+
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    try {
+        Test-ProfileRoundTrip
+    } catch {
+        Add-Check 'ProfileVerification' 'FAIL' $_.Exception.Message
     }
 }
 

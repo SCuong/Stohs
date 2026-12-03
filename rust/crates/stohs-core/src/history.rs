@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "sqlite")]
 use rusqlite::{
-    Connection, OpenFlags,
+    Connection, OpenFlags, OptionalExtension,
     backup::{Backup, StepResult},
     params,
 };
@@ -231,32 +231,61 @@ impl HistoryStore {
         Ok(items)
     }
 
+    pub fn get(&self, id: i64) -> CoreResult<Option<HistoryItem>> {
+        Ok(self.conn.query_row(
+            "SELECT Id, FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags
+             FROM History WHERE Id = ?1", [id], map_row,
+        ).optional()?)
+    }
+
+    pub fn toggle_favorite(&self, id: i64) -> CoreResult<()> {
+        self.conn.execute(
+            "UPDATE History
+             SET Tags = CASE WHEN json_type(Tags, '$.Favorite') IS NULL
+                        THEN json_set(COALESCE(Tags, '{}'), '$.Favorite', NULL)
+                        ELSE json_remove(Tags, '$.Favorite') END
+             WHERE Id = ?1",
+            [id],
+        )?;
+        Ok(())
+    }
+
     pub fn search(
         &self,
         query: &str,
         favorites_only: bool,
         limit: usize,
     ) -> CoreResult<Vec<HistoryItem>> {
-        let pattern = format!("%{query}%");
-        let sql = if favorites_only {
+        self.search_before(query, favorites_only, None, limit)
+    }
+
+    pub fn search_before(
+        &self,
+        query: &str,
+        favorites_only: bool,
+        before_id: Option<i64>,
+        limit: usize,
+    ) -> CoreResult<Vec<HistoryItem>> {
+        let mut stmt = self.conn.prepare_cached(
             "SELECT Id, FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags
              FROM History
-             WHERE (FileName LIKE ?1 OR FilePath LIKE ?1 OR IFNULL(Tags, '') LIKE ?1)
-               AND IFNULL(Tags, '') LIKE '%\"Favorite\"%'
-             ORDER BY Id DESC LIMIT ?2"
-        } else {
-            "SELECT Id, FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags
-             FROM History
-             WHERE (FileName LIKE ?1 OR FilePath LIKE ?1 OR IFNULL(Tags, '') LIKE ?1)
-             ORDER BY Id DESC LIMIT ?2"
-        };
-        let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(params![pattern, limit as i64], map_row)?;
-        let mut items = Vec::new();
-        for row in rows {
-            items.push(row?);
-        }
-        Ok(items)
+             WHERE Id < ?1
+               AND (?2 = '' OR instr(lower(FileName), lower(?2)) > 0 OR instr(lower(FilePath), lower(?2)) > 0
+                            OR instr(lower(Tags), lower(?2)) > 0)
+               AND (NOT ?3 OR
+                    json_type(CASE WHEN json_valid(Tags) THEN Tags END, '$.Favorite') IS NOT NULL)
+             ORDER BY Id DESC LIMIT ?4"
+        )?;
+        let rows = stmt.query_map(
+            params![
+                before_id.unwrap_or(i64::MAX),
+                query.trim(),
+                favorites_only,
+                limit as i64
+            ],
+            map_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }
 

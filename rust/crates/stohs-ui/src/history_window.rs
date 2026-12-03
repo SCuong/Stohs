@@ -1,11 +1,9 @@
 //! SQLite Capture History Browser panel (`HistoryItem` list with search, favorites, and file actions).
 
-use std::path::PathBuf;
-
 use egui::{RichText, ScrollArea, Ui};
 use stohs_core::history::HistoryItem;
 
-use crate::actions::UiCommand;
+use crate::actions::{HistoryFileAction, UiCommand};
 use crate::theme::{ThemeTokens, primary_button, section_card_frame};
 
 #[derive(Default)]
@@ -13,6 +11,9 @@ pub struct HistoryViewState {
     pub search_query: String,
     pub favorites_only: bool,
     pub selected_id: Option<i64>,
+    pub page_cursors: Vec<i64>,
+    pub has_older: bool,
+    pub error: Option<&'static str>,
 }
 
 pub fn show_history_panel(
@@ -41,40 +42,52 @@ pub fn show_history_panel(
         ui.horizontal_wrapped(|ui| {
             let lbl = ui.label("Search:");
             let search_w = (ui.available_width() - 140.0).clamp(140.0, 300.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut state.search_query)
-                    .hint_text("File name, path, window...")
-                    .desired_width(search_w),
-            )
-            .labelled_by(lbl.id);
-            ui.checkbox(&mut state.favorites_only, "Favorites only");
+            let search = ui
+                .add(
+                    egui::TextEdit::singleline(&mut state.search_query)
+                        .hint_text("File name, path, or tag")
+                        .desired_width(search_w),
+                )
+                .labelled_by(lbl.id);
+            let favorites = ui.checkbox(&mut state.favorites_only, "Favorites only");
+            if search.changed() || favorites.changed() {
+                state.page_cursors.clear();
+                state.selected_id = None;
+                commands.push(UiCommand::RefreshHistory);
+            }
         });
+        if state.has_older || !state.page_cursors.is_empty() {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!state.page_cursors.is_empty(), egui::Button::new("Newer"))
+                    .clicked()
+                {
+                    state.page_cursors.pop();
+                    state.selected_id = None;
+                    commands.push(UiCommand::RefreshHistory);
+                }
+                if ui
+                    .add_enabled(state.has_older, egui::Button::new("Older"))
+                    .clicked()
+                    && let Some(last) = items.last()
+                {
+                    state.page_cursors.push(last.id);
+                    state.selected_id = None;
+                    commands.push(UiCommand::RefreshHistory);
+                }
+            });
+        }
         ui.separator();
 
-        let query = state.search_query.trim().to_ascii_lowercase();
-        let filtered: Vec<&HistoryItem> = items
-            .iter()
-            .filter(|it| {
-                if state.favorites_only && !it.is_favorite() {
-                    return false;
-                }
-                if query.is_empty() {
-                    return true;
-                }
-                it.file_name.to_ascii_lowercase().contains(&query)
-                    || it.file_path.to_ascii_lowercase().contains(&query)
-                    || it
-                        .window_title()
-                        .is_some_and(|w| w.to_ascii_lowercase().contains(&query))
-            })
-            .collect();
-
-        if filtered.is_empty() {
+        if let Some(error) = state.error {
+            ui.colored_label(tokens.danger, error);
+        }
+        if items.is_empty() && state.error.is_none() {
             ui.add_space(24.0);
             ui.centered_and_justified(|ui| {
                 ui.colored_label(tokens.text_secondary, "No matching history entries found.");
             });
-        } else {
+        } else if !items.is_empty() {
             let avail_w = ui.available_width();
             let compact = avail_w < 620.0;
             let row_h = if compact { 60.0 } else { 36.0 };
@@ -86,15 +99,14 @@ pub fn show_history_panel(
             ScrollArea::vertical()
                 .max_height((ui.available_height() - footer_reserve).max(160.0))
                 .auto_shrink([false, false])
-                .show_rows(ui, row_h, filtered.len(), |ui, range| {
+                .show_rows(ui, row_h, items.len(), |ui, range| {
                     for row in range {
-                        let it = filtered[row];
+                        let it = &items[row];
                         ui.push_id(it.id, |ui| {
                             let selected = state.selected_id == Some(it.id);
                             let fav_prefix = if it.is_favorite() { "* " } else { "" };
                             let title = format!("{fav_prefix}{}", it.file_name);
                             let short_date = short_timestamp(&it.date_time);
-                            let p = PathBuf::from(&it.file_path);
 
                             let row_fill = if selected {
                                 tokens.bg_card_hover
@@ -148,13 +160,16 @@ pub fn show_history_panel(
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 6.0;
                                             if ui.small_button("Edit").clicked() {
-                                                commands.push(UiCommand::OpenImageEditorFile(
-                                                    p.clone(),
-                                                ));
+                                                commands.push(UiCommand::HistoryFile {
+                                                    id: it.id,
+                                                    action: HistoryFileAction::Edit,
+                                                });
                                             }
                                             if ui.small_button("Copy image").clicked() {
-                                                commands
-                                                    .push(UiCommand::CopyImageFromFile(p.clone()));
+                                                commands.push(UiCommand::HistoryFile {
+                                                    id: it.id,
+                                                    action: HistoryFileAction::CopyImage,
+                                                });
                                             }
                                             if ui.small_button("Favorite").clicked() {
                                                 commands.push(
@@ -185,16 +200,16 @@ pub fn show_history_panel(
                                                         );
                                                     }
                                                     if ui.small_button("Copy image").clicked() {
-                                                        commands.push(
-                                                            UiCommand::CopyImageFromFile(p.clone()),
-                                                        );
+                                                        commands.push(UiCommand::HistoryFile {
+                                                            id: it.id,
+                                                            action: HistoryFileAction::CopyImage,
+                                                        });
                                                     }
                                                     if ui.small_button("Edit").clicked() {
-                                                        commands.push(
-                                                            UiCommand::OpenImageEditorFile(
-                                                                p.clone(),
-                                                            ),
-                                                        );
+                                                        commands.push(UiCommand::HistoryFile {
+                                                            id: it.id,
+                                                            action: HistoryFileAction::Edit,
+                                                        });
                                                     }
                                                     ui.colored_label(
                                                         tokens.text_secondary,
@@ -234,8 +249,16 @@ pub fn show_history_panel(
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("Open folder").clicked() {
-                            commands
-                                .push(UiCommand::OpenFolderForFile(PathBuf::from(&sel.file_path)));
+                            commands.push(UiCommand::HistoryFile {
+                                id: sel.id,
+                                action: HistoryFileAction::OpenFolder,
+                            });
+                        }
+                        if ui.small_button("Open file").clicked() {
+                            commands.push(UiCommand::HistoryFile {
+                                id: sel.id,
+                                action: HistoryFileAction::Open,
+                            });
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(
@@ -259,9 +282,5 @@ pub fn show_history_panel(
 fn short_timestamp(raw: &str) -> String {
     // Convert ISO-8601 `2026-12-02T22:15:06.4432943+07:00` or `2026-12-02 22:15:06` to compact `2026-12-02 22:15`.
     let cleaned = raw.replace('T', " ");
-    if cleaned.len() >= 16 {
-        cleaned[..16].to_string()
-    } else {
-        cleaned
-    }
+    cleaned.chars().take(16).collect()
 }
