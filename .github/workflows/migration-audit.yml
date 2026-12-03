@@ -1,0 +1,51 @@
+name: Stohs paired migration audit
+on:
+  push:
+    branches: [codex/stohs-migration-audit-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired-audit:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Build the exact paired Release snapshots
+        shell: pwsh
+        run: ./audit-runner/build-pair.ps1
+      - name: Run paired desktop audit with separate portable profiles
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./audit-runner/run-pair.ps1
+      - name: Run the existing Windows desktop regressions
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $report = Join-Path $PWD 'audit-evidence'
+          $csharp = Join-Path $env:RUNNER_TEMP 'stohs-pair/csharp/Stohs.exe'
+          $rust = Join-Path $env:RUNNER_TEMP 'stohs-pair/rust/Stohs.exe'
+          $codes = [ordered]@{}
+          foreach ($test in @('ui-smoke','removed-capture-features','after-capture-copy-regression')) {
+            powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File "tests/$test.ps1" -Exe $csharp -OutDir (Join-Path $report "csharp-regression/$test")
+            $codes[$test] = $LASTEXITCODE
+          }
+          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 -Exe $rust -OutDir (Join-Path $report 'rust-regression') -FailOnUiaMissing
+          $codes['rust-windows-bench-and-smoke'] = $LASTEXITCODE
+          $codes | ConvertTo-Json | Set-Content (Join-Path $report 'regression-exit-codes.json') -Encoding utf8
+      - name: Upload comparable audit evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stohs-paired-audit
+          path: audit-evidence/
+          if-no-files-found: error

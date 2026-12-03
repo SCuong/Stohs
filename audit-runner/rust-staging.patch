@@ -1,0 +1,2035 @@
+diff --git a/rust/crates/stohs-app/src/app.rs b/rust/crates/stohs-app/src/app.rs
+index 7d204322f9801ed63a17387adfeb9fcaec2bfa4f..7ca41a6b0eab9dc8bee1291673e1d5c56a64b23d 100644
+--- a/rust/crates/stohs-app/src/app.rs
++++ b/rust/crates/stohs-app/src/app.rs
+@@ -328,6 +328,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+             &mut tray,
+             &mut last_region,
+             &mut next_card_id,
++            file_logger.as_ref(),
+             #[cfg(feature = "sqlite")]
+             history_store.as_mut(),
+         );
+@@ -345,8 +346,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+             .map(|mut q| q.drain(..).collect())
+             .unwrap_or_default();
+         for batch in forwarded_batches {
++            if let Some(ref logger) = file_logger {
++                logger.write_line_immediate(&format!("IPC forwarded args: {batch:?}"));
++            }
+             let parsed = CliOptions::parse(batch);
+-            for cmd in parsed.commands {
++            let commands = if parsed.commands.is_empty() && !parsed.silent {
++                vec![CliCommand::ActivateMainWindow]
++            } else {
++                parsed.commands
++            };
++            for cmd in commands {
+                 handle_cli_command(
+                     cmd,
+                     ctrl_hwnd,
+@@ -361,6 +370,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+                     &mut tray,
+                     &mut last_region,
+                     &mut next_card_id,
++                    file_logger.as_ref(),
+                     #[cfg(feature = "sqlite")]
+                     history_store.as_mut(),
+                 );
+@@ -394,6 +404,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+                     &uia,
+                     &mut last_region,
+                     &mut next_card_id,
++                    file_logger.as_ref(),
+                     #[cfg(feature = "sqlite")]
+                     history_store.as_mut(),
+                 );
+@@ -413,6 +424,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+                 &mut tray,
+                 &mut last_region,
+                 &mut next_card_id,
++                file_logger.as_ref(),
+                 #[cfg(feature = "sqlite")]
+                 history_store.as_mut(),
+             );
+@@ -435,6 +447,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+                 &mut tray,
+                 &mut last_region,
+                 &mut next_card_id,
++                file_logger.as_ref(),
+                 #[cfg(feature = "sqlite")]
+                 history_store.as_mut(),
+             );
+@@ -492,6 +505,7 @@ fn handle_cli_command(
+     _tray: &mut TrayIcon,
+     last_region: &mut Option<ScreenRect>,
+     next_card_id: &mut u64,
++    logger: Option<&logging::FileLogger>,
+     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+ ) {
+     match cmd {
+@@ -518,6 +532,7 @@ fn handle_cli_command(
+                 uia,
+                 last_region,
+                 next_card_id,
++                logger,
+                 #[cfg(feature = "sqlite")]
+                 history_store,
+             );
+@@ -557,6 +572,7 @@ fn run_hotkey_index(
+     uia: &UiaCacheManager,
+     last_region: &mut Option<ScreenRect>,
+     next_card_id: &mut u64,
++    logger: Option<&logging::FileLogger>,
+     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+ ) {
+     let job_opt = bridge
+@@ -598,6 +614,7 @@ fn run_hotkey_index(
+         uia,
+         last_region: *last_region,
+         next_card_id,
++        logger,
+         #[cfg(feature = "sqlite")]
+         history_store,
+     };
+@@ -641,6 +658,7 @@ fn run_default_job(
+     uia: &UiaCacheManager,
+     last_region: &mut Option<ScreenRect>,
+     next_card_id: &mut u64,
++    logger: Option<&logging::FileLogger>,
+     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+ ) {
+     let mut cfg = bridge.borrow().view.config.clone();
+@@ -656,6 +674,7 @@ fn run_default_job(
+         uia,
+         last_region: *last_region,
+         next_card_id,
++        logger,
+         #[cfg(feature = "sqlite")]
+         history_store,
+     };
+@@ -695,6 +714,7 @@ fn handle_ui_command(
+     _tray: &mut TrayIcon,
+     last_region: &mut Option<ScreenRect>,
+     next_card_id: &mut u64,
++    logger: Option<&logging::FileLogger>,
+     #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
+ ) {
+     match cmd {
+@@ -712,6 +732,7 @@ fn handle_ui_command(
+                 uia,
+                 last_region,
+                 next_card_id,
++                logger,
+                 #[cfg(feature = "sqlite")]
+                 history_store,
+             );
+@@ -730,6 +751,7 @@ fn handle_ui_command(
+                 uia,
+                 last_region,
+                 next_card_id,
++                logger,
+                 #[cfg(feature = "sqlite")]
+                 history_store,
+             );
+@@ -748,6 +770,7 @@ fn handle_ui_command(
+                 uia,
+                 last_region,
+                 next_card_id,
++                logger,
+                 #[cfg(feature = "sqlite")]
+                 history_store,
+             );
+@@ -766,6 +789,7 @@ fn handle_ui_command(
+                 uia,
+                 last_region,
+                 next_card_id,
++                logger,
+                 #[cfg(feature = "sqlite")]
+                 history_store,
+             );
+@@ -920,6 +944,7 @@ fn handle_tray_click(
+     tray: &mut TrayIcon,
+     last_region: &mut Option<ScreenRect>,
+     next_card_id: &mut u64,
++    logger: Option<&logging::FileLogger>,
+     #[cfg(feature = "sqlite")] history_store: Option<&mut HistoryStore>,
+ ) {
+     match click {
+@@ -950,6 +975,7 @@ fn handle_tray_click(
+                     uia,
+                     last_region,
+                     next_card_id,
++                    logger,
+                     #[cfg(feature = "sqlite")]
+                     history_store,
+                 );
+@@ -1066,6 +1092,7 @@ fn handle_tray_click(
+                         uia,
+                         last_region,
+                         next_card_id,
++                        logger,
+                         #[cfg(feature = "sqlite")]
+                         history_store,
+                     ),
+@@ -1082,6 +1109,7 @@ fn handle_tray_click(
+                         uia,
+                         last_region,
+                         next_card_id,
++                        logger,
+                         #[cfg(feature = "sqlite")]
+                         history_store,
+                     ),
+@@ -1098,6 +1126,7 @@ fn handle_tray_click(
+                         uia,
+                         last_region,
+                         next_card_id,
++                        logger,
+                         #[cfg(feature = "sqlite")]
+                         history_store,
+                     ),
+@@ -1145,12 +1174,20 @@ fn handle_tray_click(
+                         let idx = (x - TRAY_CMD_AFTER_CAPTURE_BASE) as usize;
+                         if let Some(&flag) = AfterCaptureTasks::TRAY_SAVE_COPY_TASKS.get(idx) {
+                             let mut st = bridge.borrow_mut();
+-                            st.view
++                            let enabled = !st
++                                .view
+                                 .config
+                                 .default_task_settings
+                                 .after_capture_job
+-                                .toggle(flag);
+-                            let _ = st.view.config.save_atomic(&paths.application_config_path());
++                                .contains(flag);
++                            let view = &mut st.view;
++                            view.config.set_default_after_capture_task(
++                                flag,
++                                enabled,
++                                Some(&mut view.hotkeys),
++                            );
++                            let _ = view.config.save_atomic(&paths.application_config_path());
++                            let _ = view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+                         }
+                     }
+                     _ => {}
+diff --git a/rust/crates/stohs-app/src/pipeline.rs b/rust/crates/stohs-app/src/pipeline.rs
+index 07e6ae6fd0b2e12824ea53b9751962c23bfe888a..e1ffdc734363828bb135096d2cc58b784eb8e6b7 100644
+--- a/rust/crates/stohs-app/src/pipeline.rs
++++ b/rust/crates/stohs-app/src/pipeline.rs
+@@ -58,6 +58,7 @@ pub struct PipelineEnv<'a> {
+     pub uia: &'a UiaCacheManager,
+     pub last_region: Option<ScreenRect>,
+     pub next_card_id: &'a mut u64,
++    pub logger: Option<&'a stohs_core::logging::FileLogger>,
+     #[cfg(feature = "sqlite")]
+     pub history_store: Option<&'a mut HistoryStore>,
+ }
+@@ -180,8 +181,17 @@ fn acquire_image_for_job(
+                 multi_region: opts.multi_region_mode,
+                 quick_capture: opts.quick_capture,
+             };
+-            let Ok((output, _metrics)) = env.overlay.run_capture(&opts, mode, env.uia) else {
+-                return None;
++            let (output, _metrics) = match env.overlay.run_capture(&opts, mode, env.uia) {
++                Ok(res) => res,
++                Err(err) => {
++                    tracing::error!("Region overlay capture failed: {err}");
++                    if let Some(logger) = env.logger {
++                        logger.write_line_immediate(&format!(
++                            "Region overlay capture failed: {err}"
++                        ));
++                    }
++                    return None;
++                }
+             };
+             match output {
+                 OverlayCaptureOutput::RegionCaptured { mut image, bounds } => {
+diff --git a/rust/crates/stohs-core/src/config.rs b/rust/crates/stohs-core/src/config.rs
+index f101dd025d5251f8a5a89cb0a89d74b544233e9b..5a0bf1c2ee719388090cbd3cac5aa126fe99a613 100644
+--- a/rust/crates/stohs-core/src/config.rs
++++ b/rust/crates/stohs-core/src/config.rs
+@@ -10,6 +10,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ 
+ use crate::CoreResult;
+ 
++/// Deserialize an explicit JSON `null` as `T::default()`, matching C# Newtonsoft.Json behavior
++/// where nullable reference fields (`string`, nested settings objects, lists) serialize as `null`.
++fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
++where
++    T: Default + Deserialize<'de>,
++    D: Deserializer<'de>,
++{
++    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
++}
++
+ /// Supported UI languages (matches `SupportedLanguage` in `Stohs/Enums.cs`).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+ pub enum SupportedLanguage {
+@@ -775,6 +785,7 @@ pub struct RegionCaptureOptions {
+     pub region_capture_action_x2_click: RegionCaptureAction,
+     pub show_info: bool,
+     pub use_custom_info_text: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub custom_info_text: String,
+     pub show_magnifier: bool,
+     pub use_square_magnifier: bool,
+@@ -931,6 +942,7 @@ pub struct TaskSettingsImage {
+     pub file_exist_action: FileExistAction,
+     pub thumbnail_width: i32,
+     pub thumbnail_height: i32,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub thumbnail_name: String,
+     pub thumbnail_check_size: bool,
+ }
+@@ -969,6 +981,7 @@ pub struct TaskSettingsCapture {
+     pub capture_auto_hide_desktop_icons: bool,
+     #[serde(rename = "HDRScreenshotColorCorrection")]
+     pub hdr_screenshot_color_correction: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub region_capture_options: RegionCaptureOptions,
+     pub screen_record_use_native: bool,
+     #[serde(rename = "ScreenRecordFPS")]
+@@ -996,10 +1009,12 @@ impl Default for TaskSettingsCapture {
+     }
+ }
+ 
+-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ #[serde(rename_all = "PascalCase", default)]
+ pub struct TaskSettingsUpload {
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub name_format_pattern: String,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub name_format_pattern_active_window: String,
+ }
+ 
+@@ -1015,6 +1030,7 @@ impl Default for TaskSettingsUpload {
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+ #[serde(rename_all = "PascalCase", default)]
+ pub struct TaskSettingsTools {
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub image_editor_options: ImageEditorOptions,
+ }
+ 
+@@ -1040,23 +1056,31 @@ impl Default for TaskSettingsAdvanced {
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ #[serde(rename_all = "PascalCase", default)]
+ pub struct TaskSettings {
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub description: String,
+     pub job: HotkeyType,
+     pub use_default_after_capture_job: bool,
+     pub after_capture_job: AfterCaptureTasks,
+     pub override_screenshots_folder: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub screenshots_folder: String,
+     pub use_default_general_settings: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub general_settings: TaskSettingsGeneral,
+     pub use_default_image_settings: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub image_settings: TaskSettingsImage,
+     pub use_default_capture_settings: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub capture_settings: TaskSettingsCapture,
+     pub use_default_upload_settings: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub upload_settings: TaskSettingsUpload,
+     pub use_default_tools_settings: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub tools_settings: TaskSettingsTools,
+     pub use_default_advanced_settings: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub advanced_settings: TaskSettingsAdvanced,
+ }
+ 
+@@ -1178,7 +1202,9 @@ impl TaskSettings {
+ #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+ #[serde(rename_all = "PascalCase", default)]
+ pub struct HotkeySettings {
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub hotkey_info: HotkeyInfo,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub task_settings: TaskSettings,
+ }
+ 
+@@ -1202,7 +1228,9 @@ impl HotkeySettings {
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ #[serde(rename_all = "PascalCase", default)]
+ pub struct HotkeysConfig {
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub application_version: String,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub hotkeys: Vec<HotkeySettings>,
+ }
+ 
+@@ -1280,7 +1308,9 @@ impl Default for ApplicationThemeOptions {
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ #[serde(rename_all = "PascalCase", default)]
+ pub struct ApplicationConfig {
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub application_version: String,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub default_task_settings: TaskSettings,
+     pub show_start_screen: bool,
+     pub name_parser_auto_increment_number: i32,
+@@ -1290,23 +1320,31 @@ pub struct ApplicationConfig {
+     pub silent_run: bool,
+     pub use_white_stohs_icon: bool,
+     pub remember_main_form_position: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub main_form_position: Point2i,
+     pub remember_main_form_size: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub main_form_size: Size2i,
+     pub tray_left_click_action: HotkeyType,
+     pub tray_left_double_click_action: HotkeyType,
+     pub tray_middle_click_action: HotkeyType,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub theme_options: ApplicationThemeOptions,
+     pub use_custom_screenshots_path: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub custom_screenshots_path: String,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub custom_screenshots_path2: String,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub save_image_sub_folder_pattern: String,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub save_image_sub_folder_pattern_window: String,
+     pub auto_cleanup_backup_files: bool,
+     pub auto_cleanup_log_files: bool,
+     pub cleanup_keep_file_count: usize,
+     pub show_thumbnail_title: bool,
+     pub thumbnail_title_location: ThumbnailTitleLocation,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub thumbnail_size: Size2i,
+     pub thumbnail_click_action: ThumbnailViewClickAction,
+     pub history_save_tasks: bool,
+@@ -1320,6 +1358,7 @@ pub struct ApplicationConfig {
+     pub use_alternative_clipboard_get_image: bool,
+     #[serde(rename = "PNGStripColorSpaceInformation")]
+     pub png_strip_color_space_information: bool,
++    #[serde(deserialize_with = "deserialize_null_default")]
+     pub actions_toolbar_list: Vec<HotkeyType>,
+ }
+ 
+diff --git a/rust/crates/stohs-core/src/paths.rs b/rust/crates/stohs-core/src/paths.rs
+index dec8fd64de5c25c3765ce7c637c2bbafe3fe43ec..0a18a1677c669576e8fe30f7f9f49ba3ca221732 100644
+--- a/rust/crates/stohs-core/src/paths.rs
++++ b/rust/crates/stohs-core/src/paths.rs
+@@ -92,7 +92,7 @@ impl AppPaths {
+         if let Some(reg_path) = input
+             .registry_personal_path
+             .as_deref()
+-            .map(str::trim)
++            .map(|s| s.trim_start_matches('\u{feff}').trim())
+             .filter(|s| !s.is_empty())
+         {
+             return Self {
+@@ -107,7 +107,7 @@ impl AppPaths {
+         let default_cfg = default_personal.join(Self::PERSONAL_PATH_CFG);
+         for cfg in [exe_cfg, default_cfg] {
+             if let Ok(contents) = std::fs::read_to_string(&cfg) {
+-                let trimmed = contents.trim();
++                let trimmed = contents.trim_start_matches('\u{feff}').trim();
+                 if !trimmed.is_empty() {
+                     return Self {
+                         personal_folder: resolve_relative(&input.exe_dir, trimmed),
+diff --git a/rust/crates/stohs-core/tests/core_tests.rs b/rust/crates/stohs-core/tests/core_tests.rs
+index 371929a915f11f22b07f20b7949ab501ef612b8c..a655d817d1d44a1ba0cd8991764d1d564393dfa4 100644
+--- a/rust/crates/stohs-core/tests/core_tests.rs
++++ b/rust/crates/stohs-core/tests/core_tests.rs
+@@ -1058,3 +1058,93 @@ fn config_load_supports_utf8_bom() {
+         AfterCaptureTasks::SAVE_IMAGE_TO_FILE
+     );
+ }
++
++#[test]
++fn personal_path_cfg_with_utf8_bom_resolves_absolute_path() {
++    let tmp = TempDir::new().unwrap();
++    let exe_dir = tmp.path().join("bin");
++    let docs_dir = tmp.path().join("docs");
++    let target_dir = tmp.path().join("custom_screenshots");
++    std::fs::create_dir_all(&exe_dir).unwrap();
++    std::fs::create_dir_all(docs_dir.join("Stohs")).unwrap();
++
++    let mut payload = vec![0xEF, 0xBB, 0xBF];
++    payload.extend_from_slice(target_dir.to_string_lossy().as_bytes());
++    std::fs::write(docs_dir.join("Stohs").join(AppPaths::PERSONAL_PATH_CFG), payload).unwrap();
++
++    let resolved = AppPaths::resolve(&PathResolutionInput {
++        exe_dir,
++        documents_dir: docs_dir,
++        sandbox_flag: false,
++        portable_flag: false,
++        registry_personal_path: None,
++    });
++    assert_eq!(
++        resolved.detection_method,
++        DetectionMethod::PersonalPathConfigFile
++    );
++    assert_eq!(resolved.personal_folder, target_dir);
++}
++
++#[test]
++fn csharp_config_and_hotkeys_with_explicit_nulls_preserve_user_settings() {
++    let tmp = TempDir::new().unwrap();
++    let app_path = tmp.path().join("ApplicationConfig.json");
++    let hk_path = tmp.path().join("HotkeysConfig.json");
++
++    let app_json = r#"{
++        "Language": "Vietnamese",
++        "UseCustomScreenshotsPath": true,
++        "CustomScreenshotsPath": "A:\\scuong\\Pictures\\Screenshots",
++        "CustomScreenshotsPath2": null,
++        "SaveImageSubFolderPattern": "",
++        "DefaultTaskSettings": {
++            "AfterCaptureJob": "CopyImageToClipboard, SaveImageToFile",
++            "ScreenshotsFolder": null
++        }
++    }"#;
++    std::fs::write(&app_path, app_json).unwrap();
++
++    let hk_json = r#"{
++        "Hotkeys": [
++            {
++                "HotkeyInfo": {
++                    "Hotkey": "S, Shift, Control",
++                    "Win": false
++                },
++                "TaskSettings": {
++                    "Description": "",
++                    "Job": "RectangleRegion",
++                    "UseDefaultAfterCaptureJob": true,
++                    "AfterCaptureJob": "CopyImageToClipboard, SaveImageToFile",
++                    "UseDefaultGeneralSettings": true,
++                    "GeneralSettings": null,
++                    "UseDefaultImageSettings": true,
++                    "ImageSettings": null,
++                    "UseDefaultCaptureSettings": true,
++                    "CaptureSettings": null,
++                    "UseDefaultUploadSettings": true,
++                    "UploadSettings": null,
++                    "UseDefaultToolsSettings": true,
++                    "ToolsSettings": null,
++                    "UseDefaultAdvancedSettings": true,
++                    "AdvancedSettings": null
++                }
++            }
++        ],
++        "ApplicationVersion": "22.2.0"
++    }"#;
++    std::fs::write(&hk_path, hk_json).unwrap();
++
++    let (app, _) = ApplicationConfig::load_or_default(&app_path);
++    assert_eq!(app.language, SupportedLanguage::Vietnamese);
++    assert!(app.use_custom_screenshots_path);
++    assert_eq!(app.custom_screenshots_path, r"A:\scuong\Pictures\Screenshots");
++    assert_eq!(app.custom_screenshots_path2, "");
++    assert_eq!(app.save_image_sub_folder_pattern, "");
++
++    let (hk, _) = HotkeysConfig::load_or_default(&hk_path, &app.default_task_settings);
++    assert_eq!(hk.hotkeys.len(), 1);
++    assert_eq!(hk.hotkeys[0].task_settings.job, HotkeyType::RectangleRegion);
++    assert_eq!(hk.hotkeys[0].hotkey_info.hotkey, InputKey::new(0x53, true, true, false));
++}
+diff --git a/rust/crates/stohs-ui/src/about.rs b/rust/crates/stohs-ui/src/about.rs
+index e6dea1ae4f186fe69dc50d90742f9d177a11e503..1e56662b781fa2f978910e019ab8f8566c8c8af9 100644
+--- a/rust/crates/stohs-ui/src/about.rs
++++ b/rust/crates/stohs-ui/src/about.rs
+@@ -10,7 +10,7 @@ pub fn show_about_panel(ui: &mut Ui) -> bool {
+     let mut close = false;
+ 
+     section_card_frame(ui).show(ui, |ui| {
+-        ui.set_max_width(480.0);
++        ui.set_max_width(ui.available_width().min(480.0));
+         ui.horizontal(|ui| {
+             let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), egui::Sense::hover());
+             if ui.is_rect_visible(rect) {
+diff --git a/rust/crates/stohs-ui/src/after_capture.rs b/rust/crates/stohs-ui/src/after_capture.rs
+index 53ed06562ce4eb23dd6f56a73654ed40a99110af..274a2071e9c4c6c8e09e2dbc3150a6ac8f197eae 100644
+--- a/rust/crates/stohs-ui/src/after_capture.rs
++++ b/rust/crates/stohs-ui/src/after_capture.rs
+@@ -141,20 +141,39 @@ impl AfterCaptureView {
+                             )
+                         });
+                         let avail = ui.available_width().max(120.0);
++                        let stage_h = (ui.available_height() - 32.0).clamp(140.0, 260.0);
++                        let (stage_rect, _) =
++                            ui.allocate_exact_size(egui::vec2(avail, stage_h), egui::Sense::hover());
++                        ui.painter().rect(
++                            stage_rect,
++                            egui::CornerRadius::same(6),
++                            tokens.bg_nav,
++                            egui::Stroke::new(1.0, tokens.border_hairline),
++                            egui::StrokeKind::Inside,
++                        );
+                         let aspect = img.width as f32 / (img.height.max(1) as f32);
+-                        let w = avail.min(img.width as f32);
+-                        let h = (w / aspect).min(240.0);
+-                        let dw = (h * aspect).min(avail);
+-                        ui.centered_and_justified(|ui| {
+-                            ui.image(egui::load::SizedTexture::new(tex.id(), egui::vec2(dw, h)));
+-                        });
++                        let max_w = (avail - 8.0).max(16.0);
++                        let max_h = (stage_h - 8.0).max(16.0);
++                        let (dw, dh) = if max_w / max_h > aspect {
++                            (max_h * aspect, max_h)
++                        } else {
++                            (max_w, max_w / aspect.max(0.01))
++                        };
++                        let img_rect =
++                            egui::Rect::from_center_size(stage_rect.center(), egui::vec2(dw, dh));
++                        ui.painter().image(
++                            tex.id(),
++                            img_rect,
++                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
++                            Color32::WHITE,
++                        );
+                         ui.add_space(6.0);
+                         ui.colored_label(
+                             tokens.text_secondary,
+-                            format!("{} x {} px", img.width, img.height),
++                            format!("{} × {} px", img.width, img.height),
+                         );
+                     } else {
+-                        ui.colored_label(Color32::GRAY, "No image preview available");
++                        ui.colored_label(tokens.text_secondary, "No image preview available");
+                     }
+                 });
+ 
+@@ -170,7 +189,9 @@ impl AfterCaptureView {
+                     ui.add_space(8.0);
+                     ui.label(RichText::new("After capture tasks").strong());
+                     ui.add_space(4.0);
+-                    ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
++                    ScrollArea::vertical()
++                        .max_height((ui.available_height() - 8.0).max(160.0))
++                        .show(ui, |ui| {
+                         for &flag in Self::selectable_tasks() {
+                             let mut checked = self.selected_tasks.contains(flag);
+                             if ui
+diff --git a/rust/crates/stohs-ui/src/editor_window.rs b/rust/crates/stohs-ui/src/editor_window.rs
+index 77b90e1fcf218304421b2cee7cf139c830c8cccc..2630da962ed1213be511ba55cc64e71d31c2bf08 100644
+--- a/rust/crates/stohs-ui/src/editor_window.rs
++++ b/rust/crates/stohs-ui/src/editor_window.rs
+@@ -155,118 +155,116 @@ impl EditorView {
+         let tokens = ThemeTokens::for_ui(ui);
+ 
+         // 1. Top command bar (Undo/Redo, Z-Order, Zoom, Beautify, Mode footer actions)
+-        egui::Panel::top("editor_top_bar")
+-            .exact_size(44.0)
+-            .show(ui, |ui| {
+-                ui.add_space(4.0);
+-                ui.horizontal(|ui| {
+-                    if ui
+-                        .add_enabled(self.session.can_undo(), egui::Button::new("Undo"))
+-                        .on_hover_text("Ctrl+Z")
+-                        .clicked()
+-                    {
+-                        self.undo();
+-                    }
+-                    if ui
+-                        .add_enabled(self.session.can_redo(), egui::Button::new("Redo"))
+-                        .on_hover_text("Ctrl+Y")
+-                        .clicked()
++        egui::Panel::top("editor_top_bar").show(ui, |ui| {
++            ui.add_space(4.0);
++            ui.horizontal_wrapped(|ui| {
++                if ui
++                    .add_enabled(self.session.can_undo(), egui::Button::new("Undo"))
++                    .on_hover_text("Ctrl+Z")
++                    .clicked()
++                {
++                    self.undo();
++                }
++                if ui
++                    .add_enabled(self.session.can_redo(), egui::Button::new("Redo"))
++                    .on_hover_text("Ctrl+Y")
++                    .clicked()
++                {
++                    self.redo();
++                }
++                let has_sel = self.session.selected_id.is_some();
++                if ui
++                    .add_enabled(has_sel, egui::Button::new("Duplicate"))
++                    .on_hover_text("Ctrl+D")
++                    .clicked()
++                    && self.session.duplicate_selected(16.0).is_some()
++                {
++                    self.mark_dirty();
++                }
++                if ui
++                    .add_enabled(has_sel, egui::Button::new("Delete"))
++                    .on_hover_text("Delete key")
++                    .clicked()
++                    && self.session.delete_selected()
++                {
++                    self.mark_dirty();
++                }
++                if ui
++                    .add_enabled(has_sel, egui::Button::new("Front"))
++                    .clicked()
++                    && self.session.bring_to_front()
++                {
++                    self.mark_dirty();
++                }
++                if ui.add_enabled(has_sel, egui::Button::new("Back")).clicked()
++                    && self.session.send_to_back()
++                {
++                    self.mark_dirty();
++                }
++
++                ui.separator();
++                if ui.button("-").clicked() {
++                    self.zoom = (self.zoom * 0.85).clamp(0.15, 8.0);
++                }
++                ui.label(format!("{:.0}%", self.zoom * 100.0));
++                if ui.button("+").clicked() {
++                    self.zoom = (self.zoom * 1.15).clamp(0.15, 8.0);
++                }
++                if ui.button("100%").clicked() {
++                    self.zoom = 1.0;
++                    self.pan = Vec2::ZERO;
++                }
++
++                ui.separator();
++                let mut beautify_on = self.session.beautify.enabled;
++                if ui.checkbox(&mut beautify_on, "Beautify").changed() {
++                    let mut cfg: BeautifyConfig = self.session.beautify.clone();
++                    cfg.enabled = beautify_on;
++                    self.session.set_beautify(cfg);
++                    self.mark_dirty();
++                }
++
++                ui.separator();
++                if self.session.is_task_mode {
++                    if primary_button(ui, "Continue").clicked()
++                        && let Some(img) = self.flatten_current()
+                     {
+-                        self.redo();
++                        self.pending_actions
++                            .push(EditorAction::ContinueTask { image: img });
+                     }
+-                    let has_sel = self.session.selected_id.is_some();
+-                    if ui
+-                        .add_enabled(has_sel, egui::Button::new("Duplicate"))
+-                        .on_hover_text("Ctrl+D")
+-                        .clicked()
+-                        && self.session.duplicate_selected(16.0).is_some()
+-                    {
+-                        self.mark_dirty();
++                    if ui.button("Cancel").clicked() {
++                        self.pending_actions.push(EditorAction::CancelTask);
+                     }
+-                    if ui
+-                        .add_enabled(has_sel, egui::Button::new("Delete"))
+-                        .on_hover_text("Delete key")
+-                        .clicked()
+-                        && self.session.delete_selected()
++                } else {
++                    if ui.button("Copy image").clicked()
++                        && let Some(img) = self.flatten_current()
+                     {
+-                        self.mark_dirty();
++                        self.pending_actions
++                            .push(EditorAction::CopyImage { image: img });
++                        self.status_note = Some("Copied image to clipboard".to_string());
+                     }
+-                    if ui
+-                        .add_enabled(has_sel, egui::Button::new("Front"))
+-                        .clicked()
+-                        && self.session.bring_to_front()
++                    if primary_button(ui, "Save").clicked()
++                        && let Some(img) = self.flatten_current()
+                     {
+-                        self.mark_dirty();
++                        self.pending_actions.push(EditorAction::Save { image: img });
+                     }
+-                    if ui.add_enabled(has_sel, egui::Button::new("Back")).clicked()
+-                        && self.session.send_to_back()
++                    if ui.button("Save as...").clicked()
++                        && let Some(img) = self.flatten_current()
+                     {
+-                        self.mark_dirty();
+-                    }
+-
+-                    ui.separator();
+-                    if ui.button("-").clicked() {
+-                        self.zoom = (self.zoom * 0.85).clamp(0.15, 8.0);
++                        self.pending_actions
++                            .push(EditorAction::SaveAs { image: img });
+                     }
+-                    ui.label(format!("{:.0}%", self.zoom * 100.0));
+-                    if ui.button("+").clicked() {
+-                        self.zoom = (self.zoom * 1.15).clamp(0.15, 8.0);
+-                    }
+-                    if ui.button("100%").clicked() {
+-                        self.zoom = 1.0;
+-                        self.pan = Vec2::ZERO;
+-                    }
+-
+-                    ui.separator();
+-                    let mut beautify_on = self.session.beautify.enabled;
+-                    if ui.checkbox(&mut beautify_on, "Beautify").changed() {
+-                        let mut cfg: BeautifyConfig = self.session.beautify.clone();
+-                        cfg.enabled = beautify_on;
+-                        self.session.set_beautify(cfg);
+-                        self.mark_dirty();
+-                    }
+-
+-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+-                        if self.session.is_task_mode {
+-                            if ui.button("Cancel").clicked() {
+-                                self.pending_actions.push(EditorAction::CancelTask);
+-                            }
+-                            if primary_button(ui, "Continue").clicked()
+-                                && let Some(img) = self.flatten_current()
+-                            {
+-                                self.pending_actions
+-                                    .push(EditorAction::ContinueTask { image: img });
+-                            }
+-                        } else {
+-                            if ui.button("Save as...").clicked()
+-                                && let Some(img) = self.flatten_current()
+-                            {
+-                                self.pending_actions
+-                                    .push(EditorAction::SaveAs { image: img });
+-                            }
+-                            if primary_button(ui, "Save").clicked()
+-                                && let Some(img) = self.flatten_current()
+-                            {
+-                                self.pending_actions.push(EditorAction::Save { image: img });
+-                            }
+-                            if ui.button("Copy image").clicked()
+-                                && let Some(img) = self.flatten_current()
+-                            {
+-                                self.pending_actions
+-                                    .push(EditorAction::CopyImage { image: img });
+-                                self.status_note = Some("Copied image to clipboard".to_string());
+-                            }
+-                        }
+-                    });
+-                });
++                }
+             });
++            ui.add_space(4.0);
++        });
+ 
+         // 2. Contextual style inspector bar
+-        egui::Panel::bottom("editor_style_bar")
+-            .exact_size(40.0)
+-            .show(ui, |ui| {
+-                ui.add_space(4.0);
+-                ui.horizontal(|ui| {
++        egui::Panel::bottom("editor_style_bar").show(ui, |ui| {
++            ui.add_space(4.0);
++            ui.spacing_mut().item_spacing.x = 6.0;
++            ui.spacing_mut().slider_width = 96.0;
++            ui.horizontal_wrapped(|ui| {
+                     ui.label("Stroke:");
+                     for (name, col) in [
+                         ("Red", ColorRgba::PRIMARY_RED),
+@@ -278,9 +276,14 @@ impl EditorView {
+                     ] {
+                         let active = self.session.default_style.stroke_color == col;
+                         let sw = Color32::from_rgba_unmultiplied(col.r, col.g, col.b, 255);
++                        let swatch_stroke = if active {
++                            Stroke::new(2.5, tokens.accent)
++                        } else {
++                            Stroke::new(1.0, tokens.border_hairline)
++                        };
+                         let btn = egui::Button::new(" ")
+                             .fill(sw)
+-                            .stroke(Stroke::new(if active { 2.5 } else { 1.0 }, Color32::WHITE))
++                            .stroke(swatch_stroke)
+                             .min_size(egui::vec2(20.0, 20.0));
+                         let resp = ui.add(btn).on_hover_text(name);
+                         resp.widget_info(|| {
+@@ -397,16 +400,18 @@ impl EditorView {
+                 ui.add_space(4.0);
+                 ui.label(RichText::new("Tools").strong());
+                 ui.separator();
+-                ScrollArea::vertical().show(ui, |ui| {
+-                    for &tool in &EditorTool::ALL {
+-                        let selected = self.session.active_tool == tool;
+-                        let label =
+-                            format!("{} ({})", editor_tool_label(tool), tool.shortcut_key());
+-                        if ui.selectable_label(selected, label).clicked() {
+-                            self.set_tool(tool);
++                ScrollArea::vertical()
++                    .max_height((ui.available_height() - 6.0).max(80.0))
++                    .show(ui, |ui| {
++                        for &tool in &EditorTool::ALL {
++                            let selected = self.session.active_tool == tool;
++                            let label =
++                                format!("{} ({})", editor_tool_label(tool), tool.shortcut_key());
++                            if ui.selectable_label(selected, label).clicked() {
++                                self.set_tool(tool);
++                            }
+                         }
+-                    }
+-                });
++                    });
+             });
+ 
+         // 4. Central interactive canvas
+diff --git a/rust/crates/stohs-ui/src/history_window.rs b/rust/crates/stohs-ui/src/history_window.rs
+index a6c4aeaa986f69762873e7243458f757902b464a..c7ddca7c8932bc7d7a19e9db169d26c948ff2216 100644
+--- a/rust/crates/stohs-ui/src/history_window.rs
++++ b/rust/crates/stohs-ui/src/history_window.rs
+@@ -38,12 +38,13 @@ pub fn show_history_panel(
+         });
+         ui.add_space(6.0);
+ 
+-        ui.horizontal(|ui| {
++        ui.horizontal_wrapped(|ui| {
+             let lbl = ui.label("Search:");
++            let search_w = (ui.available_width() - 140.0).clamp(140.0, 300.0);
+             ui.add(
+                 egui::TextEdit::singleline(&mut state.search_query)
+                     .hint_text("File name, path, window...")
+-                    .desired_width(260.0),
++                    .desired_width(search_w),
+             )
+             .labelled_by(lbl.id);
+             ui.checkbox(&mut state.favorites_only, "Favorites only");
+@@ -74,45 +75,155 @@ pub fn show_history_panel(
+                 ui.colored_label(tokens.text_secondary, "No matching history entries found.");
+             });
+         } else {
+-            ScrollArea::vertical().max_height(380.0).show_rows(
+-                ui,
+-                34.0,
+-                filtered.len(),
+-                |ui, range| {
++            let avail_w = ui.available_width();
++            let compact = avail_w < 620.0;
++            let row_h = if compact { 60.0 } else { 36.0 };
++            let footer_reserve = if state.selected_id.is_some() {
++                44.0
++            } else {
++                8.0
++            };
++            ScrollArea::vertical()
++                .max_height((ui.available_height() - footer_reserve).max(160.0))
++                .auto_shrink([false, false])
++                .show_rows(ui, row_h, filtered.len(), |ui, range| {
+                     for row in range {
+                         let it = filtered[row];
+                         ui.push_id(it.id, |ui| {
+                             let selected = state.selected_id == Some(it.id);
+                             let fav_prefix = if it.is_favorite() { "* " } else { "" };
+-                            let label = format!("{fav_prefix}{}  ({})", it.file_name, it.date_time);
+-                            ui.horizontal(|ui| {
+-                                if ui.selectable_label(selected, label).clicked() {
+-                                    state.selected_id = Some(it.id);
+-                                }
+-                                ui.with_layout(
+-                                    egui::Layout::right_to_left(egui::Align::Center),
+-                                    |ui| {
+-                                        if ui.button("Delete").clicked() {
+-                                            commands.push(UiCommand::DeleteHistoryItem(it.id));
+-                                        }
+-                                        if ui.button("Favorite").clicked() {
+-                                            commands
+-                                                .push(UiCommand::ToggleFavoriteHistoryItem(it.id));
+-                                        }
+-                                        let p = PathBuf::from(&it.file_path);
+-                                        if ui.button("Copy image").clicked() {
+-                                            commands.push(UiCommand::CopyImageFromFile(p.clone()));
+-                                        }
+-                                        if ui.button("Edit").clicked() {
+-                                            commands.push(UiCommand::OpenImageEditorFile(p));
+-                                        }
+-                                    },
+-                                );
+-                            });
++                            let title = format!("{fav_prefix}{}", it.file_name);
++                            let short_date = short_timestamp(&it.date_time);
++                            let p = PathBuf::from(&it.file_path);
++
++                            let row_fill = if selected {
++                                tokens.bg_card_hover
++                            } else {
++                                egui::Color32::TRANSPARENT
++                            };
++                            let row_stroke = if selected {
++                                egui::Stroke::new(1.0, tokens.accent)
++                            } else {
++                                egui::Stroke::NONE
++                            };
++
++                            egui::Frame::NONE
++                                .fill(row_fill)
++                                .stroke(row_stroke)
++                                .corner_radius(egui::CornerRadius::same(6))
++                                .inner_margin(egui::Margin::symmetric(8, 4))
++                                .show(ui, |ui| {
++                                    ui.set_width((ui.available_width() - 4.0).max(120.0));
++                                    if compact {
++                                        // Line 1: filename (left, truncated) + short date (right)
++                                        ui.horizontal(|ui| {
++                                            ui.with_layout(
++                                                egui::Layout::right_to_left(egui::Align::Center),
++                                                |ui| {
++                                                    ui.colored_label(
++                                                        tokens.text_secondary,
++                                                        RichText::new(short_date).small(),
++                                                    );
++                                                    ui.with_layout(
++                                                        egui::Layout::left_to_right(
++                                                            egui::Align::Center,
++                                                        ),
++                                                        |ui| {
++                                                            let resp = ui.add(
++                                                                egui::Label::new(
++                                                                    RichText::new(&title).strong(),
++                                                                )
++                                                                .truncate()
++                                                                .sense(egui::Sense::click()),
++                                                            );
++                                                            if resp.clicked() {
++                                                                state.selected_id = Some(it.id);
++                                                            }
++                                                        },
++                                                    );
++                                                },
++                                            );
++                                        });
++                                        // Line 2: compact action buttons — zero overlap with filename
++                                        ui.horizontal(|ui| {
++                                            ui.spacing_mut().item_spacing.x = 6.0;
++                                            if ui.small_button("Edit").clicked() {
++                                                commands
++                                                    .push(UiCommand::OpenImageEditorFile(p.clone()));
++                                            }
++                                            if ui.small_button("Copy image").clicked() {
++                                                commands
++                                                    .push(UiCommand::CopyImageFromFile(p.clone()));
++                                            }
++                                            if ui.small_button("Favorite").clicked() {
++                                                commands.push(
++                                                    UiCommand::ToggleFavoriteHistoryItem(it.id),
++                                                );
++                                            }
++                                            if ui.small_button("Delete").clicked() {
++                                                commands.push(UiCommand::DeleteHistoryItem(it.id));
++                                            }
++                                        });
++                                    } else {
++                                        // Wide single-line layout: allocate right buttons FIRST so text never collides
++                                        ui.horizontal(|ui| {
++                                            ui.with_layout(
++                                                egui::Layout::right_to_left(egui::Align::Center),
++                                                |ui| {
++                                                    ui.spacing_mut().item_spacing.x = 6.0;
++                                                    if ui.small_button("Delete").clicked() {
++                                                        commands.push(
++                                                            UiCommand::DeleteHistoryItem(it.id),
++                                                        );
++                                                    }
++                                                    if ui.small_button("Favorite").clicked() {
++                                                        commands.push(
++                                                            UiCommand::ToggleFavoriteHistoryItem(
++                                                                it.id,
++                                                            ),
++                                                        );
++                                                    }
++                                                    if ui.small_button("Copy image").clicked() {
++                                                        commands.push(
++                                                            UiCommand::CopyImageFromFile(p.clone()),
++                                                        );
++                                                    }
++                                                    if ui.small_button("Edit").clicked() {
++                                                        commands.push(
++                                                            UiCommand::OpenImageEditorFile(
++                                                                p.clone(),
++                                                            ),
++                                                        );
++                                                    }
++                                                    ui.colored_label(
++                                                        tokens.text_secondary,
++                                                        RichText::new(short_date).small(),
++                                                    );
++                                                    ui.with_layout(
++                                                        egui::Layout::left_to_right(
++                                                            egui::Align::Center,
++                                                        ),
++                                                        |ui| {
++                                                            let resp = ui.add(
++                                                                egui::Label::new(
++                                                                    RichText::new(&title).strong(),
++                                                                )
++                                                                .truncate()
++                                                                .sense(egui::Sense::click()),
++                                                            );
++                                                            if resp.clicked() {
++                                                                state.selected_id = Some(it.id);
++                                                            }
++                                                        },
++                                                    );
++                                                },
++                                            );
++                                        });
++                                    }
++                                });
+                         });
+                     }
+-                },
+-            );
++                });
+ 
+             if let Some(sel) = state
+                 .selected_id
+@@ -120,10 +231,22 @@ pub fn show_history_panel(
+             {
+                 ui.separator();
+                 ui.horizontal(|ui| {
+-                    ui.label(RichText::new(&sel.file_path).small());
+-                    if ui.button("Open folder").clicked() {
+-                        commands.push(UiCommand::OpenFolderForFile(PathBuf::from(&sel.file_path)));
+-                    }
++                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
++                        if ui.small_button("Open folder").clicked() {
++                            commands
++                                .push(UiCommand::OpenFolderForFile(PathBuf::from(&sel.file_path)));
++                        }
++                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
++                            ui.add(
++                                egui::Label::new(
++                                    RichText::new(&sel.file_path)
++                                        .small()
++                                        .color(tokens.text_secondary),
++                                )
++                                .truncate(),
++                            );
++                        });
++                    });
+                 });
+             }
+         }
+@@ -131,3 +254,13 @@ pub fn show_history_panel(
+ 
+     close
+ }
++
++fn short_timestamp(raw: &str) -> String {
++    // Convert ISO-8601 `2026-12-02T22:15:06.4432943+07:00` or `2026-12-02 22:15:06` to compact `2026-12-02 22:15`.
++    let cleaned = raw.replace('T', " ");
++    if cleaned.len() >= 16 {
++        cleaned[..16].to_string()
++    } else {
++        cleaned
++    }
++}
+diff --git a/rust/crates/stohs-ui/src/hotkeys_window.rs b/rust/crates/stohs-ui/src/hotkeys_window.rs
+index 803f8a404051443f3d8e1d7eae69044b9edcfe51..d1d160f924cc871676e315a4f56778e61cb6ef24 100644
+--- a/rust/crates/stohs-ui/src/hotkeys_window.rs
++++ b/rust/crates/stohs-ui/src/hotkeys_window.rs
+@@ -64,91 +64,91 @@ pub fn show_hotkey_settings(
+     }
+ 
+     section_card_frame(ui).show(ui, |ui| {
+-        ui.horizontal(|ui| {
++        ui.horizontal_wrapped(|ui| {
+             ui.heading("Hotkey settings");
+-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+-                if primary_button(ui, "Done").clicked() {
+-                    commands.push(UiCommand::ReRegisterHotkeys);
+-                    commands.push(UiCommand::SaveConfigs);
+-                    close = true;
+-                }
+-                if ui.button("Reset hotkeys").clicked() {
+-                    hotkeys.hotkeys = HotkeysConfig::default_hotkey_list();
+-                    state.selected_index = (!hotkeys.hotkeys.is_empty()).then_some(0);
+-                    state.capturing_index = None;
+-                    commands.push(UiCommand::ResetHotkeys);
+-                }
+-                if ui.button("Add").clicked() {
+-                    hotkeys.hotkeys.push(HotkeySettings::new(
+-                        HotkeyType::RectangleRegion,
+-                        InputKey::default(),
+-                    ));
+-                    state.selected_index = Some(hotkeys.hotkeys.len().saturating_sub(1));
+-                    commands.push(UiCommand::SaveConfigs);
+-                }
+-            });
++            ui.add_space(8.0);
++            if ui.button("Add").clicked() {
++                hotkeys.hotkeys.push(HotkeySettings::new(
++                    HotkeyType::RectangleRegion,
++                    InputKey::default(),
++                ));
++                state.selected_index = Some(hotkeys.hotkeys.len().saturating_sub(1));
++                commands.push(UiCommand::SaveConfigs);
++            }
++            if ui.button("Reset hotkeys").clicked() {
++                hotkeys.hotkeys = HotkeysConfig::default_hotkey_list();
++                state.selected_index = (!hotkeys.hotkeys.is_empty()).then_some(0);
++                state.capturing_index = None;
++                commands.push(UiCommand::ResetHotkeys);
++            }
++            if primary_button(ui, "Done").clicked() {
++                commands.push(UiCommand::ReRegisterHotkeys);
++                commands.push(UiCommand::SaveConfigs);
++                close = true;
++            }
+         });
+         ui.separator();
+ 
+         let mut remove_idx: Option<usize> = None;
+ 
+-        ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
+-            for (idx, item) in hotkeys.hotkeys.iter_mut().enumerate() {
+-                ui.push_id(idx, |ui| {
+-                    ui.group(|ui| {
+-                        ui.horizontal(|ui| {
+-                            let is_capturing = state.capturing_index == Some(idx);
+-                            let key_text = if is_capturing {
+-                                "Press shortcut... (Esc cancels)".to_string()
+-                            } else {
+-                                item.hotkey_info.hotkey.to_string()
+-                            };
+-                            if ui.button(&key_text).clicked() {
+-                                state.capturing_index = if is_capturing { None } else { Some(idx) };
+-                            }
++        ScrollArea::vertical()
++            .max_height((ui.available_height() - 8.0).max(180.0))
++            .auto_shrink([false, false])
++            .show(ui, |ui| {
++                for (idx, item) in hotkeys.hotkeys.iter_mut().enumerate() {
++                    ui.push_id(idx, |ui| {
++                        ui.group(|ui| {
++                            ui.set_width((ui.available_width() - 4.0).max(180.0));
++                            ui.horizontal_wrapped(|ui| {
++                                let is_capturing = state.capturing_index == Some(idx);
++                                let key_text = if is_capturing {
++                                    "Press shortcut... (Esc cancels)".to_string()
++                                } else {
++                                    item.hotkey_info.hotkey.to_string()
++                                };
++                                if ui.button(&key_text).clicked() {
++                                    state.capturing_index =
++                                        if is_capturing { None } else { Some(idx) };
++                                }
+ 
+-                            ComboBox::from_label(format!("Action #{}", idx + 1))
+-                                .selected_text(hotkey_type_label(item.task_settings.job))
+-                                .show_ui(ui, |ui| {
+-                                    for &allowed in &HotkeyType::ALLOWED_JOBS {
+-                                        if ui
+-                                            .selectable_value(
+-                                                &mut item.task_settings.job,
+-                                                allowed,
+-                                                hotkey_type_label(allowed),
+-                                            )
+-                                            .changed()
+-                                        {
+-                                            commands.push(UiCommand::ReRegisterHotkeys);
++                                ComboBox::from_label(format!("#{}", idx + 1))
++                                    .selected_text(hotkey_type_label(item.task_settings.job))
++                                    .width(138.0)
++                                    .show_ui(ui, |ui| {
++                                        for &allowed in &HotkeyType::ALLOWED_JOBS {
++                                            if ui
++                                                .selectable_value(
++                                                    &mut item.task_settings.job,
++                                                    allowed,
++                                                    hotkey_type_label(allowed),
++                                                )
++                                                .changed()
++                                            {
++                                                commands.push(UiCommand::ReRegisterHotkeys);
++                                            }
+                                         }
+-                                    }
+-                                });
++                                    });
+ 
+-                            let status_label = match item.hotkey_info.status {
+-                                HotkeyStatus::Registered => "Registered",
+-                                HotkeyStatus::Failed => "Conflict",
+-                                HotkeyStatus::NotConfigured => "Not set",
+-                            };
+-                            let status_col = match item.hotkey_info.status {
+-                                HotkeyStatus::Failed => tokens.danger,
+-                                _ => tokens.text_secondary,
+-                            };
+-                            ui.colored_label(status_col, status_label);
++                                let status_label = match item.hotkey_info.status {
++                                    HotkeyStatus::Registered => "Registered",
++                                    HotkeyStatus::Failed => "Conflict",
++                                    HotkeyStatus::NotConfigured => "Not set",
++                                };
++                                let status_col = match item.hotkey_info.status {
++                                    HotkeyStatus::Failed => tokens.danger,
++                                    _ => tokens.text_secondary,
++                                };
++                                ui.colored_label(status_col, status_label);
+ 
+-                            ui.with_layout(
+-                                egui::Layout::right_to_left(egui::Align::Center),
+-                                |ui| {
+-                                    if ui.button("Remove").clicked() {
+-                                        remove_idx = Some(idx);
+-                                    }
+-                                    let is_selected = state.selected_index == Some(idx);
+-                                    if ui.selectable_label(is_selected, "Override").clicked() {
+-                                        state.selected_index =
+-                                            if is_selected { None } else { Some(idx) };
+-                                    }
+-                                },
+-                            );
+-                        });
++                                let is_selected = state.selected_index == Some(idx);
++                                if ui.selectable_label(is_selected, "Override").clicked() {
++                                    state.selected_index =
++                                        if is_selected { None } else { Some(idx) };
++                                }
++                                if ui.small_button("Remove").clicked() {
++                                    remove_idx = Some(idx);
++                                }
++                            });
+ 
+                         if state.selected_index == Some(idx) {
+                             ui.separator();
+diff --git a/rust/crates/stohs-ui/src/icons.rs b/rust/crates/stohs-ui/src/icons.rs
+index 2d3543ca23523e7350d160a5fd44ca1a503718c5..b9acb5a2cdf4d66f9c7ea2868dd798b0e0986081 100644
+--- a/rust/crates/stohs-ui/src/icons.rs
++++ b/rust/crates/stohs-ui/src/icons.rs
+@@ -283,7 +283,8 @@ pub fn icon_button(
+     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+     if ui.is_rect_visible(rect) {
+         let hovered = resp.hovered();
+-        let active_fill = if resp.is_pointer_button_down_on() {
++        let pressed = resp.is_pointer_button_down_on();
++        let active_fill = if pressed {
+             tokens.accent
+         } else if hovered && fill == Color32::TRANSPARENT {
+             tokens.bg_card_hover
+@@ -298,10 +299,15 @@ pub fn icon_button(
+         } else {
+             fill
+         };
++        let active_text_color = if pressed {
++            tokens.accent_fg
++        } else {
++            text_color
++        };
+ 
+         let active_stroke = if hovered && border == Stroke::NONE && fill == Color32::TRANSPARENT {
+             Stroke::NONE
+-        } else if hovered {
++        } else if hovered || pressed {
+             Stroke::new(1.0, tokens.accent)
+         } else {
+             border
+@@ -324,7 +330,7 @@ pub fn icon_button(
+             pos2(start_x, rect.center().y - icon_sz * 0.5),
+             vec2(icon_sz, icon_sz),
+         );
+-        icon.paint(ui.painter(), icon_rect, text_color);
++        icon.paint(ui.painter(), icon_rect, active_text_color);
+ 
+         let text_pos = pos2(start_x + icon_sz + gap, rect.center().y);
+         ui.painter().text(
+@@ -332,7 +338,7 @@ pub fn icon_button(
+             Align2::LEFT_CENTER,
+             label,
+             FontId::proportional(13.5),
+-            text_color,
++            active_text_color,
+         );
+     }
+ 
+diff --git a/rust/crates/stohs-ui/src/main_window.rs b/rust/crates/stohs-ui/src/main_window.rs
+index 512bbc1e03cb9e937e7dc1d650b9bf35fc5d52f1..1cbadddd3479249b266291cfa4547f72196946dc 100644
+--- a/rust/crates/stohs-ui/src/main_window.rs
++++ b/rust/crates/stohs-ui/src/main_window.rs
+@@ -347,56 +347,63 @@ impl MainWindowView {
+                 ui.add_space(8.0);
+             }
+ 
+-            // Capture header card (Region primary + Window / Monitor / Screen recording / GIF)
+-            section_card_frame(ui).show(ui, |ui| {
+-                ui.horizontal(|ui| {
+-                    ui.label(RichText::new("Capture").strong());
+-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+-                        let cursor_on =
+-                            &mut self.config.default_task_settings.capture_settings.show_cursor;
+-                        if ui.checkbox(cursor_on, "Cursor").changed() {
+-                            self.commands.push(UiCommand::SaveConfigs);
++            // Capture header card (hidden when Capture flyout drawer is expanded so Capture isn't duplicated)
++            if self.flyout != NavFlyout::Capture {
++                section_card_frame(ui).show(ui, |ui| {
++                    ui.horizontal(|ui| {
++                        ui.label(RichText::new("Capture").strong());
++                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
++                            let cursor_on =
++                                &mut self.config.default_task_settings.capture_settings.show_cursor;
++                            if ui.checkbox(cursor_on, "Cursor").changed() {
++                                self.commands.push(UiCommand::SaveConfigs);
++                            }
++                        });
++                    });
++                    ui.add_space(6.0);
++                    ui.horizontal_wrapped(|ui| {
++                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
++                        if icon_button(
++                            ui,
++                            UiIcon::Region,
++                            "Region",
++                            None,
++                            30.0,
++                            tokens.accent,
++                            tokens.accent_fg,
++                            Stroke::new(1.0, tokens.accent),
++                            true,
++                        )
++                        .clicked()
++                        {
++                            self.commands.push(UiCommand::CaptureRegion);
++                        }
++                        if secondary_capture_button(ui, UiIcon::Window, "Window").clicked() {
++                            self.commands.push(UiCommand::CaptureWindow { hwnd: None });
++                        }
++                        if secondary_capture_button(ui, UiIcon::Monitor, "Monitor").clicked() {
++                            self.commands.push(UiCommand::CaptureMonitor {
++                                monitor_index: None,
++                            });
++                        }
++                        if secondary_capture_button(ui, UiIcon::Record, "Screen recording")
++                            .clicked()
++                        {
++                            self.commands.push(UiCommand::StartScreenRecording);
++                        }
++                        if secondary_capture_button(ui, UiIcon::Gif, "GIF").clicked() {
++                            self.commands.push(UiCommand::StartScreenRecordingGif);
+                         }
+                     });
+                 });
+-                ui.add_space(6.0);
+-                ui.horizontal_wrapped(|ui| {
+-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+-                    if icon_button(
+-                        ui,
+-                        UiIcon::Region,
+-                        "Region",
+-                        None,
+-                        30.0,
+-                        tokens.accent,
+-                        tokens.accent_fg,
+-                        Stroke::new(1.0, tokens.accent),
+-                        true,
+-                    )
+-                    .clicked()
+-                    {
+-                        self.commands.push(UiCommand::CaptureRegion);
+-                    }
+-                    if secondary_capture_button(ui, UiIcon::Window, "Window").clicked() {
+-                        self.commands.push(UiCommand::CaptureWindow { hwnd: None });
+-                    }
+-                    if secondary_capture_button(ui, UiIcon::Monitor, "Monitor").clicked() {
+-                        self.commands.push(UiCommand::CaptureMonitor { monitor_index: None });
+-                    }
+-                    if secondary_capture_button(ui, UiIcon::Record, "Screen recording").clicked() {
+-                        self.commands.push(UiCommand::StartScreenRecording);
+-                    }
+-                    if secondary_capture_button(ui, UiIcon::Gif, "GIF").clicked() {
+-                        self.commands.push(UiCommand::StartScreenRecordingGif);
+-                    }
+-                });
+-            });
+ 
+-            ui.add_space(10.0);
++                ui.add_space(10.0);
++            }
+ 
+             if self.session_cards.is_empty() {
+                 // Empty state: Stohs hotkeys panel listing only allowed active shortcuts
+                 section_card_frame(ui).show(ui, |ui| {
++                    ui.set_min_width(ui.available_width());
+                     ui.heading("Stohs hotkeys");
+                     ui.add_space(4.0);
+                     ui.colored_label(
+@@ -502,7 +509,7 @@ impl MainWindowView {
+                 }
+             });
+             ui.add_space(6.0);
+-            ui.horizontal(|ui| {
++            ui.horizontal_wrapped(|ui| {
+                 if ui
+                     .checkbox(
+                         &mut self
+@@ -517,7 +524,7 @@ impl MainWindowView {
+                     self.commands.push(UiCommand::SaveConfigs);
+                 }
+                 ui.separator();
+-                ui.label("Screenshot delay (s):");
++                let delay_lbl = ui.label("Screenshot delay (s):");
+                 if ui
+                     .add(
+                         egui::DragValue::new(
+@@ -530,6 +537,7 @@ impl MainWindowView {
+                         .range(0.0..=15.0)
+                         .speed(0.5),
+                     )
++                    .labelled_by(delay_lbl.id)
+                     .changed()
+                 {
+                     self.commands.push(UiCommand::SaveConfigs);
+@@ -625,7 +633,7 @@ impl MainWindowView {
+             let srgba = [c32.r(), c32.g(), c32.b()];
+             self.picked_color_preview = srgba;
+             let hex = format!("#{:02X}{:02X}{:02X}", srgba[0], srgba[1], srgba[2]);
+-            ui.horizontal(|ui| {
++            ui.horizontal_wrapped(|ui| {
+                 ui.label(format!(
+                     "RGB: {}, {}, {}   Hex: {hex}",
+                     srgba[0], srgba[1], srgba[2]
+@@ -669,110 +677,160 @@ impl MainWindowView {
+         ui.add_space(4.0);
+ 
+         ScrollArea::vertical().show(ui, |ui| {
+-            ui.horizontal_wrapped(|ui| {
+-                for (card_id, file_name, file_path, w, h, _ts, thumb) in cards_meta {
+-                    ui.push_id(card_id, |ui| {
+-                        let is_selected = self.selected_card_id == Some(card_id);
+-                        let frame = egui::Frame::NONE
+-                            .fill(tokens.bg_card)
+-                            .stroke(Stroke::new(
+-                                if is_selected { 2.0 } else { 1.0 },
+-                                if is_selected {
+-                                    tokens.accent
+-                                } else {
+-                                    tokens.border_hairline
+-                                },
+-                            ))
+-                            .corner_radius(CornerRadius::same(8))
+-                            .inner_margin(egui::Margin::same(8));
+-
+-                        let inner = frame.show(ui, |ui| {
+-                            ui.set_width(190.0);
+-                            if let Some(ref img) = thumb {
+-                                let tex = self.card_textures.entry(card_id).or_insert_with(|| {
+-                                    ui.ctx().load_texture(
+-                                        format!("stohs_card_{card_id}"),
+-                                        Arc::new(rgba_to_color_image(img)),
+-                                        TextureOptions::LINEAR,
+-                                    )
++            let gap = 10.0;
++            let avail_w = (ui.available_width() - 4.0).max(200.0);
++            let cols = ((avail_w + gap) / (216.0 + gap)).floor().clamp(1.0, 4.0) as usize;
++            let card_outer_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
++            let card_inner_w = (card_outer_w - 20.0).max(150.0);
++            let thumb_box_h = 122.0;
++
++            for row in cards_meta.chunks(cols) {
++                ui.horizontal(|ui| {
++                    ui.spacing_mut().item_spacing.x = gap;
++                    for (card_id, file_name, file_path, w, h, _ts, thumb) in row {
++                        let card_id = *card_id;
++                        let w = *w;
++                        let h = *h;
++                        ui.push_id(card_id, |ui| {
++                            let is_selected = self.selected_card_id == Some(card_id);
++                            let frame = egui::Frame::NONE
++                                .fill(tokens.bg_card)
++                                .stroke(Stroke::new(
++                                    if is_selected { 2.0 } else { 1.0 },
++                                    if is_selected {
++                                        tokens.accent
++                                    } else {
++                                        tokens.border_hairline
++                                    },
++                                ))
++                                .corner_radius(CornerRadius::same(8))
++                                .inner_margin(egui::Margin::same(10));
++
++                            let inner = frame.show(ui, |ui| {
++                                ui.vertical(|ui| {
++                                    ui.set_width(card_inner_w);
++                                    let (stage_rect, _) = ui.allocate_exact_size(
++                                        egui::vec2(card_inner_w, thumb_box_h),
++                                        Sense::hover(),
++                                    );
++                                    ui.painter().rect(
++                                        stage_rect,
++                                        CornerRadius::same(5),
++                                        tokens.bg_nav,
++                                        Stroke::new(1.0, tokens.border_hairline),
++                                        egui::StrokeKind::Inside,
++                                    );
++                                    if let Some(img) = thumb {
++                                        let tex =
++                                            self.card_textures.entry(card_id).or_insert_with(|| {
++                                                ui.ctx().load_texture(
++                                                    format!("stohs_card_{card_id}"),
++                                                    Arc::new(rgba_to_color_image(img)),
++                                                    TextureOptions::LINEAR,
++                                                )
++                                            });
++                                        let aspect =
++                                            img.width as f32 / (img.height.max(1) as f32);
++                                        let pad = 4.0;
++                                        let max_w = (card_inner_w - pad * 2.0).max(16.0);
++                                        let max_h = (thumb_box_h - pad * 2.0).max(16.0);
++                                        let (dw, dh) = if max_w / max_h > aspect {
++                                            (max_h * aspect, max_h)
++                                        } else {
++                                            (max_w, max_w / aspect.max(0.01))
++                                        };
++                                        let img_rect = egui::Rect::from_center_size(
++                                            stage_rect.center(),
++                                            egui::vec2(dw, dh),
++                                        );
++                                        ui.painter().image(
++                                            tex.id(),
++                                            img_rect,
++                                            egui::Rect::from_min_max(
++                                                egui::pos2(0.0, 0.0),
++                                                egui::pos2(1.0, 1.0),
++                                            ),
++                                            Color32::WHITE,
++                                        );
++                                    }
++                                    ui.add_space(6.0);
++                                    ui.add(
++                                        egui::Label::new(RichText::new(file_name).strong())
++                                            .truncate(),
++                                    );
++                                    ui.colored_label(
++                                        tokens.text_secondary,
++                                        RichText::new(format!("{w} × {h}")).small(),
++                                    );
++                                    ui.add_space(4.0);
++                                    ui.horizontal_wrapped(|ui| {
++                                        ui.spacing_mut().item_spacing.x = 4.0;
++                                        if let Some(p) = file_path {
++                                            if ui.small_button("Edit").clicked() {
++                                                self.commands.push(
++                                                    UiCommand::OpenImageEditorFile(p.clone()),
++                                                );
++                                            }
++                                            if ui.small_button("Copy").clicked() {
++                                                self.commands.push(
++                                                    UiCommand::CopyImageFromFile(p.clone()),
++                                                );
++                                            }
++                                            if ui.small_button("Pin").clicked() {
++                                                self.commands
++                                                    .push(UiCommand::PinFile(p.clone()));
++                                            }
++                                        }
++                                    });
+                                 });
+-                                let aspect = img.width as f32 / (img.height.max(1) as f32);
+-                                let dw = 186.0f32.min(115.0 * aspect);
+-                                let dh = dw / aspect.max(0.01);
+-                                ui.image(egui::load::SizedTexture::new(
+-                                    tex.id(),
+-                                    egui::vec2(dw, dh),
+-                                ));
+-                            } else {
+-                                let (rect, _) =
+-                                    ui.allocate_exact_size(egui::vec2(186.0, 96.0), Sense::hover());
+-                                ui.painter().rect_filled(
+-                                    rect,
+-                                    CornerRadius::same(4),
+-                                    tokens.bg_nav,
+-                                );
++                            });
++
++                            let resp = ui.interact(
++                                inner.response.rect,
++                                ui.make_persistent_id(("card_click", card_id)),
++                                Sense::click(),
++                            );
++                            if resp.clicked() {
++                                self.selected_card_id = Some(card_id);
+                             }
+-                            ui.add_space(4.0);
+-                            ui.label(RichText::new(&file_name).strong());
+-                            ui.colored_label(tokens.text_secondary, format!("{w} x {h}"));
+-                            ui.horizontal(|ui| {
+-                                if let Some(ref p) = file_path {
+-                                    if ui.small_button("Edit").clicked() {
++                            if resp.double_clicked()
++                                && let Some(p) = file_path
++                            {
++                                self.commands.push(UiCommand::OpenFile(p.clone()));
++                            }
++                            resp.context_menu(|ui| {
++                                if let Some(p) = file_path {
++                                    if ui.button("Edit image").clicked() {
++                                        ui.close();
+                                         self.commands
+                                             .push(UiCommand::OpenImageEditorFile(p.clone()));
+                                     }
+-                                    if ui.small_button("Copy").clicked() {
+-                                        self.commands.push(UiCommand::CopyImageFromFile(p.clone()));
++                                    if ui.button("Copy image").clicked() {
++                                        ui.close();
++                                        self.commands
++                                            .push(UiCommand::CopyImageFromFile(p.clone()));
+                                     }
+-                                    if ui.small_button("Pin").clicked() {
+-                                        self.commands.push(UiCommand::PinFile(p.clone()));
++                                    if ui.button("Copy file").clicked() {
++                                        ui.close();
++                                        self.commands
++                                            .push(UiCommand::CopyFileToClipboard(p.clone()));
++                                    }
++                                    if ui.button("Open folder").clicked() {
++                                        ui.close();
++                                        self.commands
++                                            .push(UiCommand::OpenFolderForFile(p.clone()));
+                                     }
+                                 }
+-                            });
+-                        });
+-
+-                        let resp = ui.interact(
+-                            inner.response.rect,
+-                            ui.make_persistent_id(("card_click", card_id)),
+-                            Sense::click(),
+-                        );
+-                        if resp.clicked() {
+-                            self.selected_card_id = Some(card_id);
+-                        }
+-                        if resp.double_clicked()
+-                            && let Some(ref p) = file_path
+-                        {
+-                            self.commands.push(UiCommand::OpenFile(p.clone()));
+-                        }
+-                        resp.context_menu(|ui| {
+-                            if let Some(ref p) = file_path {
+-                                if ui.button("Edit image").clicked() {
+-                                    ui.close();
+-                                    self.commands
+-                                        .push(UiCommand::OpenImageEditorFile(p.clone()));
+-                                }
+-                                if ui.button("Copy image").clicked() {
+-                                    ui.close();
+-                                    self.commands.push(UiCommand::CopyImageFromFile(p.clone()));
+-                                }
+-                                if ui.button("Copy file").clicked() {
+-                                    ui.close();
+-                                    self.commands
+-                                        .push(UiCommand::CopyFileToClipboard(p.clone()));
+-                                }
+-                                if ui.button("Open folder").clicked() {
++                                if ui.button("Remove from list").clicked() {
+                                     ui.close();
+-                                    self.commands.push(UiCommand::OpenFolderForFile(p.clone()));
++                                    self.commands.push(UiCommand::RemoveSessionCard(card_id));
+                                 }
+-                            }
+-                            if ui.button("Remove from list").clicked() {
+-                                ui.close();
+-                                self.commands.push(UiCommand::RemoveSessionCard(card_id));
+-                            }
++                            });
+                         });
+-                    });
+-                }
+-            });
++                    }
++                });
++                ui.add_space(gap);
++            }
+         });
+     }
+ }
+diff --git a/rust/crates/stohs-ui/src/settings.rs b/rust/crates/stohs-ui/src/settings.rs
+index 4d60e06e60cce8cc185860c2d44a8eee02470441..a50790d58ee9f67ed2a91f94fb74a31476dd20bc 100644
+--- a/rust/crates/stohs-ui/src/settings.rs
++++ b/rust/crates/stohs-ui/src/settings.rs
+@@ -52,7 +52,7 @@ pub fn show_application_settings(
+         });
+         ui.separator();
+ 
+-        ui.horizontal(|ui| {
++        ui.horizontal_wrapped(|ui| {
+             ui.selectable_value(tab, AppSettingsTab::General, "General");
+             ui.selectable_value(tab, AppSettingsTab::Paths, "Paths");
+             ui.selectable_value(tab, AppSettingsTab::Advanced, "Advanced");
+@@ -60,7 +60,8 @@ pub fn show_application_settings(
+         ui.separator();
+ 
+         ScrollArea::vertical()
+-            .max_height(430.0)
++            .max_height((ui.available_height() - 8.0).max(160.0))
++            .auto_shrink([false, false])
+             .show(ui, |ui| match tab {
+                 AppSettingsTab::General => {
+                     let mut dark = config.theme_options.use_dark_theme;
+@@ -125,23 +126,21 @@ pub fn show_application_settings(
+                         &mut config.use_custom_screenshots_path,
+                         "Use custom screenshots folder",
+                     );
+-                    ui.horizontal(|ui| {
+-                        let lbl = ui.label("Folder:");
+-                        ui.add_enabled(
+-                            config.use_custom_screenshots_path,
+-                            egui::TextEdit::singleline(&mut config.custom_screenshots_path)
+-                                .desired_width(320.0),
+-                        )
+-                        .labelled_by(lbl.id);
+-                    });
+-                    ui.horizontal(|ui| {
+-                        let lbl = ui.label("Subfolder pattern:");
+-                        ui.add(
+-                            egui::TextEdit::singleline(&mut config.save_image_sub_folder_pattern)
+-                                .desired_width(240.0),
+-                        )
+-                        .labelled_by(lbl.id);
+-                    });
++                    ui.add_space(4.0);
++                    let folder_lbl = ui.label("Folder:");
++                    ui.add_enabled(
++                        config.use_custom_screenshots_path,
++                        egui::TextEdit::singleline(&mut config.custom_screenshots_path)
++                            .desired_width((ui.available_width() - 8.0).clamp(160.0, 420.0)),
++                    )
++                    .labelled_by(folder_lbl.id);
++                    ui.add_space(4.0);
++                    let sub_lbl = ui.label("Subfolder pattern:");
++                    ui.add(
++                        egui::TextEdit::singleline(&mut config.save_image_sub_folder_pattern)
++                            .desired_width((ui.available_width() - 8.0).clamp(160.0, 320.0)),
++                    )
++                    .labelled_by(sub_lbl.id);
+                     ui.colored_label(
+                         tokens.text_secondary,
+                         "Tokens like %y-%mo expand safely inside the screenshots folder.",
+@@ -194,7 +193,7 @@ pub fn show_task_settings(
+         });
+         ui.separator();
+ 
+-        ui.horizontal(|ui| {
++        ui.horizontal_wrapped(|ui| {
+             ui.selectable_value(tab, TaskSettingsTab::General, "General & Notifications");
+             ui.selectable_value(tab, TaskSettingsTab::Image, "Image");
+             ui.selectable_value(tab, TaskSettingsTab::FileNaming, "File naming");
+@@ -204,8 +203,11 @@ pub fn show_task_settings(
+         ui.separator();
+ 
+         ScrollArea::vertical()
+-            .max_height(430.0)
+-            .show(ui, |ui| match tab {
++            .max_height((ui.available_height() - 8.0).max(160.0))
++            .auto_shrink([false, false])
++            .show(ui, |ui| {
++                ui.spacing_mut().slider_width = (ui.available_width() * 0.42).clamp(110.0, 220.0);
++                match tab {
+                 TaskSettingsTab::General => {
+                     ui.checkbox(
+                         &mut task.general_settings.play_sound_after_capture,
+@@ -350,26 +352,22 @@ pub fn show_task_settings(
+                         });
+                 }
+                 TaskSettingsTab::FileNaming => {
+-                    ui.horizontal(|ui| {
+-                        let lbl = ui.label("Pattern:");
+-                        ui.add(
+-                            egui::TextEdit::singleline(
+-                                &mut task.upload_settings.name_format_pattern,
+-                            )
+-                            .desired_width(280.0),
+-                        )
+-                        .labelled_by(lbl.id);
+-                    });
+-                    ui.horizontal(|ui| {
+-                        let lbl = ui.label("Active window pattern:");
+-                        ui.add(
+-                            egui::TextEdit::singleline(
+-                                &mut task.upload_settings.name_format_pattern_active_window,
+-                            )
+-                            .desired_width(280.0),
++                    let field_w = (ui.available_width() - 8.0).clamp(160.0, 360.0);
++                    let pat_lbl = ui.label("Pattern:");
++                    ui.add(
++                        egui::TextEdit::singleline(&mut task.upload_settings.name_format_pattern)
++                            .desired_width(field_w),
++                    )
++                    .labelled_by(pat_lbl.id);
++                    ui.add_space(4.0);
++                    let win_lbl = ui.label("Active window pattern:");
++                    ui.add(
++                        egui::TextEdit::singleline(
++                            &mut task.upload_settings.name_format_pattern_active_window,
+                         )
+-                        .labelled_by(lbl.id);
+-                    });
++                        .desired_width(field_w),
++                    )
++                    .labelled_by(win_lbl.id);
+                     let mut preview_ctx = NameContext {
+                         window_title: Some("Notepad".to_string()),
+                         process_name: Some("notepad".to_string()),
+@@ -429,6 +427,7 @@ pub fn show_task_settings(
+                             .text("Magnifier grid cells"),
+                     );
+                 }
++                }
+             });
+     });
+ 
+diff --git a/rust/crates/stohs-ui/src/theme.rs b/rust/crates/stohs-ui/src/theme.rs
+index 73258d97f11fc5b8a5d2a4877156f7ca141b5077..39a279acce374bf16769599b0eb6d412c7c7df74 100644
+--- a/rust/crates/stohs-ui/src/theme.rs
++++ b/rust/crates/stohs-ui/src/theme.rs
+@@ -78,7 +78,9 @@ pub fn apply_stohs_theme(ctx: &Context, dark: bool) {
+     visuals.window_fill = tokens.bg_card;
+     visuals.faint_bg_color = tokens.bg_nav;
+     visuals.extreme_bg_color = tokens.bg_input;
+-    visuals.override_text_color = Some(tokens.text_primary);
++    // Leave `override_text_color` as `None` so selected tabs / `selectable_value` honor
++    // `visuals.selection.stroke.color` (white on blue accent) instead of forcing dark text.
++    visuals.override_text_color = None;
+     visuals.error_fg_color = tokens.danger;
+ 
+     visuals.selection.bg_fill = tokens.accent;
+@@ -115,12 +117,23 @@ pub fn apply_stohs_theme(ctx: &Context, dark: bool) {
+     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, tokens.text_primary);
+     visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+ 
+-    visuals.widgets.active.bg_fill = tokens.accent;
+-    visuals.widgets.active.weak_bg_fill = tokens.accent;
++    visuals.widgets.active.bg_fill = if dark {
++        Color32::from_rgb(35, 76, 118)
++    } else {
++        Color32::from_rgb(208, 224, 245)
++    };
++    visuals.widgets.active.weak_bg_fill = visuals.widgets.active.bg_fill;
+     visuals.widgets.active.bg_stroke = Stroke::new(1.0, tokens.accent);
+-    visuals.widgets.active.fg_stroke = Stroke::new(1.5, tokens.accent_fg);
++    // NOTE: In egui, `Visuals::strong_text_color()` returns `widgets.active.fg_stroke.color`.
++    // Keep this `tokens.text_primary` so `.strong()` headings/labels stay high-contrast in Light mode.
++    visuals.widgets.active.fg_stroke = Stroke::new(1.5, tokens.text_primary);
+     visuals.widgets.active.corner_radius = CornerRadius::same(6);
+ 
++    ctx.set_theme(if dark {
++        egui::Theme::Dark
++    } else {
++        egui::Theme::Light
++    });
+     ctx.set_visuals(visuals);
+ 
+     ctx.all_styles_mut(|style| {
+diff --git a/rust/crates/stohs-ui/tests/ui_kittest.rs b/rust/crates/stohs-ui/tests/ui_kittest.rs
+index f677cff3b2797b68cebd940a56130b1180e6f5e0..5145259e35ccf11a3c520cd2bef9947fb92e4c7b 100644
+--- a/rust/crates/stohs-ui/tests/ui_kittest.rs
++++ b/rust/crates/stohs-ui/tests/ui_kittest.rs
+@@ -251,3 +251,48 @@ fn settings_hotkeys_history_and_about_render_at_compact_size() {
+         );
+     }
+ }
++
++#[test]
++fn light_theme_strong_text_is_dark_and_capture_flyout_does_not_duplicate_header() {
++    let mut harness = build_main_harness(false);
++    {
++        let st = harness.state_mut();
++        for i in 1..=4 {
++            st.push_capture_card(RecentCaptureCard {
++                card_id: i,
++                history_id: Some(i as i64),
++                file_name: format!("capture_sample_{i}.png"),
++                file_path: Some(format!("capture_sample_{i}.png").into()),
++                width: 787,
++                height: 640,
++                timestamp: "09:00".to_string(),
++                thumbnail: RgbaImage::new(120, 80).ok(),
++            });
++        }
++    }
++    harness.run();
++
++    // Strong text in Light theme MUST be dark high-contrast, never white-on-white.
++    let strong_col = harness
++        .ctx
++        .style_of(egui::Theme::Light)
++        .visuals
++        .strong_text_color();
++    assert!(
++        strong_col.r() < 80 && strong_col.g() < 80 && strong_col.b() < 80,
++        "Light theme strong_text_color must be dark, got {strong_col:?}"
++    );
++
++    // Expanding the Capture nav flyout must hide the duplicate compact Capture header card.
++    harness
++        .get_by_role_and_label(egui::accesskit::Role::Button, "Capture")
++        .click();
++    harness.run();
++    assert!(harness.query_by_label("Region capture").is_some());
++    assert!(
++        harness.query_by_label("Region").is_none(),
++        "compact Region button must not duplicate the open Capture menu flyout"
++    );
++    assert!(harness.query_by_label("capture_sample_1.png").is_some());
++    assert!(harness.query_by_label("capture_sample_4.png").is_some());
++}
+diff --git a/rust/crates/stohs-win32/src/autostart.rs b/rust/crates/stohs-win32/src/autostart.rs
+index ab090190c97d0da9b6d53ee8d10b10597049ae34..1927b39fe8764beeffa13713ce04032375a6aa1b 100644
+--- a/rust/crates/stohs-win32/src/autostart.rs
++++ b/rust/crates/stohs-win32/src/autostart.rs
+@@ -91,6 +91,11 @@ pub fn set_autostart(enabled: bool, exe_path: &Path) -> Win32Result<()> {
+                 detail: set_res.to_hresult().message(),
+             });
+         }
++        if let Some(lnk) = legacy_startup_link()
++            && lnk.exists()
++        {
++            let _ = std::fs::remove_file(lnk);
++        }
+     } else {
+         let mut hkey = HKEY::default();
+         // SAFETY: Opens HKCU Run key to delete `"Stohs"` if present.
+diff --git a/rust/crates/stohs-win32/src/d3d11_host.rs b/rust/crates/stohs-win32/src/d3d11_host.rs
+index 8966d14467fb0e8d0bfa4e7806a88e5f8ab9d8ee..484d190bf8251ac37ee1118fd5b340e532824f79 100644
+--- a/rust/crates/stohs-win32/src/d3d11_host.rs
++++ b/rust/crates/stohs-win32/src/d3d11_host.rs
+@@ -1071,9 +1071,39 @@ impl EguiD3D11Window {
+             }
+         }
+ 
+-        // SAFETY: Queries monitor DPI for this HWND.
++        // SAFETY: Queries monitor DPI for this HWND and scales logical DIP dimensions to physical pixels.
+         let dpi = unsafe { GetDpiForWindow(hwnd) };
+         let dpi_scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
++        if (dpi_scale - 1.0).abs() > 0.01 {
++            let phys_w = ((options.width.max(320) as f32) * dpi_scale).round() as i32;
++            let phys_h = ((options.height.max(240) as f32) * dpi_scale).round() as i32;
++            let screen_w = unsafe { GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN) };
++            let screen_h = unsafe { GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN) };
++            let clamped_w = if screen_w > 0 {
++                phys_w.min((screen_w as f32 * 0.92) as i32)
++            } else {
++                phys_w
++            };
++            let clamped_h = if screen_h > 0 {
++                phys_h.min((screen_h as f32 * 0.88) as i32)
++            } else {
++                phys_h
++            };
++            // SAFETY: Resizes initially hidden HWND to DPI-appropriate physical dimensions.
++            unsafe {
++                let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
++                    hwnd,
++                    None,
++                    0,
++                    0,
++                    clamped_w,
++                    clamped_h,
++                    windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE
++                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER
++                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
++                );
++            }
++        }
+ 
+         let ctx = Context::default();
+         install_windows_system_fonts(&ctx);
