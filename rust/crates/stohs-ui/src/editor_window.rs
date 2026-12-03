@@ -327,9 +327,26 @@ impl EditorView {
                     self.session.active_tool,
                     EditorTool::Text | EditorTool::SpeechBalloon
                 ) {
-                    let lbl = ui.label("Text:");
-                    ui.add(egui::TextEdit::singleline(&mut self.text_draft).desired_width(110.0))
-                        .labelled_by(lbl.id);
+                    let lbl = ui.label("Text");
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.text_draft)
+                            .desired_width(145.0)
+                            .desired_rows(2),
+                    )
+                    .labelled_by(lbl.id);
+                    let size = ui.add(
+                        egui::DragValue::new(&mut self.session.default_style.font_size)
+                            .range(6.0..=256.0)
+                            .suffix(" px"),
+                    );
+                    if size.changed() {
+                        let font_size = self.session.default_style.font_size;
+                        if self.session.update_selected_annotation(|annotation| {
+                            annotation.style.font_size = font_size
+                        }) {
+                            self.mark_dirty();
+                        }
+                    }
                 } else if self.session.active_tool == EditorTool::Arrow {
                     ComboBox::from_label("Arrow")
                         .selected_text(format!("{:?}", self.session.default_style.arrow_style))

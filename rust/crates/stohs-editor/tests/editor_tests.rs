@@ -765,3 +765,41 @@ fn cut_out_joins_both_sides_and_undo_restores_canvas_and_annotations() {
     assert_eq!(session.base_image().height, 7);
     assert_eq!(session.annotations.len(), 1);
 }
+
+#[test]
+fn text_exports_vietnamese_accents_and_line_breaks() {
+    let base = solid_image(220, 100, 0, 0, 0);
+    let style = AnnotationStyle {
+        stroke_color: ColorRgba::TRANSPARENT,
+        ..AnnotationStyle::default()
+    };
+    let render = |text: &str| {
+        let mut session = EditorSession::new(base.clone());
+        session.add_annotation(
+            AnnotationKind::Text {
+                rect: Rect2f::new(10.0, 5.0, 200.0, 90.0),
+                text: text.to_owned(),
+            },
+            Some(style.clone()),
+        );
+        render_flattened(&session).unwrap()
+    };
+    let accented = render("Tiếng Việt\nDòng hai");
+    let ascii = render("Tieng Viet\nDong hai");
+    assert_ne!(accented.pixels, base.pixels);
+    assert_ne!(accented.pixels, ascii.pixels);
+    let stride = accented.width as usize * 4;
+    let ink_rows: Vec<_> = accented
+        .pixels
+        .chunks_exact(stride)
+        .enumerate()
+        .filter_map(|(y, row)| {
+            row.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[0] > 128)
+                .then_some(y)
+        })
+        .collect();
+    assert!(ink_rows.windows(2).any(|rows| rows[1] - rows[0] > 2));
+}

@@ -1,5 +1,16 @@
 //! Deterministic CPU rasterizer (`tiny-skia`) for flattening annotations, effects, crop, and beautify.
 
+use std::cell::RefCell;
+
+use parley::{
+    Alignment, AlignmentOptions, FontContext, GenericFamily, LayoutContext, PositionedLayoutItem,
+    StyleProperty,
+};
+use skrifa::{
+    FontRef, GlyphId, MetadataProvider,
+    instance::Size,
+    outline::{DrawSettings, OutlinePen},
+};
 use stohs_core::image_io::RgbaImage;
 use tiny_skia::{
     BlendMode, Color, FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap,
@@ -645,13 +656,7 @@ fn draw_step(pixmap: &mut Pixmap, ann: &Annotation, center: Point2f, radius: f32
         );
     }
     let label = ann.style.step_type.format(number);
-    draw_bitmap_text_centered(
-        pixmap,
-        &label,
-        center,
-        ann.style.text_color,
-        (radius * 0.14).max(1.0),
-    );
+    draw_text(pixmap, &label, r, ann.style.text_color, radius * 1.2);
 }
 
 fn draw_speech_tail(pixmap: &mut Pixmap, ann: &Annotation, rect: Rect2f, tail: Point2f) {
@@ -703,9 +708,7 @@ fn draw_text_box(
         }
         draw_rect(pixmap, &style, r);
     }
-    let center = Point2f::new(r.x + r.width * 0.5, r.y + r.height * 0.5);
-    let scale = (ann.style.font_size / 12.0).clamp(1.0, 6.0);
-    draw_bitmap_text_centered(pixmap, text, center, ann.style.text_color, scale);
+    draw_text(pixmap, text, r, ann.style.text_color, ann.style.font_size);
 }
 
 fn draw_overlay_image(pixmap: &mut Pixmap, rect: Rect2f, width: u32, height: u32, rgba: &[u8]) {
@@ -800,69 +803,100 @@ pub fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<Rgb
     pixmap_to_rgba(&canvas)
 }
 
-// Built-in minimal 5x7 ASCII bitmap glyphs so step numbers & basic labels always render
-// deterministically even in headless environments without external system fonts.
-fn draw_bitmap_text_centered(
-    pixmap: &mut Pixmap,
-    text: &str,
-    center: Point2f,
-    color: ColorRgba,
-    scale: f32,
-) {
-    if text.is_empty() || color.a == 0 {
+thread_local! {
+    static TEXT_CONTEXT: RefCell<(FontContext, LayoutContext<()>)> = RefCell::new(Default::default());
+}
+
+fn draw_text(pixmap: &mut Pixmap, text: &str, rect: Rect2f, color: ColorRgba, size: f32) {
+    if text.is_empty() || color.a == 0 || rect.width < 1.0 || rect.height < 1.0 {
         return;
     }
-    let s = scale.round().clamp(1.0, 8.0) as i32;
-    let char_w = 6 * s;
-    let total_w = (text.chars().count() as i32) * char_w;
-    let start_x = center.x.round() as i32 - total_w / 2;
-    let start_y = center.y.round() as i32 - (7 * s) / 2;
+    let left = rect.x.floor().max(0.0) as u32;
+    let top = rect.y.floor().max(0.0) as u32;
+    let right = ((rect.x + rect.width).ceil() as u32).min(pixmap.width());
+    let bottom = ((rect.y + rect.height).ceil() as u32).min(pixmap.height());
+    let Some(mut clip) = Pixmap::new(right.saturating_sub(left), bottom.saturating_sub(top)) else {
+        return;
+    };
 
+    let layout = TEXT_CONTEXT.with_borrow_mut(|(fonts, context)| {
+        let mut builder = context.ranged_builder(fonts, text, 1.0, false);
+        builder.push_default(GenericFamily::SystemUi);
+        builder.push_default(StyleProperty::FontSize(size.clamp(6.0, 256.0)));
+        let mut layout = builder.build(text);
+        layout.set_alignment(Alignment::Center, AlignmentOptions::default());
+        layout.break_all_lines(Some(rect.width));
+        layout
+    });
+    let origin_x = rect.x - left as f32;
+    let origin_y = rect.y - top as f32 + ((rect.height - layout.height()) * 0.5).max(0.0);
     let mut paint = Paint::default();
     paint.set_color(skia_color(color));
-    for (ci, ch) in text.chars().enumerate() {
-        let rows = glyph_5x7(ch);
-        let gx = start_x + (ci as i32) * char_w;
-        for (ry, bits) in rows.iter().enumerate() {
-            for rx in 0..5 {
-                if (bits >> (4 - rx)) & 1 == 1 {
-                    let px = (gx + rx * s) as f32;
-                    let py = (start_y + (ry as i32) * s) as f32;
-                    if let Some(rect) = tiny_skia::Rect::from_xywh(px, py, s as f32, s as f32) {
-                        pixmap.fill_rect(rect, &paint, Transform::identity(), None);
-                    }
+    paint.anti_alias = true;
+
+    for line in layout.lines() {
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(glyphs) = item else {
+                continue;
+            };
+            let run = glyphs.run();
+            let font = run.font();
+            let Ok(face) = FontRef::from_index(font.data.as_ref(), font.index) else {
+                continue;
+            };
+            let outlines = face.outline_glyphs();
+            let coords: Vec<_> = run
+                .normalized_coords()
+                .iter()
+                .map(|coord| skrifa::instance::NormalizedCoord::from_bits(coord.to_bits()))
+                .collect();
+            for glyph in glyphs.positioned_glyphs() {
+                let Some(outline) = outlines.get(GlyphId::new(glyph.id)) else {
+                    continue;
+                };
+                let mut pen = GlyphPath(PathBuilder::new());
+                let settings =
+                    DrawSettings::unhinted(Size::new(run.font_size()), coords.as_slice());
+                if outline.draw(settings, &mut pen).is_ok()
+                    && let Some(path) = pen.0.finish()
+                {
+                    clip.fill_path(
+                        &path,
+                        &paint,
+                        FillRule::Winding,
+                        Transform::from_translate(origin_x + glyph.x, origin_y + glyph.y),
+                        None,
+                    );
                 }
             }
         }
     }
+    pixmap.draw_pixmap(
+        left as i32,
+        top as i32,
+        clip.as_ref(),
+        &tiny_skia::PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
 }
 
-fn glyph_5x7(ch: char) -> [u8; 7] {
-    match ch.to_ascii_uppercase() {
-        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
-        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
-        '2' => [0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F],
-        '3' => [0x1F, 0x02, 0x04, 0x06, 0x01, 0x11, 0x0E],
-        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
-        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
-        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
-        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
-        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
-        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
-        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
-        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
-        'D' => [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
-        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
-        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
-        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
-        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
-        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
-        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
-        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
-        ' ' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
-        _ => [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F],
+struct GlyphPath(PathBuilder);
+
+impl OutlinePen for GlyphPath {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, -y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, -y);
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0.quad_to(cx, -cy, x, -y);
+    }
+    fn curve_to(&mut self, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) {
+        self.0.cubic_to(c1x, -c1y, c2x, -c2y, x, -y);
+    }
+    fn close(&mut self) {
+        self.0.close();
     }
 }

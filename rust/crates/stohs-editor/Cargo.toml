@@ -8,7 +8,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+parley = "0.14"
 serde.workspace = true
+skrifa = "0.49"
 stohs-core = { path = "../stohs-core", default-features = false }
 thiserror.workspace = true
 tiny-skia.workspace = true
