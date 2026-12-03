@@ -15,6 +15,7 @@ pub enum UiCommand {
     StartScreenRecordingGif,
     ScrollingCapture,
     OpenImageEditorEmpty,
+    OpenImageEditorClipboard,
     OpenImageEditorFile(PathBuf),
     OpenScreenColorPicker,
     OpenColorPickerDialog,

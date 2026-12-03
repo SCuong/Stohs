@@ -16,7 +16,10 @@ pub enum CoreError {
     #[error("PNG encoding/decoding error: {0}")]
     Png(String),
 
-    #[error("JPEG encoding error: {0}")]
+    #[error("Unable to decode image: {0}")]
+    ImageDecode(String),
+
+    #[error("JPEG codec error: {0}")]
     Jpeg(String),
 
     #[error("Invalid image dimensions {width}x{height}: {reason}")]

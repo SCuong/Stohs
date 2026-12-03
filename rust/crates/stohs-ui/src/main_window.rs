@@ -590,6 +590,10 @@ impl MainWindowView {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::OpenImageEditorEmpty);
                 }
+                if ui.button("Edit image from clipboard").clicked() {
+                    self.flyout = NavFlyout::None;
+                    self.commands.push(UiCommand::OpenImageEditorClipboard);
+                }
                 if ui.button("Screen color picker").clicked() {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::OpenScreenColorPicker);

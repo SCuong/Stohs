@@ -559,6 +559,33 @@ proptest! {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn image_by_signature_preserves_png_alpha_and_jpeg_orientation() {
+    use stohs_core::image_io::{decode_image, decode_image_file};
+
+    let dir = TempDir::new().unwrap();
+    let fixture = RgbaImage::from_rgba(64, 48, [20_u8, 75, 160, 111].repeat(64 * 48)).unwrap();
+    let png = encode_png(&fixture, PngBitDepth::Bit32, 3).unwrap();
+    assert_eq!(decode_image(&png).unwrap(), fixture);
+
+    let jpeg = encode_jpeg(&fixture, 90).unwrap();
+    let path = dir.path().join("photo bytes.png");
+    std::fs::write(&path, &jpeg).unwrap();
+    let decoded = decode_image_file(&path).unwrap();
+    assert_eq!((decoded.width, decoded.height), (64, 48));
+    assert_eq!(decoded.pixels[3], 255);
+
+    let app1 = b"\xff\xe1\x00\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+    let mut rotated = jpeg[..2].to_vec();
+    rotated.extend_from_slice(app1);
+    rotated.extend_from_slice(&jpeg[2..]);
+    let decoded = decode_image(&rotated).unwrap();
+    assert_eq!((decoded.width, decoded.height), (48, 64));
+
+    assert!(decode_image(&jpeg[..10]).is_err());
+    assert!(decode_image_file(&dir.path().join("missing.jpg")).is_err());
+}
+
+#[test]
 fn image_io_png_jpeg_bmp_dib_and_auto_jpeg() {
     let mut img = RgbaImage::new(64, 48).unwrap();
     for y in 0..48 {

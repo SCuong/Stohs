@@ -1,6 +1,9 @@
 //! Checked image buffer representation, PNG/JPEG/BMP encoding, Auto-JPEG, and DIB conversion.
 
-use std::io::Cursor;
+use std::fs::File;
+use std::io::{Cursor, Read};
+
+use image::ImageDecoder;
 use std::path::Path;
 
 use crate::config::{BmpBitDepth, ImageFormat, PngBitDepth, TaskSettingsImage};
@@ -338,9 +341,56 @@ pub fn encode_png(
     Ok(out)
 }
 
+pub fn decode_image_file(path: &Path) -> CoreResult<RgbaImage> {
+    let meta = path.metadata()?;
+    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {
+        return Err(CoreError::ImageDecode(
+            "Expected a regular image file up to 256 MiB".into(),
+        ));
+    }
+    let mut data = Vec::new();
+    File::open(path)?
+        .take(MAX_IMAGE_BYTES as u64 + 1)
+        .read_to_end(&mut data)?;
+    decode_image(&data)
+}
+
+pub fn decode_image(bytes: &[u8]) -> CoreResult<RgbaImage> {
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(CoreError::ImageDecode(
+            "The image file exceeds 256 MiB".into(),
+        ));
+    }
+    let format = image::guess_format(bytes).map_err(|e| CoreError::ImageDecode(e.to_string()))?;
+    if format == image::ImageFormat::Png {
+        return decode_png(bytes);
+    }
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIM);
+    limits.max_image_height = Some(MAX_IMAGE_DIM);
+    limits.max_alloc = Some(MAX_IMAGE_BYTES as u64);
+    reader.limits(limits);
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|e| CoreError::ImageDecode(e.to_string()))?;
+    let (width, height) = decoder.dimensions();
+    checked_rgba_len(width, height)?;
+    let orientation = decoder
+        .orientation()
+        .map_err(|e| CoreError::ImageDecode(e.to_string()))?;
+    let mut decoded = image::DynamicImage::from_decoder(decoder)
+        .map_err(|e| CoreError::ImageDecode(e.to_string()))?;
+    decoded.apply_orientation(orientation);
+    let rgba = decoded.into_rgba8();
+    RgbaImage::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
+}
+
 pub fn decode_png(bytes: &[u8]) -> CoreResult<RgbaImage> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    decoder.set_transformations(
+        png::Transformations::EXPAND | png::Transformations::ALPHA | png::Transformations::STRIP_16,
+    );
     let mut reader = decoder
         .read_info()
         .map_err(|e| CoreError::Png(e.to_string()))?;

@@ -12,7 +12,7 @@ use stohs_core::cli::{CliCommand, CliOptions};
 use stohs_core::config::{AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig};
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
-use stohs_core::image_io::decode_png;
+use stohs_core::image_io::decode_image_file;
 use stohs_core::logging;
 use stohs_core::paths::{AppPaths, PathResolutionInput};
 use stohs_ui::{
@@ -45,8 +45,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::PCWSTR;
 
 use crate::pipeline::{
-    PipelineEnv, effective_screenshots_root, execute_capture_job, open_in_shell,
-    open_standalone_editor,
+    EditorSource, PipelineEnv, effective_screenshots_root, execute_capture_job, open_in_shell,
+    open_standalone_editor, show_image_open_error,
 };
 
 const CTRL_CLASS: &str = "StohsHiddenControllerWindow";
@@ -619,7 +619,9 @@ fn handle_cli_command(
                 )
             };
             open_standalone_editor(
-                file_path.as_deref().map(Path::new),
+                file_path.as_deref().map_or(EditorSource::Empty, |path| {
+                    EditorSource::File(Path::new(path))
+                }),
                 ctrl_hwnd,
                 dark,
                 paths,
@@ -859,7 +861,14 @@ fn handle_ui_command(
             refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
             main_win.request_repaint();
         }
-        UiCommand::OpenImageEditorEmpty => {
+        UiCommand::OpenImageEditorEmpty
+        | UiCommand::OpenImageEditorClipboard
+        | UiCommand::OpenImageEditorFile(_) => {
+            let source = match &cmd {
+                UiCommand::OpenImageEditorFile(p) => EditorSource::File(p),
+                UiCommand::OpenImageEditorClipboard => EditorSource::Clipboard,
+                _ => EditorSource::Empty,
+            };
             let (dark, mut cfg) = {
                 let st = bridge.borrow();
                 (
@@ -867,18 +876,7 @@ fn handle_ui_command(
                     st.view.config.clone(),
                 )
             };
-            open_standalone_editor(None, ctrl_hwnd, dark, paths, &mut cfg);
-            bridge.borrow_mut().view.config = cfg;
-        }
-        UiCommand::OpenImageEditorFile(p) => {
-            let (dark, mut cfg) = {
-                let st = bridge.borrow();
-                (
-                    st.view.config.theme_options.use_dark_theme,
-                    st.view.config.clone(),
-                )
-            };
-            open_standalone_editor(Some(&p), ctrl_hwnd, dark, paths, &mut cfg);
+            open_standalone_editor(source, ctrl_hwnd, dark, paths, &mut cfg);
             bridge.borrow_mut().view.config = cfg;
         }
         UiCommand::PinFromClipboard => {
@@ -886,13 +884,12 @@ fn handle_ui_command(
                 let _ = show_pin_window(img, PinWindowOptions::default());
             }
         }
-        UiCommand::PinFile(p) => {
-            if let Ok(bytes) = std::fs::read(&p)
-                && let Ok(img) = decode_png(&bytes)
-            {
+        UiCommand::PinFile(p) => match decode_image_file(&p) {
+            Ok(img) => {
                 let _ = show_pin_window(img, PinWindowOptions::default());
             }
-        }
+            Err(err) => show_image_open_error(ctrl_hwnd, &err.to_string()),
+        },
         UiCommand::OpenScreenshotsFolder => {
             let root = {
                 let st = bridge.borrow();
@@ -907,10 +904,8 @@ fn handle_ui_command(
         }
         UiCommand::OpenFile(p) => open_in_shell(&p),
         UiCommand::OpenFolderForFile(p) => open_in_shell(p.parent().unwrap_or(&p)),
-        UiCommand::CopyImageFromFile(p) => {
-            if let Ok(bytes) = std::fs::read(&p)
-                && let Ok(img) = decode_png(&bytes)
-            {
+        UiCommand::CopyImageFromFile(p) => match decode_image_file(&p) {
+            Ok(img) => {
                 let st = bridge.borrow();
                 let _ = set_clipboard_image(
                     ctrl_hwnd,
@@ -919,7 +914,8 @@ fn handle_ui_command(
                     st.view.config.use_alternative_clipboard_copy_image,
                 );
             }
-        }
+            Err(err) => show_image_open_error(ctrl_hwnd, &err.to_string()),
+        },
         UiCommand::CopyFileToClipboard(p) => {
             let _ = set_clipboard_file_drop(ctrl_hwnd, &p);
         }

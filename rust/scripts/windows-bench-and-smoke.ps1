@@ -198,8 +198,8 @@ function Invoke-UiaByName($MainWin, [string]$TargetName) {
     return $false
 }
 
-function Set-SentinelClipboard {
-    $bmp = New-Object System.Drawing.Bitmap 64, 48
+function Set-SentinelClipboard([int]$Width = 64, [int]$Height = 48) {
+    $bmp = New-Object System.Drawing.Bitmap $Width, $Height
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     try {
         $g.Clear([System.Drawing.Color]::FromArgb(255, 17, 99, 201))
@@ -739,11 +739,70 @@ function Test-ImportedHistorySearch([string]$RestoreExe, [string]$RestoreRoot) {
     }
 }
 
+function Test-EditorSource {
+    foreach ($format in @('Png', 'Jpeg', 'Missing')) {
+        $path = Join-Path $WorkRoot ("selected image." + $format.ToLowerInvariant())
+        if ($format -ne 'Missing') {
+            $fixture = New-Object System.Drawing.Bitmap 64, 48
+            $graphics = [System.Drawing.Graphics]::FromImage($fixture)
+            try {
+                $graphics.Clear([System.Drawing.Color]::DarkSlateGray)
+                $graphics.FillRectangle([System.Drawing.Brushes]::DeepSkyBlue, 8, 8, 30, 20)
+                $encoding = if ($format -eq 'Png') { [System.Drawing.Imaging.ImageFormat]::Png } else { [System.Drawing.Imaging.ImageFormat]::Jpeg }
+                $fixture.Save($path, $encoding)
+            } finally {
+                $graphics.Dispose()
+                $fixture.Dispose()
+            }
+        }
+        $sentinel = Set-SentinelClipboard 23 17
+        $editorArgs = @('-Sandbox', '-ImageEditor', ('"' + $path + '"'))
+        $process = Start-Process -FilePath $stagedExe -ArgumentList $editorArgs -WorkingDirectory $WorkRoot -PassThru
+        $passed = $false
+        $detail = 'Could not verify the editor and clipboard outcome'
+        try {
+            if ($format -eq 'Missing') {
+                $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Could not open image' -TimeoutMs 8000
+                $passed = $null -ne $errorWindow -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
+                $detail = "FileErrorVisible=$($null -ne $errorWindow) SentinelUnchanged=$($sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber())"
+            } else {
+                $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 8000
+                if ($editor) {
+                    for ($attempt = 0; $attempt -lt 30 -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber(); $attempt++) {
+                        $null = Invoke-UiaByName $editor 'Copy image'
+                        Start-Sleep -Milliseconds 100
+                    }
+                    $copied = [System.Windows.Forms.Clipboard]::GetImage()
+                    if ($copied) {
+                        try {
+                            $passed = $copied.Width -eq 64 -and $copied.Height -eq 48
+                            $detail = "Clipboard=$($copied.Width)x$($copied.Height), expected 64x48 with a 23x17 sentinel"
+                        } finally { $copied.Dispose() }
+                    }
+                    $handle = [IntPtr]$editor.Current.NativeWindowHandle
+                    [StohsVerifyNative]::SaveWindowPng($handle, (Join-Path $OutDir ("editor-source-$format.png"))) | Out-Null
+                }
+            }
+        } finally {
+            if (-not $process.HasExited) {
+                if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(1500)) { $process.Kill() }
+            }
+            $status = if ($passed) { 'PASS' } else { 'FAIL' }
+            Add-Check "EditorSelectedSource$format" $status $detail
+        }
+    }
+}
+
 if ($env:GITHUB_ACTIONS -eq 'true') {
     try {
         Test-ProfileRoundTrip
     } catch {
         Add-Check 'ProfileVerification' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-EditorSource
+    } catch {
+        Add-Check 'EditorVerification' 'FAIL' $_.Exception.Message
     }
 }
 

@@ -10,7 +10,8 @@ use stohs_core::history::HistoryItem;
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
 use stohs_core::image_io::{
-    RgbaImage, encode_png, encode_with_settings, generate_thumbnail, write_bytes_atomic,
+    RgbaImage, decode_image_file, encode_png, encode_with_settings, generate_thumbnail,
+    write_bytes_atomic,
 };
 use stohs_core::name_parser::{NameContext, resolve_safe_output_path};
 use stohs_core::paths::AppPaths;
@@ -486,25 +487,34 @@ fn process_captured_image(
     outcome
 }
 
-/// Launch standalone image editor window on an optional existing file or blank canvas.
+pub enum EditorSource<'a> {
+    Empty,
+    Clipboard,
+    File(&'a Path),
+}
+
 pub fn open_standalone_editor(
-    file_path: Option<&Path>,
+    source: EditorSource<'_>,
     controller_hwnd: HWND,
     dark_theme: bool,
     paths: &AppPaths,
     config: &mut ApplicationConfig,
 ) {
-    let base = if let Some(p) = file_path
-        && let Ok(bytes) = std::fs::read(p)
-        && let Ok(decoded) = stohs_core::image_io::decode_png(&bytes)
-    {
-        decoded
-    } else if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(controller_hwnd) {
-        img
-    } else if let Ok(blank) = RgbaImage::new(800, 500) {
-        blank
-    } else {
-        return;
+    let selected = match source {
+        EditorSource::File(path) => decode_image_file(path).map_err(|err| err.to_string()),
+        EditorSource::Clipboard => stohs_win32::clipboard::read_clipboard_image(controller_hwnd)
+            .map_err(|err| err.to_string())
+            .and_then(|img| {
+                img.ok_or_else(|| "The clipboard does not contain an image.".to_string())
+            }),
+        EditorSource::Empty => RgbaImage::new(800, 500).map_err(|err| err.to_string()),
+    };
+    let base = match selected {
+        Ok(img) => img,
+        Err(detail) => {
+            show_image_open_error(controller_hwnd, &detail);
+            return;
+        }
     };
 
     if let Some(edited) = run_modal_editor(base, false, false, false, controller_hwnd, dark_theme)
@@ -525,6 +535,24 @@ pub fn open_standalone_editor(
         ) {
             let _ = write_bytes_atomic(&out, &encoded.bytes);
         }
+    }
+}
+
+pub fn show_image_open_error(owner: HWND, detail: &str) {
+    use stohs_win32::single_instance::to_wide;
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
+    use windows::core::PCWSTR;
+
+    let title = to_wide("Stohs — Could not open image");
+    let text = to_wide(detail);
+    // SAFETY: The GUI-thread owner HWND and both NUL-terminated UTF-16 buffers outlive the call.
+    unsafe {
+        let _ = MessageBoxW(
+            Some(owner),
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONWARNING,
+        );
     }
 }
 
