@@ -105,6 +105,10 @@ impl EditorView {
         }
     }
 
+    pub fn set_status_note(&mut self, message: String) {
+        self.status_note = Some(message);
+    }
+
     pub fn set_tool(&mut self, tool: EditorTool) {
         self.session.active_tool = tool;
     }
@@ -241,7 +245,6 @@ impl EditorView {
                     {
                         self.pending_actions
                             .push(EditorAction::CopyImage { image: img });
-                        self.status_note = Some("Copied image to clipboard".to_string());
                     }
                     if primary_button(ui, "Save").clicked()
                         && let Some(img) = self.flatten_current()

@@ -519,7 +519,13 @@ try {
                 "Exists=$(Test-Path -LiteralPath $path),Path=$path"
                 if (Test-Path -LiteralPath $path) {
                     Get-ChildItem -LiteralPath $path -File -Recurse | Sort-Object FullName | ForEach-Object {
-                        "{0} {1}" -f $_.FullName, (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+                        $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+                        $stream = [IO.File]::Open($_.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+                        try {
+                            "{0} {1}" -f $_.FullName, (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+                        } finally {
+                            $stream.Dispose()
+                        }
                     }
                 }
             }

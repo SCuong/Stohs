@@ -371,9 +371,24 @@ pub fn decode_image(bytes: &[u8]) -> CoreResult<RgbaImage> {
     limits.max_image_height = Some(MAX_IMAGE_DIM);
     limits.max_alloc = Some(MAX_IMAGE_BYTES as u64);
     reader.limits(limits);
-    let mut decoder = reader
+    let decoder = reader
         .into_decoder()
         .map_err(|e| CoreError::ImageDecode(e.to_string()))?;
+    decode_checked(decoder)
+}
+
+pub fn decode_dib(bytes: &[u8]) -> CoreResult<RgbaImage> {
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(CoreError::ImageDecode(
+            "The clipboard bitmap exceeds 256 MiB".into(),
+        ));
+    }
+    let decoder = image::codecs::bmp::BmpDecoder::new_without_file_header(Cursor::new(bytes))
+        .map_err(|e| CoreError::ImageDecode(e.to_string()))?;
+    decode_checked(decoder)
+}
+
+fn decode_checked(mut decoder: impl ImageDecoder) -> CoreResult<RgbaImage> {
     let (width, height) = decoder.dimensions();
     checked_rgba_len(width, height)?;
     let orientation = decoder

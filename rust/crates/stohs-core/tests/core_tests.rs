@@ -559,6 +559,32 @@ proptest! {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn dibv5_preserves_masked_alpha_and_legacy_dib_remains_opaque() {
+    use stohs_core::image_io::decode_dib;
+
+    let image = RgbaImage::from_rgba(1, 1, vec![11, 45, 79, 117]).unwrap();
+    let legacy = image.to_bottom_up_bgra_dib(false).unwrap();
+    assert_eq!(decode_dib(&legacy).unwrap().pixels, [11, 45, 79, 255]);
+
+    let mut v5 = vec![0; 124];
+    v5[0..4].copy_from_slice(&124_u32.to_le_bytes());
+    v5[4..8].copy_from_slice(&1_i32.to_le_bytes());
+    v5[8..12].copy_from_slice(&(-1_i32).to_le_bytes());
+    v5[12..14].copy_from_slice(&1_u16.to_le_bytes());
+    v5[14..16].copy_from_slice(&32_u16.to_le_bytes());
+    v5[16..20].copy_from_slice(&3_u32.to_le_bytes());
+    for (index, mask) in [0x00ff0000_u32, 0x0000ff00, 0x000000ff, 0xff000000]
+        .into_iter()
+        .enumerate()
+    {
+        let offset = 40 + index * 4;
+        v5[offset..offset + 4].copy_from_slice(&mask.to_le_bytes());
+    }
+    v5.extend_from_slice(&[79, 45, 11, 117]);
+    assert_eq!(decode_dib(&v5).unwrap(), image);
+}
+
+#[test]
 fn image_by_signature_preserves_png_alpha_and_jpeg_orientation() {
     use stohs_core::image_io::{decode_image, decode_image_file};
 

@@ -351,15 +351,19 @@ fn process_captured_image(
         }
     }
 
-    // 4. Copy image to clipboard
-    if jobs.contains(AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD) {
-        let _ = set_clipboard_image(
-            env.controller_hwnd,
-            &image,
-            env.config.default_clipboard_copy_image_fill_background,
-            env.config.use_alternative_clipboard_copy_image,
-        );
-    }
+    let mut clipboard_result = if jobs.contains(AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD) {
+        Some(
+            set_clipboard_image(
+                env.controller_hwnd,
+                &image,
+                env.config.default_clipboard_copy_image_fill_background,
+                env.config.use_alternative_clipboard_copy_image,
+            )
+            .map(|()| "Image copied to clipboard"),
+        )
+    } else {
+        None
+    };
 
     // 5. Save image to file (+ optional thumbnail)
     let mut saved_path: Option<PathBuf> = None;
@@ -416,10 +420,15 @@ fn process_captured_image(
     // 6. Copy file / copy path / Pin to screen / Reveal in Explorer
     if let Some(ref p) = saved_path {
         if jobs.contains(AfterCaptureTasks::COPY_FILE_TO_CLIPBOARD) {
-            let _ = set_clipboard_file_drop(env.controller_hwnd, p);
-        }
-        if jobs.contains(AfterCaptureTasks::COPY_FILE_PATH_TO_CLIPBOARD) {
-            let _ = set_clipboard_text(env.controller_hwnd, &p.to_string_lossy());
+            clipboard_result = Some(
+                set_clipboard_file_drop(env.controller_hwnd, p)
+                    .map(|()| "File copied to clipboard"),
+            );
+        } else if jobs.contains(AfterCaptureTasks::COPY_FILE_PATH_TO_CLIPBOARD) {
+            clipboard_result = Some(
+                set_clipboard_text(env.controller_hwnd, &p.to_string_lossy())
+                    .map(|()| "File path copied to clipboard"),
+            );
         }
         if jobs.contains(AfterCaptureTasks::SHOW_IN_EXPLORER) {
             open_in_shell(p.parent().unwrap_or(p));
@@ -466,21 +475,29 @@ fn process_captured_image(
 
     play_capture_sound(effective.general_settings.play_sound_after_capture, None);
 
-    if effective
-        .general_settings
-        .show_toast_notification_after_task_completed
-    {
-        let sub = if let Some(ref p) = saved_path {
-            format!("{}x{} — {}", image.width, image.height, p.display())
+    let copy_failed = matches!(clipboard_result, Some(Err(_)));
+    let mut notification = effective.general_settings.clone();
+    if notification.show_toast_notification_after_task_completed || copy_failed {
+        notification.show_toast_notification_after_task_completed = true;
+        let title = if copy_failed {
+            "Clipboard copy failed"
         } else {
-            format!("{}x{} — Copied to clipboard", image.width, image.height)
+            "Capture completed"
+        };
+        let sub = match clipboard_result {
+            Some(Err(err)) => format!("{err}. Try copying again."),
+            Some(Ok(action)) => format!("{}x{} — {action}", image.width, image.height),
+            None => saved_path.as_ref().map_or_else(
+                || format!("{}x{}", image.width, image.height),
+                |path| format!("{}x{} — {}", image.width, image.height, path.display()),
+            ),
         };
         outcome.toast = Some(ToastPayload {
-            title: "Capture completed".to_string(),
+            title: title.to_string(),
             subtitle: sub,
             thumbnail: thumb_small,
             dark_theme: env.config.theme_options.use_dark_theme,
-            settings: effective.general_settings.clone(),
+            settings: notification,
         });
     }
 
@@ -539,11 +556,15 @@ pub fn open_standalone_editor(
 }
 
 pub fn show_image_open_error(owner: HWND, detail: &str) {
+    show_action_error(owner, "Stohs — Could not open image", detail);
+}
+
+pub fn show_action_error(owner: HWND, title: &str, detail: &str) {
     use stohs_win32::single_instance::to_wide;
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
     use windows::core::PCWSTR;
 
-    let title = to_wide("Stohs — Could not open image");
+    let title = to_wide(title);
     let text = to_wide(detail);
     // SAFETY: The GUI-thread owner HWND and both NUL-terminated UTF-16 buffers outlive the call.
     unsafe {
@@ -714,7 +735,13 @@ fn run_modal_editor(
                         st.done = true;
                     }
                     EditorAction::CopyImage { image } | EditorAction::AutoCopy { image } => {
-                        let _ = set_clipboard_image(self.ctrl_hwnd, &image, false, false);
+                        let status = match set_clipboard_image(self.ctrl_hwnd, &image, false, false)
+                        {
+                            Ok(()) => "Copied image to clipboard".to_string(),
+                            Err(err) => format!("Could not copy image. {err}"),
+                        };
+                        self.shared.borrow_mut().view.set_status_note(status);
+                        ui.ctx().request_repaint();
                     }
                 }
             }

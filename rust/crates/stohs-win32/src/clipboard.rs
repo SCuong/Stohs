@@ -5,7 +5,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 use stohs_core::config::PngBitDepth;
-use stohs_core::image_io::{RgbaImage, encode_png};
+use stohs_core::image_io::{MAX_IMAGE_BYTES, RgbaImage, decode_dib, decode_png, encode_png};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::DataExchange::{
     EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
@@ -20,6 +20,7 @@ use crate::{Win32Error, Win32Result};
 
 const CF_UNICODETEXT: u32 = 13;
 const CF_DIB: u32 = 8;
+const CF_DIBV5: u32 = 17;
 const CF_HDROP: u32 = 15;
 const OPEN_RETRY_COUNT: u32 = 10;
 const OPEN_RETRY_DELAY_MS: u64 = 50;
@@ -30,8 +31,15 @@ pub fn clipboard_sequence_number() -> u32 {
 }
 
 pub fn has_clipboard_image() -> bool {
-    // SAFETY: Read-only format availability query.
-    unsafe { IsClipboardFormatAvailable(CF_DIB).is_ok() }
+    let png = register_format("PNG").ok();
+    let mime = register_format("image/png").ok();
+    [png, mime, Some(CF_DIBV5), Some(CF_DIB)]
+        .into_iter()
+        .flatten()
+        .any(|format| {
+            // SAFETY: Pure read-only format availability query.
+            unsafe { IsClipboardFormatAvailable(format).is_ok() }
+        })
 }
 
 /// Place a screenshot onto the Windows clipboard as bottom-up `CF_DIB` plus optional `"PNG"` format.
@@ -50,44 +58,16 @@ pub fn set_clipboard_image(
     }
 
     let dib = image.to_bottom_up_bgra_dib(fill_white_background)?;
-    let png = if include_png {
-        Some(encode_png(image, PngBitDepth::Bit32, 1)?)
-    } else {
-        None
-    };
-
-    let _guard = open_clipboard_with_retry(owner)?;
-    // SAFETY: Clipboard is exclusively opened on this thread.
-    unsafe {
-        EmptyClipboard().map_err(|e| Win32Error::Win32 {
-            op: "EmptyClipboard",
-            detail: e.message(),
-        })?;
+    if include_png || (!fill_white_background && image.has_transparency()) {
+        let png = encode_png(image, PngBitDepth::Bit32, 1)?;
+        return put_clipboard_data(owner, &[(CF_DIB, &dib), (register_format("PNG")?, &png)]);
     }
-
-    set_clipboard_bytes(CF_DIB, &dib)?;
-    if let Some(png_bytes) = png {
-        let png_fmt = register_format("PNG")?;
-        set_clipboard_bytes(png_fmt, &png_bytes)?;
-    }
-    Ok(())
+    put_clipboard_data(owner, &[(CF_DIB, &dib)])
 }
 
 pub fn set_clipboard_text(owner: HWND, text: &str) -> Win32Result<()> {
-    if owner.0.is_null() {
-        return Err(Win32Error::NullClipboardOwner);
-    }
     let wide = to_wide(text);
-    let bytes = wide_as_le_bytes(&wide);
-    let _guard = open_clipboard_with_retry(owner)?;
-    // SAFETY: Clipboard is exclusively opened on this thread.
-    unsafe {
-        EmptyClipboard().map_err(|e| Win32Error::Win32 {
-            op: "EmptyClipboard",
-            detail: e.message(),
-        })?;
-    }
-    set_clipboard_bytes(CF_UNICODETEXT, bytes)
+    put_clipboard_data(owner, &[(CF_UNICODETEXT, wide_as_le_bytes(&wide))])
 }
 
 /// Read UTF-16 Unicode text from the clipboard, if present.
@@ -148,118 +128,95 @@ pub fn set_clipboard_file_drop(owner: HWND, path: &Path) -> Win32Result<()> {
         payload.extend_from_slice(&ch.to_le_bytes());
     }
 
-    let _guard = open_clipboard_with_retry(owner)?;
-    // SAFETY: Clipboard is exclusively opened on this thread.
-    unsafe {
-        EmptyClipboard().map_err(|e| Win32Error::Win32 {
-            op: "EmptyClipboard",
-            detail: e.message(),
-        })?;
-    }
-    set_clipboard_bytes(CF_HDROP, &payload)
+    put_clipboard_data(owner, &[(CF_HDROP, &payload)])
 }
 
-/// Read an image (`CF_DIB`) currently on the clipboard (useful for standalone editor & tests).
+/// Read registered PNG first, then the Windows bitmap formats.
 pub fn read_clipboard_image(owner: HWND) -> Win32Result<Option<RgbaImage>> {
     if owner.0.is_null() {
         return Err(Win32Error::NullClipboardOwner);
     }
-    if !has_clipboard_image() {
-        return Ok(None);
+    let mut sequence = None;
+    let mut failure = None;
+    for (format, png) in [
+        (register_format("PNG")?, true),
+        (register_format("image/png")?, true),
+        (CF_DIBV5, false),
+        (CF_DIB, false),
+    ] {
+        let bytes = {
+            let _guard = open_clipboard_with_retry(owner)?;
+            if sequence.is_some_and(|prior| prior != clipboard_sequence_number()) {
+                return Err(Win32Error::ClipboardChanged);
+            }
+            // SAFETY: Pure read-only format query while holding the clipboard.
+            let available = unsafe { IsClipboardFormatAvailable(format).is_ok() };
+            let data = available.then(|| copy_clipboard_bytes(format));
+            sequence = Some(clipboard_sequence_number());
+            data
+        };
+        let Some(bytes) = bytes else { continue };
+        match bytes.and_then(|bytes| {
+            if png {
+                decode_png(&bytes)
+            } else {
+                decode_dib(&bytes)
+            }
+            .map_err(Win32Error::from)
+        }) {
+            Ok(image) => return Ok(Some(image)),
+            Err(err) => failure = Some(err),
+        }
     }
-    let _guard = open_clipboard_with_retry(owner)?;
-    // SAFETY: Clipboard is open and `CF_DIB` availability was checked.
-    let handle = unsafe { GetClipboardData(CF_DIB) }.map_err(|e| Win32Error::Win32 {
+    failure.map_or(Ok(None), Err)
+}
+
+fn copy_clipboard_bytes(format: u32) -> Win32Result<Vec<u8>> {
+    // SAFETY: The caller owns the clipboard guard and confirmed format availability.
+    let handle = unsafe { GetClipboardData(format) }.map_err(|e| Win32Error::Win32 {
         op: "GetClipboardData",
         detail: e.message(),
     })?;
     let hglobal = windows::Win32::Foundation::HGLOBAL(handle.0);
-    // SAFETY: `hglobal` is owned by the clipboard while `ClipboardGuard` is alive.
+    // SAFETY: The clipboard-owned global handle remains valid for the open clipboard.
     let size = unsafe { GlobalSize(hglobal) };
-    if size < 40 {
-        return Ok(None);
+    if size == 0 || size > MAX_IMAGE_BYTES {
+        return Err(Win32Error::CaptureFailed(
+            "Unexpected clipboard image byte count".into(),
+        ));
     }
-    // SAFETY: Locking clipboard HGLOBAL for read-only copy.
+    // SAFETY: Lock the clipboard-owned global allocation for the following read.
     let ptr = unsafe { GlobalLock(hglobal) };
     if ptr.is_null() {
         return Err(last_win32_error("GlobalLock"));
     }
-    // SAFETY: `ptr` points to `size` readable bytes while locked.
+    // SAFETY: The locked pointer gives access to size bytes until the matching unlock.
     let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), size) }.to_vec();
-    // SAFETY: Unlock matching `GlobalLock`.
+    // SAFETY: Matching the successful GlobalLock above.
     unsafe {
         let _ = GlobalUnlock(hglobal);
     }
-
-    parse_dib_to_rgba(&bytes).map(Some)
+    Ok(bytes)
 }
 
-fn parse_dib_to_rgba(dib: &[u8]) -> Win32Result<RgbaImage> {
-    if dib.len() < 40 {
-        return Err(Win32Error::CaptureFailed("clipboard DIB too small".into()));
+fn put_clipboard_data(owner: HWND, formats: &[(u32, &[u8])]) -> Win32Result<()> {
+    if owner.0.is_null() {
+        return Err(Win32Error::NullClipboardOwner);
     }
-    let header_size = u32::from_le_bytes([dib[0], dib[1], dib[2], dib[3]]) as usize;
-    if header_size < 40 || header_size > dib.len() {
-        return Err(Win32Error::CaptureFailed(format!(
-            "invalid DIB header size {header_size} (len {})",
-            dib.len()
-        )));
+    let payloads = formats
+        .iter()
+        .map(|&(format, bytes)| Ok((format, OwnedHGlobal::alloc_moveable_bytes(bytes)?)))
+        .collect::<Win32Result<Vec<_>>>()?;
+    let _guard = open_clipboard_with_retry(owner)?;
+    // SAFETY: Clipboard is exclusively opened on the current thread.
+    unsafe { EmptyClipboard() }.map_err(|e| Win32Error::Win32 {
+        op: "EmptyClipboard",
+        detail: e.message(),
+    })?;
+    for (format, payload) in payloads {
+        set_clipboard_global(format, payload)?;
     }
-    let width = i32::from_le_bytes([dib[4], dib[5], dib[6], dib[7]]);
-    let raw_height = i32::from_le_bytes([dib[8], dib[9], dib[10], dib[11]]);
-    let bpp = u16::from_le_bytes([dib[14], dib[15]]);
-    if width <= 0 || raw_height == 0 || (bpp != 24 && bpp != 32) {
-        return Err(Win32Error::CaptureFailed(format!(
-            "unsupported DIB format {width}x{raw_height} @ {bpp}bpp"
-        )));
-    }
-    let w = width as u32;
-    let h = raw_height.unsigned_abs();
-    let bottom_up = raw_height > 0;
-    let src = dib.get(header_size..).unwrap_or_default();
-    let mut out = RgbaImage::new(w, h)?;
-
-    if bpp == 32 {
-        let row_bytes = (w as usize) * 4;
-        if src.len() < row_bytes * (h as usize) {
-            return Err(Win32Error::CaptureFailed("truncated 32bpp DIB".into()));
-        }
-        for y in 0..h as usize {
-            let src_y = if bottom_up { (h as usize) - 1 - y } else { y };
-            let srow = &src[src_y * row_bytes..(src_y + 1) * row_bytes];
-            let drow = &mut out.pixels[y * row_bytes..(y + 1) * row_bytes];
-            for (s, d) in srow
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .zip(drow.as_chunks_mut::<4>().0.iter_mut())
-            {
-                d[0] = s[2];
-                d[1] = s[1];
-                d[2] = s[0];
-                d[3] = 255;
-            }
-        }
-    } else {
-        let row_stride = ((w as usize) * 3 + 3) & !3;
-        if src.len() < row_stride * (h as usize) {
-            return Err(Win32Error::CaptureFailed("truncated 24bpp DIB".into()));
-        }
-        let dst_row_bytes = (w as usize) * 4;
-        for y in 0..h as usize {
-            let src_y = if bottom_up { (h as usize) - 1 - y } else { y };
-            let srow = &src[src_y * row_stride..];
-            let drow = &mut out.pixels[y * dst_row_bytes..(y + 1) * dst_row_bytes];
-            for (x, d) in drow.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let off = x * 3;
-                d[0] = srow[off + 2];
-                d[1] = srow[off + 1];
-                d[2] = srow[off];
-                d[3] = 255;
-            }
-        }
-    }
-    Ok(out)
+    Ok(())
 }
 
 fn open_clipboard_with_retry(owner: HWND) -> Win32Result<ClipboardGuard> {
@@ -288,8 +245,7 @@ fn register_format(name: &str) -> Win32Result<u32> {
     }
 }
 
-fn set_clipboard_bytes(format: u32, data: &[u8]) -> Win32Result<()> {
-    let owned = OwnedHGlobal::alloc_moveable_bytes(data)?;
+fn set_clipboard_global(format: u32, owned: OwnedHGlobal) -> Win32Result<()> {
     let raw = owned.into_raw();
     // SAFETY: `raw` is a valid unlocked GMEM_MOVEABLE handle; if `SetClipboardData` succeeds,
     // Windows owns it. On failure we reclaim and free it.

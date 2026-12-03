@@ -46,7 +46,7 @@ use windows::core::PCWSTR;
 
 use crate::pipeline::{
     EditorSource, PipelineEnv, effective_screenshots_root, execute_capture_job, open_in_shell,
-    open_standalone_editor, show_image_open_error,
+    open_standalone_editor, show_action_error, show_image_open_error,
 };
 
 const CTRL_CLASS: &str = "StohsHiddenControllerWindow";
@@ -906,21 +906,28 @@ fn handle_ui_command(
         UiCommand::OpenFolderForFile(p) => open_in_shell(p.parent().unwrap_or(&p)),
         UiCommand::CopyImageFromFile(p) => match decode_image_file(&p) {
             Ok(img) => {
-                let st = bridge.borrow();
-                let _ = set_clipboard_image(
-                    ctrl_hwnd,
-                    &img,
-                    st.view.config.default_clipboard_copy_image_fill_background,
-                    st.view.config.use_alternative_clipboard_copy_image,
-                );
+                let (fill_background, png) = {
+                    let st = bridge.borrow();
+                    (
+                        st.view.config.default_clipboard_copy_image_fill_background,
+                        st.view.config.use_alternative_clipboard_copy_image,
+                    )
+                };
+                if let Err(err) = set_clipboard_image(ctrl_hwnd, &img, fill_background, png) {
+                    show_action_error(ctrl_hwnd, "Stohs — Clipboard copy failed", &err.to_string());
+                }
             }
             Err(err) => show_image_open_error(ctrl_hwnd, &err.to_string()),
         },
         UiCommand::CopyFileToClipboard(p) => {
-            let _ = set_clipboard_file_drop(ctrl_hwnd, &p);
+            if let Err(err) = set_clipboard_file_drop(ctrl_hwnd, &p) {
+                show_action_error(ctrl_hwnd, "Stohs — Clipboard copy failed", &err.to_string());
+            }
         }
         UiCommand::CopyText(txt) => {
-            let _ = set_clipboard_text(ctrl_hwnd, &txt);
+            if let Err(err) = set_clipboard_text(ctrl_hwnd, &txt) {
+                show_action_error(ctrl_hwnd, "Stohs — Clipboard copy failed", &err.to_string());
+            }
         }
         UiCommand::RemoveSessionCard(id) => {
             bridge.borrow_mut().view.remove_capture_card(id);

@@ -12,6 +12,9 @@ pub enum Win32Error {
     #[error("Clipboard open failed after {attempts} attempts")]
     ClipboardBusy { attempts: u32 },
 
+    #[error("The clipboard changed while reading the image. Try again.")]
+    ClipboardChanged,
+
     #[error("Clipboard owner window handle is null")]
     NullClipboardOwner,
 
