@@ -3,7 +3,9 @@
 //! Stores vector annotation mutations and crop rectangles rather than cloning full RGBA buffers
 //! on every stroke, keeping memory footprint flat across dozens of edits.
 
-use stohs_core::image_io::PixelRect;
+use std::sync::Arc;
+
+use stohs_core::image_io::{PixelRect, RgbaImage};
 
 use crate::model::{Annotation, BeautifyConfig};
 
@@ -30,14 +32,22 @@ pub enum EditorCommand {
         before: Option<PixelRect>,
         after: Option<PixelRect>,
     },
-    AddCutOut {
-        index: usize,
-        rect: PixelRect,
+    CutCanvas {
+        before: Arc<CanvasSnapshot>,
+        after: Arc<CanvasSnapshot>,
     },
     SetBeautify {
         before: BeautifyConfig,
         after: BeautifyConfig,
     },
+}
+
+#[derive(Debug)]
+pub struct CanvasSnapshot {
+    pub(crate) image: Arc<RgbaImage>,
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) crop: Option<PixelRect>,
+    pub(crate) selected_id: Option<u64>,
 }
 
 #[derive(Debug, Default)]

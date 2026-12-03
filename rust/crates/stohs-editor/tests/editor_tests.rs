@@ -7,7 +7,7 @@ use stohs_editor::model::{
     EditorTool, Point2f, Rect2f, StepType,
 };
 use stohs_editor::render::render_flattened;
-use stohs_editor::session::{EditorSession, ResizeHandle};
+use stohs_editor::session::{CutAxis, EditorSession, ResizeHandle};
 
 fn solid_image(w: u32, h: u32, r: u8, g: u8, b: u8) -> RgbaImage {
     let mut img = RgbaImage::new(w, h).unwrap();
@@ -269,12 +269,7 @@ fn arrows_freehand_steps_spotlight_magnify_cutout_and_beautify_render_cleanly() 
         },
         None,
     );
-    session.add_cutout(PixelRect {
-        x: 0,
-        y: 0,
-        width: 10,
-        height: 10,
-    });
+    session.cut_out(CutAxis::Rows, 0, 10).unwrap();
     session.set_beautify(BeautifyConfig {
         enabled: true,
         padding: 20,
@@ -282,7 +277,7 @@ fn arrows_freehand_steps_spotlight_magnify_cutout_and_beautify_render_cleanly() 
     });
 
     let rendered = render_flattened(&session).unwrap();
-    assert_eq!((rendered.width, rendered.height), (200, 160));
+    assert_eq!((rendered.width, rendered.height), (200, 150));
 }
 
 proptest! {
@@ -648,12 +643,7 @@ fn crop_cutout_and_beautify_undo_redo_restore_canvas() {
         .unwrap();
     assert_eq!((render_flattened(&session).unwrap().width, 30), (30, 30));
 
-    session.add_cutout(PixelRect {
-        x: 0,
-        y: 0,
-        width: 5,
-        height: 5,
-    });
+    session.cut_out(CutAxis::Rows, 0, 5).unwrap();
     session.set_beautify(BeautifyConfig {
         enabled: true,
         padding: 10,
@@ -734,4 +724,44 @@ fn update_selected_noop_does_not_push_history() {
     assert!(!session.undo()); // clean
     session.redo();
     assert!(!session.update_selected_annotation(|_| {}));
+}
+
+#[test]
+fn cut_out_joins_both_sides_and_undo_restores_canvas_and_annotations() {
+    let mut base = solid_image(12, 10, 0, 0, 0);
+    for (index, pixel) in base.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        pixel[0] = (index % 12) as u8;
+        pixel[1] = (index / 12) as u8;
+    }
+    let mut session = EditorSession::new(base.clone());
+    session.add_annotation(
+        AnnotationKind::Rectangle {
+            rect: Rect2f::new(4.0, 1.0, 1.0, 2.0),
+        },
+        None,
+    );
+    session.add_annotation(
+        AnnotationKind::Line {
+            start: Point2f::new(9.0, 4.0),
+            end: Point2f::new(1.0, 4.0),
+        },
+        None,
+    );
+    session.cut_out(CutAxis::Columns, 3, 7).unwrap();
+    session.cut_out(CutAxis::Rows, 6, 9).unwrap();
+    let image = session.base_image();
+    assert_eq!((image.width, image.height), (8, 7));
+    assert_eq!(&image.pixels[(6 * 8 + 3) * 4..][..4], &[7, 9, 0, 255]);
+    assert!(
+        matches!(&session.annotations[..], [item] if matches!(&item.kind,
+        AnnotationKind::Line { start, end } if start.x == 5.0 && end.x == 1.0))
+    );
+    assert!(session.undo());
+    assert!(session.undo());
+    assert_eq!(session.base_image().pixels, base.pixels);
+    assert_eq!(session.annotations.len(), 2);
+    assert!(session.redo());
+    assert!(session.redo());
+    assert_eq!(session.base_image().height, 7);
+    assert_eq!(session.annotations.len(), 1);
 }

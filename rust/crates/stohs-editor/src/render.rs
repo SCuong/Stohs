@@ -1,6 +1,6 @@
 //! Deterministic CPU rasterizer (`tiny-skia`) for flattening annotations, effects, crop, and beautify.
 
-use stohs_core::image_io::{PixelRect, RgbaImage};
+use stohs_core::image_io::RgbaImage;
 use tiny_skia::{
     BlendMode, Color, FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap,
     Point, SpreadMode, Stroke, StrokeDash, Transform,
@@ -12,7 +12,7 @@ use crate::model::{
 };
 use crate::session::EditorSession;
 
-/// Render the entire `EditorSession` (annotations -> cutouts -> crop -> optional beautify)
+/// Render the entire `EditorSession` (annotations -> crop -> optional beautify)
 /// into a deterministic RGBA8888 `RgbaImage`.
 pub fn render_flattened(session: &EditorSession) -> EditorResult<RgbaImage> {
     let base = session.base_image();
@@ -23,18 +23,12 @@ pub fn render_flattened(session: &EditorSession) -> EditorResult<RgbaImage> {
         render_annotation(&mut pixmap, ann);
     }
 
-    // 2. Apply cutouts (strip horizontal or vertical slices, or clear cutout blocks).
     let mut current = pixmap_to_rgba(&pixmap)?;
-    for cut in &session.cutouts {
-        current = apply_cutout(&current, *cut)?;
-    }
-
-    // 3. Apply crop if active.
     if let Some(crop_rect) = session.crop {
         current = current.crop(crop_rect)?;
     }
 
-    // 4. Apply Beautify padding + rounded corners + drop shadow + gradient background.
+    // Apply Beautify padding + rounded corners + drop shadow + gradient background.
     if session.beautify.enabled {
         current = apply_beautify(&current, &session.beautify)?;
     }
@@ -739,25 +733,6 @@ fn draw_overlay_image(pixmap: &mut Pixmap, rect: Rect2f, width: u32, height: u32
         transform,
         None,
     );
-}
-
-fn apply_cutout(img: &RgbaImage, cut: PixelRect) -> EditorResult<RgbaImage> {
-    if cut.width == 0 || cut.height == 0 {
-        return Ok(img.clone());
-    }
-    let mut out = img.clone();
-    let x0 = cut.x.min(out.width);
-    let y0 = cut.y.min(out.height);
-    let x1 = cut.x.saturating_add(cut.width).min(out.width);
-    let y1 = cut.y.saturating_add(cut.height).min(out.height);
-    let w = out.width as usize;
-    for y in y0 as usize..y1 as usize {
-        for x in x0 as usize..x1 as usize {
-            let p = (y * w + x) * 4;
-            out.pixels[p..p + 4].copy_from_slice(&[0, 0, 0, 0]);
-        }
-    }
-    Ok(out)
 }
 
 pub fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<RgbaImage> {

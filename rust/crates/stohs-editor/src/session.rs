@@ -1,8 +1,10 @@
 //! Interactive editor session state: selection, z-order, crop/cutout, undo/redo, and auto-copy guard.
 
+use std::sync::Arc;
+
 use stohs_core::image_io::{PixelRect, RgbaImage};
 
-use crate::history::{EditorCommand, EditorHistory};
+use crate::history::{CanvasSnapshot, EditorCommand, EditorHistory};
 use crate::model::{
     Annotation, AnnotationKind, AnnotationStyle, BeautifyConfig, EditorTool, Point2f, Rect2f,
 };
@@ -79,13 +81,13 @@ impl ResizeHandle {
 /// Complete state for one image editing session (embedded in region overlay or standalone window).
 #[derive(Debug)]
 pub struct EditorSession {
-    base_image: RgbaImage,
+    base_image: Arc<RgbaImage>,
+    base_size: (u32, u32),
     pub active_tool: EditorTool,
     pub default_style: AnnotationStyle,
     pub annotations: Vec<Annotation>,
     pub selected_id: Option<u64>,
     pub crop: Option<PixelRect>,
-    pub cutouts: Vec<PixelRect>,
     pub beautify: BeautifyConfig,
     pub is_task_mode: bool,
     pub auto_copy_image_to_clipboard: bool,
@@ -98,13 +100,13 @@ pub struct EditorSession {
 impl EditorSession {
     pub fn new(base_image: RgbaImage) -> Self {
         Self {
-            base_image,
+            base_size: (base_image.width, base_image.height),
+            base_image: Arc::new(base_image),
             active_tool: EditorTool::Rectangle,
             default_style: AnnotationStyle::default(),
             annotations: Vec::new(),
             selected_id: None,
             crop: None,
-            cutouts: Vec::new(),
             beautify: BeautifyConfig::default(),
             is_task_mode: false,
             auto_copy_image_to_clipboard: false,
@@ -121,11 +123,11 @@ impl EditorSession {
 
     /// Replace the backing screenshot (used when reusing `RegionCaptureWindow` + `EditorView`).
     pub fn reset_with_image(&mut self, base_image: RgbaImage) {
-        self.base_image = base_image;
+        self.base_size = (base_image.width, base_image.height);
+        self.base_image = Arc::new(base_image);
         self.annotations.clear();
         self.selected_id = None;
         self.crop = None;
-        self.cutouts.clear();
         self.beautify = BeautifyConfig::default();
         self.history.clear();
         self.next_id = 1;
@@ -135,7 +137,7 @@ impl EditorSession {
     pub fn is_dirty(&self) -> bool {
         !self.annotations.is_empty()
             || self.crop.is_some()
-            || !self.cutouts.is_empty()
+            || self.base_size != (self.base_image.width, self.base_image.height)
             || self.beautify.enabled
     }
 
@@ -343,13 +345,100 @@ impl EditorSession {
         Ok(())
     }
 
-    pub fn add_cutout(&mut self, rect: PixelRect) {
-        if rect.width == 0 || rect.height == 0 {
-            return;
+    pub fn cut_out(&mut self, axis: CutAxis, start: u32, end: u32) -> EditorResult<()> {
+        let base = &self.base_image;
+        let limit = if axis == CutAxis::Columns {
+            base.width
+        } else {
+            base.height
+        };
+        if start >= end || end > limit || end - start == limit {
+            return Err(EditorError::InvalidCut);
         }
-        let index = self.cutouts.len();
-        self.cutouts.push(rect);
-        self.history.push(EditorCommand::AddCutOut { index, rect });
+        let cut = CanvasCut {
+            axis,
+            start: start as f32,
+            end: end as f32,
+        };
+        let crop = self.crop.map(|crop| {
+            let rect = cut.rect(Rect2f::new(
+                crop.x as f32,
+                crop.y as f32,
+                crop.width as f32,
+                crop.height as f32,
+            ));
+            PixelRect {
+                x: rect.x as u32,
+                y: rect.y as u32,
+                width: rect.width as u32,
+                height: rect.height as u32,
+            }
+        });
+        if crop.is_some_and(|crop| crop.width == 0 || crop.height == 0) {
+            return Err(EditorError::InvalidCut);
+        }
+
+        let count = end - start;
+        let width = if axis == CutAxis::Columns {
+            base.width - count
+        } else {
+            base.width
+        };
+        let height = if axis == CutAxis::Rows {
+            base.height - count
+        } else {
+            base.height
+        };
+        let mut out = RgbaImage::new(width, height)?;
+        let stride = base.width as usize * 4;
+        if axis == CutAxis::Rows {
+            let top = start as usize * stride;
+            out.pixels[..top].copy_from_slice(&base.pixels[..top]);
+            out.pixels[top..].copy_from_slice(&base.pixels[end as usize * stride..]);
+        } else {
+            let left = start as usize * 4;
+            let right = end as usize * 4;
+            for (out, source) in out
+                .pixels
+                .chunks_exact_mut(width as usize * 4)
+                .zip(base.pixels.chunks_exact(stride))
+            {
+                out[..left].copy_from_slice(&source[..left]);
+                out[left..].copy_from_slice(&source[right..]);
+            }
+        }
+
+        let before = Arc::new(self.snapshot());
+        self.base_image = Arc::new(out);
+        self.crop = crop;
+        self.annotations
+            .retain_mut(|annotation| cut.annotation(annotation));
+        if self
+            .selected_id
+            .is_some_and(|id| !self.annotations.iter().any(|item| item.id == id))
+        {
+            self.selected_id = None;
+        }
+        let after = Arc::new(self.snapshot());
+        self.history
+            .push(EditorCommand::CutCanvas { before, after });
+        Ok(())
+    }
+
+    fn snapshot(&self) -> CanvasSnapshot {
+        CanvasSnapshot {
+            image: Arc::clone(&self.base_image),
+            annotations: self.annotations.clone(),
+            crop: self.crop,
+            selected_id: self.selected_id,
+        }
+    }
+
+    fn restore(&mut self, state: &CanvasSnapshot) {
+        self.base_image = Arc::clone(&state.image);
+        self.annotations.clone_from(&state.annotations);
+        self.crop = state.crop;
+        self.selected_id = state.selected_id;
     }
 
     pub fn set_beautify(&mut self, cfg: BeautifyConfig) {
@@ -398,11 +487,7 @@ impl EditorSession {
                 }
             }
             EditorCommand::SetCrop { before, .. } => self.crop = before,
-            EditorCommand::AddCutOut { index, .. } => {
-                if index < self.cutouts.len() {
-                    self.cutouts.remove(index);
-                }
-            }
+            EditorCommand::CutCanvas { before, .. } => self.restore(&before),
             EditorCommand::SetBeautify { before, .. } => self.beautify = before,
         }
         true
@@ -437,11 +522,80 @@ impl EditorSession {
                 }
             }
             EditorCommand::SetCrop { after, .. } => self.crop = after,
-            EditorCommand::AddCutOut { index, rect } => {
-                let idx = index.min(self.cutouts.len());
-                self.cutouts.insert(idx, rect);
-            }
+            EditorCommand::CutCanvas { after, .. } => self.restore(&after),
             EditorCommand::SetBeautify { after, .. } => self.beautify = after,
+        }
+        true
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CutAxis {
+    Columns,
+    Rows,
+}
+
+struct CanvasCut {
+    axis: CutAxis,
+    start: f32,
+    end: f32,
+}
+
+impl CanvasCut {
+    fn point(&self, mut p: Point2f) -> Point2f {
+        let coordinate = if self.axis == CutAxis::Columns {
+            &mut p.x
+        } else {
+            &mut p.y
+        };
+        *coordinate -= (*coordinate - self.start).clamp(0.0, self.end - self.start);
+        p
+    }
+
+    fn rect(&self, r: Rect2f) -> Rect2f {
+        let r = r.normalized();
+        Rect2f::from_points(
+            self.point(Point2f::new(r.x, r.y)),
+            self.point(Point2f::new(r.x + r.width, r.y + r.height)),
+        )
+    }
+
+    fn annotation(&self, annotation: &mut Annotation) -> bool {
+        let r = annotation.bounding_rect().normalized();
+        let (start, end) = if self.axis == CutAxis::Columns {
+            (r.x, r.x + r.width)
+        } else {
+            (r.y, r.y + r.height)
+        };
+        if start >= self.start && end <= self.end {
+            return false;
+        }
+        match &mut annotation.kind {
+            AnnotationKind::Line { start, end } | AnnotationKind::Arrow { start, end } => {
+                *start = self.point(*start);
+                *end = self.point(*end);
+            }
+            AnnotationKind::Freehand { points } => {
+                for point in points {
+                    *point = self.point(*point);
+                }
+            }
+            AnnotationKind::Step { center, tail, .. } => {
+                *center = self.point(*center);
+                *tail = tail.map(|point| self.point(point));
+            }
+            AnnotationKind::SpeechBalloon { rect, tail, .. } => {
+                *rect = self.rect(*rect);
+                *tail = tail.map(|point| self.point(point));
+            }
+            AnnotationKind::CloneStamp {
+                src_origin,
+                dst_rect,
+            } => {
+                *src_origin = self.point(*src_origin);
+                *dst_rect = self.rect(*dst_rect);
+            }
+            _ => annotation.set_bounding_rect(self.rect(r)),
         }
         true
     }

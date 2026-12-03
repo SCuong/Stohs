@@ -12,7 +12,7 @@ use stohs_editor::model::{
     Rect2f, StepType,
 };
 use stohs_editor::render::render_flattened;
-use stohs_editor::session::{EditorSession, ResizeHandle};
+use stohs_editor::session::{CutAxis, EditorSession, ResizeHandle};
 
 use crate::theme::{ThemeTokens, primary_button, rgba_to_color_image};
 
@@ -438,17 +438,18 @@ impl EditorView {
                 );
 
                 // Selection outline + resize handle markers
+                let image_origin = self.image_origin(img_rect);
                 if let Some(sel_id) = self.session.selected_id
                     && let Some(ann) = self.session.annotations.iter().find(|a| a.id == sel_id)
                 {
                     let br = ann.bounding_rect().normalized();
                     let min_s = Pos2::new(
-                        img_rect.min.x + br.x * self.zoom,
-                        img_rect.min.y + br.y * self.zoom,
+                        image_origin.x + br.x * self.zoom,
+                        image_origin.y + br.y * self.zoom,
                     );
                     let max_s = Pos2::new(
-                        img_rect.min.x + (br.x + br.width) * self.zoom,
-                        img_rect.min.y + (br.y + br.height) * self.zoom,
+                        image_origin.x + (br.x + br.width) * self.zoom,
+                        image_origin.y + (br.y + br.height) * self.zoom,
                     );
                     ui.painter().rect_stroke(
                         Rect::from_min_max(min_s, max_s),
@@ -462,12 +463,12 @@ impl EditorView {
                 if let (Some(a), Some(b)) = (self.drag_start_canvas, self.drag_current_canvas) {
                     let r = Rect2f::from_points(a, b);
                     let min_s = Pos2::new(
-                        img_rect.min.x + r.x * self.zoom,
-                        img_rect.min.y + r.y * self.zoom,
+                        image_origin.x + r.x * self.zoom,
+                        image_origin.y + r.y * self.zoom,
                     );
                     let max_s = Pos2::new(
-                        img_rect.min.x + (r.x + r.width) * self.zoom,
-                        img_rect.min.y + (r.y + r.height) * self.zoom,
+                        image_origin.x + (r.x + r.width) * self.zoom,
+                        image_origin.y + (r.y + r.height) * self.zoom,
                     );
                     ui.painter().rect_stroke(
                         Rect::from_min_max(min_s, max_s),
@@ -570,6 +571,19 @@ impl EditorView {
         });
     }
 
+    fn image_origin(&self, img_rect: Rect) -> Pos2 {
+        let padding = if self.session.beautify.enabled {
+            self.session.beautify.padding.min(512) as f32
+        } else {
+            0.0
+        };
+        let (crop_x, crop_y) = self
+            .session
+            .crop
+            .map_or((0.0, 0.0), |crop| (crop.x as f32, crop.y as f32));
+        img_rect.min + Vec2::new(padding - crop_x, padding - crop_y) * self.zoom
+    }
+
     fn handle_canvas_input(&mut self, ui: &mut Ui, resp: &egui::Response, img_rect: Rect) {
         // Wheel zoom
         if resp.hovered() {
@@ -594,10 +608,11 @@ impl EditorView {
             self.last_pan_screen = None;
         }
 
+        let image_origin = self.image_origin(img_rect);
         let to_canvas = |pos: Pos2| -> Point2f {
             Point2f::new(
-                (pos.x - img_rect.min.x) / self.zoom,
-                (pos.y - img_rect.min.y) / self.zoom,
+                (pos.x - image_origin.x) / self.zoom,
+                (pos.y - image_origin.y) / self.zoom,
             )
         };
 
@@ -745,13 +760,17 @@ impl EditorView {
                 return;
             }
             EditorTool::CutOut => {
-                self.session.add_cutout(PixelRect {
-                    x: rect.x.max(0.0) as u32,
-                    y: rect.y.max(0.0) as u32,
-                    width: rect.width.max(1.0) as u32,
-                    height: rect.height.max(1.0) as u32,
-                });
-                self.mark_dirty();
+                let base = self.session.base_image();
+                let (axis, start, extent, limit) = if rect.width > rect.height {
+                    (CutAxis::Columns, rect.x, rect.width, base.width)
+                } else {
+                    (CutAxis::Rows, rect.y, rect.height, base.height)
+                };
+                let end = ((start + extent).round() as u32).min(limit);
+                match self.session.cut_out(axis, start.round() as u32, end) {
+                    Ok(()) => self.mark_dirty(),
+                    Err(error) => self.set_status_note(error.to_string()),
+                }
                 return;
             }
         };

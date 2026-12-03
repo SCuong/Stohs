@@ -12,6 +12,9 @@ pub enum EditorError {
     #[error("Core image error: {0}")]
     Core(#[from] stohs_core::CoreError),
 
+    #[error("Select a strip that leaves part of the canvas intact")]
+    InvalidCut,
+
     #[error("Invalid crop rectangle: width={width}, height={height}")]
     InvalidCrop { width: i32, height: i32 },
 }
