@@ -212,7 +212,7 @@ impl HistoryStore {
         Ok(())
     }
 
-    pub fn delete(&mut self, id: i64) -> CoreResult<()> {
+    pub fn delete(&self, id: i64) -> CoreResult<()> {
         self.conn
             .execute("DELETE FROM History WHERE Id = ?1", params![id])?;
         Ok(())

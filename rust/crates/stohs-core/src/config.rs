@@ -377,6 +377,8 @@ impl HotkeyType {
             "rectangleregion" => Some(Self::RectangleRegion),
             "printscreen" => Some(Self::PrintScreen),
             "activewindow" => Some(Self::ActiveWindow),
+            "rectangletransparent" => Some(Self::RectangleTransparent),
+            "lastregion" => Some(Self::LastRegion),
             "activemonitor" => Some(Self::ActiveMonitor),
             "scrollingcapture" => Some(Self::ScrollingCapture),
             "screenrecorder" => Some(Self::ScreenRecorder),

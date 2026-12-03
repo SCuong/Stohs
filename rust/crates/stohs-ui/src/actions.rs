@@ -2,13 +2,14 @@
 
 use std::path::PathBuf;
 
-use stohs_core::image_io::RgbaImage;
+use stohs_core::{config::HotkeyType, image_io::RgbaImage};
 
 /// Commands emitted by `stohs-ui` views to be executed by the Windows host (`stohs-app`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiCommand {
     CaptureRegion,
-    CaptureWindow { hwnd: Option<isize> },
+    CaptureWindow { hwnd: isize },
+    RefreshCaptureTargets,
     CaptureMonitor { monitor_index: Option<usize> },
     StartScreenRecording,
     StartScreenRecordingGif,
@@ -38,6 +39,23 @@ pub enum UiCommand {
     UpdateTheme { dark: bool },
     RefreshHistory,
     ExitApp,
+}
+
+impl UiCommand {
+    pub fn capture_job(&self) -> Option<(HotkeyType, Option<isize>, Option<usize>)> {
+        match *self {
+            Self::CaptureRegion => Some((HotkeyType::RectangleRegion, None, None)),
+            Self::CaptureWindow { hwnd } => Some((HotkeyType::CustomWindow, Some(hwnd), None)),
+            Self::CaptureMonitor { monitor_index } => {
+                Some((HotkeyType::ActiveMonitor, None, monitor_index))
+            }
+            Self::StartScreenRecording => Some((HotkeyType::ScreenRecorder, None, None)),
+            Self::StartScreenRecordingGif => Some((HotkeyType::ScreenRecorderGIF, None, None)),
+            Self::ScrollingCapture => Some((HotkeyType::ScrollingCapture, None, None)),
+            Self::OpenScreenColorPicker => Some((HotkeyType::ScreenColorPicker, None, None)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

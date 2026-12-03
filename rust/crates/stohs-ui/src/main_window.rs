@@ -141,6 +141,7 @@ impl MainWindowView {
                             NavFlyout::None
                         } else {
                             self.active_dialog = MainWindowDialog::None;
+                            self.commands.push(UiCommand::RefreshCaptureTargets);
                             NavFlyout::Capture
                         };
                     }
@@ -379,7 +380,8 @@ impl MainWindowView {
                             self.commands.push(UiCommand::CaptureRegion);
                         }
                         if secondary_capture_button(ui, UiIcon::Window, "Window").clicked() {
-                            self.commands.push(UiCommand::CaptureWindow { hwnd: None });
+                            self.flyout = NavFlyout::Capture;
+                            self.commands.push(UiCommand::RefreshCaptureTargets);
                         }
                         if secondary_capture_button(ui, UiIcon::Monitor, "Monitor").clicked() {
                             self.commands.push(UiCommand::CaptureMonitor {
@@ -460,20 +462,15 @@ impl MainWindowView {
                     self.commands.push(UiCommand::CaptureRegion);
                 }
                 ui.menu_button("Window list", |ui| {
-                    if ui.button("Active window").clicked() {
-                        ui.close();
-                        self.flyout = NavFlyout::None;
-                        self.commands.push(UiCommand::CaptureWindow { hwnd: None });
+                    if self.windows_menu.is_empty() {
+                        ui.label("No windows available");
                     }
-                    if !self.windows_menu.is_empty() {
-                        ui.separator();
-                        for w in &self.windows_menu {
-                            if ui.button(&w.title).clicked() {
-                                ui.close();
-                                self.flyout = NavFlyout::None;
-                                self.commands
-                                    .push(UiCommand::CaptureWindow { hwnd: Some(w.hwnd) });
-                            }
+                    for w in &self.windows_menu {
+                        if ui.button(&w.title).clicked() {
+                            ui.close();
+                            self.flyout = NavFlyout::None;
+                            self.commands
+                                .push(UiCommand::CaptureWindow { hwnd: w.hwnd });
                         }
                     }
                 });

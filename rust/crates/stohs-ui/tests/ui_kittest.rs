@@ -296,3 +296,36 @@ fn light_theme_strong_text_is_dark_and_capture_flyout_does_not_duplicate_header(
     assert!(harness.query_by_label("capture_sample_1.png").is_some());
     assert!(harness.query_by_label("capture_sample_4.png").is_some());
 }
+
+#[test]
+fn retained_capture_controls_route_to_qualified_jobs() {
+    use stohs_core::config::HotkeyType;
+    use stohs_ui::UiCommand;
+
+    for (command, expected) in [
+        (
+            UiCommand::StartScreenRecording,
+            (HotkeyType::ScreenRecorder, None, None),
+        ),
+        (
+            UiCommand::StartScreenRecordingGif,
+            (HotkeyType::ScreenRecorderGIF, None, None),
+        ),
+        (
+            UiCommand::ScrollingCapture,
+            (HotkeyType::ScrollingCapture, None, None),
+        ),
+        (
+            UiCommand::CaptureWindow { hwnd: 14 },
+            (HotkeyType::CustomWindow, Some(14), None),
+        ),
+        (
+            UiCommand::CaptureMonitor {
+                monitor_index: Some(2),
+            },
+            (HotkeyType::ActiveMonitor, None, Some(2)),
+        ),
+    ] {
+        assert_eq!(command.capture_job(), Some(expected));
+    }
+}

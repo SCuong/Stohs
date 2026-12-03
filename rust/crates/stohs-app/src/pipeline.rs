@@ -73,13 +73,29 @@ pub fn execute_capture_job(
     let default_snapshot = env.config.default_task_settings.clone();
     let effective = env.task_settings.resolve_safe(&default_snapshot);
 
-    if effective.capture_settings.screenshot_delay > 0.0 {
-        let ms = (effective.capture_settings.screenshot_delay * 1000.0).clamp(0.0, 30_000.0) as u64;
-        std::thread::sleep(std::time::Duration::from_millis(ms));
-    }
-
     match job {
         HotkeyType::ScreenColorPicker => return run_screen_color_picker(env),
+        HotkeyType::ScreenRecorder
+        | HotkeyType::ScreenRecorderGIF
+        | HotkeyType::ScrollingCapture => {
+            let title = stohs_ui::hotkey_type_label(job).to_string();
+            if let Some(logger) = env.logger {
+                logger.write_line_immediate(&format!("{title}: backend unavailable"));
+            }
+            let mut settings = effective.general_settings.clone();
+            settings.show_toast_notification_after_task_completed = true;
+            let _ = env.toast.show(
+                ToastPayload {
+                    title,
+                    subtitle: "This feature is unavailable in this build.".to_string(),
+                    thumbnail: None,
+                    dark_theme: env.config.theme_options.use_dark_theme,
+                    settings,
+                },
+                |_| {},
+            );
+            return PipelineOutcome::default();
+        }
         HotkeyType::PinToScreenFromClipboard => {
             if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(env.controller_hwnd)
             {
@@ -88,6 +104,11 @@ pub fn execute_capture_job(
             return PipelineOutcome::default();
         }
         _ => {}
+    }
+
+    if effective.capture_settings.screenshot_delay > 0.0 {
+        let ms = (effective.capture_settings.screenshot_delay * 1000.0).clamp(0.0, 30_000.0) as u64;
+        std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 
     let captured = match acquire_image_for_job(job, target_hwnd, monitor_index, &effective, env) {
@@ -231,10 +252,11 @@ fn acquire_image_for_job(
             Some((vec![(mon.bounds, img)], env.last_region))
         }
         HotkeyType::ActiveWindow | HotkeyType::CustomWindow => {
-            let rect = target_hwnd
-                .and_then(stohs_win32::capture::window_rect_for_hwnd)
-                .or_else(foreground_window_rect)
-                .unwrap_or_else(|| active_monitor_at_cursor().bounds);
+            let rect = if job == HotkeyType::CustomWindow {
+                target_hwnd.and_then(stohs_win32::capture::window_rect_for_hwnd)?
+            } else {
+                foreground_window_rect()?
+            };
             let mut img = capture_screen_rect(rect).ok()?;
             if let Some(ref c) = cursor {
                 cursor_capture_composite(&mut img, rect, c);

@@ -55,7 +55,9 @@ const WM_APP_MAIN_UI_WAKE: u32 = WM_APP + 202;
 
 const TRAY_CMD_SHOW: u32 = 100;
 const TRAY_CMD_CAPTURE_REGION: u32 = 101;
-const TRAY_CMD_CAPTURE_WINDOW: u32 = 102;
+const TRAY_CMD_RECORD_MP4: u32 = 110;
+const TRAY_CMD_RECORD_GIF: u32 = 111;
+const TRAY_CMD_SCROLLING: u32 = 112;
 const TRAY_CMD_CAPTURE_MONITOR: u32 = 103;
 const TRAY_CMD_TOGGLE_HOTKEYS: u32 = 104;
 const TRAY_CMD_HISTORY: u32 = 105;
@@ -65,6 +67,8 @@ const TRAY_CMD_TASK_SETTINGS: u32 = 108;
 const TRAY_CMD_HOTKEY_SETTINGS: u32 = 109;
 const TRAY_CMD_EXIT: u32 = 199;
 const TRAY_CMD_AFTER_CAPTURE_BASE: u32 = 300;
+const TRAY_CMD_WINDOW_BASE: u32 = 500;
+const TRAY_CMD_WINDOW_LAST: u32 = TRAY_CMD_WINDOW_BASE + 24;
 
 struct ControllerState {
     taskbar_created_msg: u32,
@@ -654,6 +658,9 @@ fn run_hotkey_index(
     let Some(job) = job_opt else {
         return;
     };
+    if job.is_hidden() || job == HotkeyType::None {
+        return;
+    }
     if job == HotkeyType::OpenMainWindow {
         main_win.show_and_focus();
         return;
@@ -688,6 +695,8 @@ fn run_hotkey_index(
         history_store,
     };
     let res = execute_capture_job(job, None, None, &mut env);
+    #[cfg(feature = "sqlite")]
+    let history_store = env.history_store.take();
     if res.last_region.is_some() {
         *last_region = res.last_region;
     }
@@ -705,7 +714,7 @@ fn run_hotkey_index(
             && st.view.active_dialog == MainWindowDialog::History
             && st.view.history_state.page_cursors.is_empty()
         {
-            refresh_history(&mut st.view, env.history_store.as_deref());
+            refresh_history(&mut st.view, history_store.as_deref());
         }
         if res.modified_config {
             save_application_config(paths, &st.view.config);
@@ -752,6 +761,8 @@ fn run_default_job(
         history_store,
     };
     let res = execute_capture_job(job, target_hwnd, monitor_index, &mut env);
+    #[cfg(feature = "sqlite")]
+    let history_store = env.history_store.take();
     cfg.default_task_settings = default_task;
     if res.last_region.is_some() {
         *last_region = res.last_region;
@@ -767,7 +778,7 @@ fn run_default_job(
             && st.view.active_dialog == MainWindowDialog::History
             && st.view.history_state.page_cursors.is_empty()
         {
-            refresh_history(&mut st.view, env.history_store.as_deref());
+            refresh_history(&mut st.view, history_store.as_deref());
         }
         if res.modified_config {
             save_application_config(paths, &st.view.config);
@@ -823,82 +834,30 @@ fn handle_ui_command(
         }
         other => other,
     };
+    if let Some((job, window, monitor)) = cmd.capture_job() {
+        run_default_job(
+            job,
+            window,
+            monitor,
+            ctrl_hwnd,
+            paths,
+            bridge,
+            main_win,
+            overlay,
+            toast,
+            uia,
+            last_region,
+            next_card_id,
+            logger,
+            #[cfg(feature = "sqlite")]
+            history_store,
+        );
+        return;
+    }
     match cmd {
-        UiCommand::CaptureRegion => {
-            run_default_job(
-                HotkeyType::RectangleRegion,
-                None,
-                None,
-                ctrl_hwnd,
-                paths,
-                bridge,
-                main_win,
-                overlay,
-                toast,
-                uia,
-                last_region,
-                next_card_id,
-                logger,
-                #[cfg(feature = "sqlite")]
-                history_store,
-            );
-        }
-        UiCommand::CaptureWindow { hwnd } => {
-            run_default_job(
-                HotkeyType::ActiveWindow,
-                hwnd,
-                None,
-                ctrl_hwnd,
-                paths,
-                bridge,
-                main_win,
-                overlay,
-                toast,
-                uia,
-                last_region,
-                next_card_id,
-                logger,
-                #[cfg(feature = "sqlite")]
-                history_store,
-            );
-        }
-        UiCommand::CaptureMonitor { monitor_index } => {
-            run_default_job(
-                HotkeyType::ActiveMonitor,
-                None,
-                monitor_index,
-                ctrl_hwnd,
-                paths,
-                bridge,
-                main_win,
-                overlay,
-                toast,
-                uia,
-                last_region,
-                next_card_id,
-                logger,
-                #[cfg(feature = "sqlite")]
-                history_store,
-            );
-        }
-        UiCommand::OpenScreenColorPicker => {
-            run_default_job(
-                HotkeyType::ScreenColorPicker,
-                None,
-                None,
-                ctrl_hwnd,
-                paths,
-                bridge,
-                main_win,
-                overlay,
-                toast,
-                uia,
-                last_region,
-                next_card_id,
-                logger,
-                #[cfg(feature = "sqlite")]
-                history_store,
-            );
+        UiCommand::RefreshCaptureTargets => {
+            refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
+            main_win.request_repaint();
         }
         UiCommand::OpenImageEditorEmpty => {
             let (dark, mut cfg) = {
@@ -1089,7 +1048,7 @@ fn handle_tray_click(
             if job == HotkeyType::OpenMainWindow {
                 refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
                 main_win.show_and_focus();
-            } else if job != HotkeyType::None && !job.is_removed() {
+            } else if job != HotkeyType::None && job.is_allowed() {
                 run_default_job(
                     job,
                     None,
@@ -1110,13 +1069,24 @@ fn handle_tray_click(
             }
         }
         TrayClick::Right => {
-            let (after_flags, hotkeys_disabled) = {
+            refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
+            let (after_flags, hotkeys_disabled, windows) = {
                 let st = bridge.borrow();
                 (
                     st.view.config.default_task_settings.after_capture_job,
                     st.view.config.disable_hotkeys,
+                    st.view.windows_menu.clone(),
                 )
             };
+            let window_children = windows
+                .iter()
+                .enumerate()
+                .map(|(i, window)| NativeMenuItem::Command {
+                    id: TRAY_CMD_WINDOW_BASE + i as u32,
+                    label: window.title.clone(),
+                    checked: false,
+                })
+                .collect();
             let after_children: Vec<NativeMenuItem> = AfterCaptureTasks::TRAY_SAVE_COPY_TASKS
                 .iter()
                 .enumerate()
@@ -1136,14 +1106,28 @@ fn handle_tray_click(
                             label: "Region".to_string(),
                             checked: false,
                         },
-                        NativeMenuItem::Command {
-                            id: TRAY_CMD_CAPTURE_WINDOW,
-                            label: "Active window".to_string(),
-                            checked: false,
+                        NativeMenuItem::Submenu {
+                            label: "Window".to_string(),
+                            children: window_children,
                         },
                         NativeMenuItem::Command {
                             id: TRAY_CMD_CAPTURE_MONITOR,
-                            label: "Active monitor".to_string(),
+                            label: "Monitor at cursor".to_string(),
+                            checked: false,
+                        },
+                        NativeMenuItem::Command {
+                            id: TRAY_CMD_RECORD_MP4,
+                            label: "Screen recording".to_string(),
+                            checked: false,
+                        },
+                        NativeMenuItem::Command {
+                            id: TRAY_CMD_RECORD_GIF,
+                            label: "Screen recording (GIF)".to_string(),
+                            checked: false,
+                        },
+                        NativeMenuItem::Command {
+                            id: TRAY_CMD_SCROLLING,
+                            label: "Scrolling capture".to_string(),
                             checked: false,
                         },
                     ],
@@ -1207,57 +1191,43 @@ fn handle_tray_click(
                         refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
                         main_win.show_and_focus();
                     }
-                    TRAY_CMD_CAPTURE_REGION => run_default_job(
-                        HotkeyType::RectangleRegion,
-                        None,
-                        None,
-                        ctrl_hwnd,
-                        paths,
-                        bridge,
-                        main_win,
-                        overlay,
-                        toast,
-                        uia,
-                        last_region,
-                        next_card_id,
-                        logger,
-                        #[cfg(feature = "sqlite")]
-                        history_store,
-                    ),
-                    TRAY_CMD_CAPTURE_WINDOW => run_default_job(
-                        HotkeyType::ActiveWindow,
-                        None,
-                        None,
-                        ctrl_hwnd,
-                        paths,
-                        bridge,
-                        main_win,
-                        overlay,
-                        toast,
-                        uia,
-                        last_region,
-                        next_card_id,
-                        logger,
-                        #[cfg(feature = "sqlite")]
-                        history_store,
-                    ),
-                    TRAY_CMD_CAPTURE_MONITOR => run_default_job(
-                        HotkeyType::ActiveMonitor,
-                        None,
-                        None,
-                        ctrl_hwnd,
-                        paths,
-                        bridge,
-                        main_win,
-                        overlay,
-                        toast,
-                        uia,
-                        last_region,
-                        next_card_id,
-                        logger,
-                        #[cfg(feature = "sqlite")]
-                        history_store,
-                    ),
+                    TRAY_CMD_CAPTURE_REGION
+                    | TRAY_CMD_CAPTURE_MONITOR
+                    | TRAY_CMD_RECORD_MP4
+                    | TRAY_CMD_RECORD_GIF
+                    | TRAY_CMD_SCROLLING
+                    | TRAY_CMD_WINDOW_BASE..=TRAY_CMD_WINDOW_LAST => {
+                        let (job, target) = match cmd {
+                            TRAY_CMD_CAPTURE_REGION => (HotkeyType::RectangleRegion, None),
+                            TRAY_CMD_CAPTURE_MONITOR => (HotkeyType::ActiveMonitor, None),
+                            TRAY_CMD_RECORD_MP4 => (HotkeyType::ScreenRecorder, None),
+                            TRAY_CMD_RECORD_GIF => (HotkeyType::ScreenRecorderGIF, None),
+                            TRAY_CMD_SCROLLING => (HotkeyType::ScrollingCapture, None),
+                            window => (
+                                HotkeyType::CustomWindow,
+                                windows
+                                    .get((window - TRAY_CMD_WINDOW_BASE) as usize)
+                                    .map(|item| item.hwnd),
+                            ),
+                        };
+                        run_default_job(
+                            job,
+                            target,
+                            None,
+                            ctrl_hwnd,
+                            paths,
+                            bridge,
+                            main_win,
+                            overlay,
+                            toast,
+                            uia,
+                            last_region,
+                            next_card_id,
+                            logger,
+                            #[cfg(feature = "sqlite")]
+                            history_store,
+                        );
+                    }
                     TRAY_CMD_TOGGLE_HOTKEYS => {
                         let mut st = bridge.borrow_mut();
                         st.view.config.disable_hotkeys = !st.view.config.disable_hotkeys;
