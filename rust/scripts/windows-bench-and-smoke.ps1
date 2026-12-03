@@ -138,6 +138,8 @@ public static class StohsVerifyNative {
 public sealed class StohsVerifyViewport : Form {
     public const int DocumentHeight = 1200;
     public Rectangle Viewport { get; private set; }
+    public IntPtr ViewportHwnd { get; private set; }
+    public int WheelEvents { get; private set; }
     private int offset;
     private int tick;
     private readonly bool animate;
@@ -166,6 +168,7 @@ public sealed class StohsVerifyViewport : Form {
             form = new StohsVerifyViewport(animate);
             form.Shown += delegate {
                 form.Viewport = form.RectangleToScreen(form.ClientRectangle);
+                form.ViewportHwnd = form.Handle;
                 ready.Set();
             };
             Application.Run(form);
@@ -197,6 +200,7 @@ public sealed class StohsVerifyViewport : Form {
     }
 
     protected override void OnMouseWheel(MouseEventArgs e) {
+        WheelEvents++;
         offset = Math.Max(0, Math.Min(DocumentHeight - ClientSize.Height, offset + (e.Delta < 0 ? 75 : -75)));
         Invalidate();
     }
@@ -868,6 +872,23 @@ function Test-EditorSource {
     }
 }
 
+function Find-EditorSaveDialog($Editor, [int]$OwnerPid) {
+    $window = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Window)
+    $title = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Save image')
+    $owner = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $OwnerPid)
+    $condition = [System.Windows.Automation.AndCondition]::new($window, $title, $owner)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.ElapsedMilliseconds -lt 8000) {
+        $dialog = $Editor.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
+        if ($dialog) { return $dialog }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 function Test-EditorSaveAs {
     $source = Join-Path $WorkRoot 'selected image.png'
     $target = Join-Path $WorkRoot 'saved from editor.png'
@@ -888,22 +909,26 @@ function Test-EditorSaveAs {
             if (-not $opened) { Start-Sleep -Milliseconds 100 }
         }
         if (-not $opened) { throw 'Save As could not be invoked through UI Automation' }
-        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save image' -TimeoutMs 8000
+        $dialog = Find-EditorSaveDialog $editor $process.Id
         if (-not $dialog) {
             Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-save-as-unresolved.txt')
             throw 'Save As did not open a file dialog'
         }
-        [StohsVerifyNative]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle) | Out-Null
-        [StohsVerifyNative]::SendEscape()
-        Start-Sleep -Milliseconds 400
-        $cancelled = [StohsVerifyNative]::IsWindowVisible([IntPtr]$editor.Current.NativeWindowHandle) -and
+        Dump-UiaDescendants $dialog (Join-Path $OutDir 'editor-save-as-dialog.txt')
+        $dialogHwnd = [IntPtr]$dialog.Current.NativeWindowHandle
+        if (-not (Invoke-UiaByName $dialog 'Cancel')) { throw 'Cancel was unavailable in the native dialog' }
+        for ($attempt = 0; $attempt -lt 40 -and [StohsVerifyNative]::IsWindowVisible($dialogHwnd); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $cancelled = -not [StohsVerifyNative]::IsWindowVisible($dialogHwnd) -and
+            [StohsVerifyNative]::IsWindowVisible([IntPtr]$editor.Current.NativeWindowHandle) -and
             ((Get-FileHash -LiteralPath $source).Hash -eq $inputHash) -and
             (-not (Test-Path -LiteralPath $target))
         $status = if ($cancelled) { 'PASS' } else { 'FAIL' }
         Add-Check 'EditorSaveAsCancel' $status "EditorAndSourcePreserved=$cancelled"
 
         if (-not (Invoke-UiaByName $editor 'Save as...')) { throw 'The editor could not reopen Save As' }
-        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save image' -TimeoutMs 8000
+        $dialog = Find-EditorSaveDialog $editor $process.Id
         if (-not $dialog) { throw 'The destination dialog did not return for the save attempt' }
         $editType = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -940,10 +965,15 @@ function Test-EditorSaveAs {
     }
 }
 
-function Test-CaptureViewport([bool]$Animate) {
-    $name = if ($Animate) { 'GifRecording' } else { 'ScrollingCapture' }
-    $switch = if ($Animate) { '-ScreenRecorderGIF' } else { '-ScrollingCapture' }
-    $fixture = [StohsVerifyViewport]::Launch($Animate)
+function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'Mp4Recording')][string]$Name) {
+    $recording = $Name -ne 'ScrollingCapture'
+    $kind = if ($Name -eq 'GifRecording') { 'GIF' } else { 'MP4' }
+    $switch = switch ($Name) {
+        'GifRecording' { '-ScreenRecorderGIF' }
+        'Mp4Recording' { '-ScreenRecorder' }
+        'ScrollingCapture' { '-ScrollingCapture' }
+    }
+    $fixture = [StohsVerifyViewport]::Launch($recording)
     $process = $null
     $status = 'FAIL'
     $detail = 'The fixture did not produce an output'
@@ -953,7 +983,13 @@ function Test-CaptureViewport([bool]$Animate) {
         $viewportExe = Join-Path $stage 'Stohs.exe'
         Copy-Item -LiteralPath $stagedExe -Destination $viewportExe
         New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+        if ($Name -eq 'Mp4Recording') {
+            $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
+            '{"DefaultTaskSettings":{"CaptureSettings":{"ScreenRecordSystemAudio":false,"ScreenRecordMicrophone":false}}}' |
+                Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+        }
         $sentinel = Set-SentinelClipboard 23 17
+        [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
         $process = Start-Process -FilePath $viewportExe -ArgumentList '-Silent','-NoHotkeys',$switch -WorkingDirectory $stage -PassThru
         $region = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
         if (-not $region) {
@@ -965,23 +1001,31 @@ function Test-CaptureViewport([bool]$Animate) {
         $x2 = $rect.Right - 13; $y2 = $rect.Bottom - 13
         [StohsVerifyNative]::SetForegroundWindow([IntPtr]$region.Current.NativeWindowHandle) | Out-Null
         [StohsVerifyNative]::DragRegion($x1, $y1, $x2, $y2)
-        if ($Animate) {
-            $controls = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'GIF recording' -TimeoutMs 8000
+        if ($recording) {
+            $controls = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring "$kind recording" -TimeoutMs 8000
             if (-not $controls) {
-                $detail = 'The GIF recording controls did not open'
+                $detail = "The $kind recording controls did not open"
                 return
             }
             Start-Sleep -Milliseconds 1250
             $stop = Start-Process -FilePath $viewportExe -ArgumentList '-StopScreenRecording' -WorkingDirectory $stage -PassThru
             $null = $stop.WaitForExit(3500)
-            $gif = $null
+            $file = $null
+            $extension = $kind.ToLowerInvariant()
             $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
-            for ($attempt = 0; $attempt -lt 70 -and -not $gif; $attempt++) {
-                $gif = Get-ChildItem -LiteralPath $outFolder -Filter '*.gif' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-                if (-not $gif) { Start-Sleep -Milliseconds 100 }
+            for ($attempt = 0; $attempt -lt 70 -and -not $file; $attempt++) {
+                $file = Get-ChildItem -LiteralPath $outFolder -Filter "*.$extension" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                if (-not $file) { Start-Sleep -Milliseconds 100 }
             }
-            if ($gif) {
-                $decoded = [System.Drawing.Image]::FromFile($gif.FullName)
+            if (-not $file) {
+                $detail = "Stopping the recording did not commit a $kind file"
+                $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Recording interrupted' -TimeoutMs 1200
+                if ($errorWindow) { Dump-UiaDescendants $errorWindow (Join-Path $OutDir "$extension-recording-error.txt") }
+                return
+            }
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $OutDir "$extension-recording-fixture.$extension")
+            if ($Name -eq 'GifRecording') {
+                $decoded = [System.Drawing.Image]::FromFile($file.FullName)
                 try {
                     $times = [System.Drawing.Imaging.FrameDimension]::Time
                     $frames = $decoded.GetFrameCount($times)
@@ -989,9 +1033,25 @@ function Test-CaptureViewport([bool]$Animate) {
                     $status = if ($frames -gt 3 -and $matchingSize) { 'PASS' } else { 'FAIL' }
                     $detail = "DecodedFrames=$frames, Size=$($decoded.Width)x$($decoded.Height), ExpectedSize=$matchingSize"
                 } finally { $decoded.Dispose() }
-                Copy-Item -LiteralPath $gif.FullName -Destination (Join-Path $OutDir 'gif-recording-fixture.gif')
+            } elseif (-not $env:STOHS_TEST_FFPROBE -or -not (Test-Path -LiteralPath $env:STOHS_TEST_FFPROBE)) {
+                $status = 'BLOCKED'
+                $detail = 'An independent decoder is unavailable'
             } else {
-                $detail = 'Stopping the recording did not commit a GIF file'
+                $probed = & $env:STOHS_TEST_FFPROBE -v error -count_frames -show_streams -show_format -of json $file.FullName
+                if ($LASTEXITCODE -ne 0) {
+                    $detail = "Decoder exit code: $LASTEXITCODE"
+                    return
+                }
+                $probed | Set-Content -LiteralPath (Join-Path $OutDir 'mp4-decoded.json') -Encoding UTF8
+                $streams = ($probed | Out-String | ConvertFrom-Json).streams
+                $video = $streams | Where-Object { $_.codec_type -eq 'video' } | Select-Object -First 1
+                $audio = $streams | Where-Object { $_.codec_type -eq 'audio' }
+                $width = ($x2 - $x1 + 1) -band -2
+                $height = ($y2 - $y1 + 1) -band -2
+                $passed = $video.codec_name -eq 'h264' -and [int]$video.nb_read_frames -gt 3 -and
+                    $video.width -eq $width -and $video.height -eq $height -and -not $audio
+                $status = if ($passed) { 'PASS' } else { 'FAIL' }
+                $detail = "Codec=$($video.codec_name), DecodedFrames=$($video.nb_read_frames), Size=$($video.width)x$($video.height), AudioPresent=$([bool]$audio)"
             }
         } else {
             for ($attempt = 0; $attempt -lt 160 -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber(); $attempt++) {
@@ -1009,7 +1069,7 @@ function Test-CaptureViewport([bool]$Animate) {
                     } finally { $image.Dispose() }
                 }
             } else {
-                $detail = 'Scrolling did not write the stitched image to the clipboard'
+                $detail = "Scrolling did not write the stitched image to the clipboard (FixtureWheelEvents=$($fixture.WheelEvents))"
                 $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Scrolling capture interrupted' -TimeoutMs 1200
                 if ($errorWindow) {
                     Dump-UiaDescendants $errorWindow (Join-Path $OutDir 'scrolling-error.txt')
@@ -1044,11 +1104,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     } catch {
         Add-Check 'EditorSaveAs' 'FAIL' $_.Exception.Message
     }
-    foreach ($animate in @($false, $true)) {
+    foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'Mp4Recording')) {
         try {
-            Test-CaptureViewport $animate
+            Test-CaptureViewport $viewportTest
         } catch {
-            Add-Check 'CaptureViewportFixture' 'FAIL' $_.Exception.Message
+            Add-Check $viewportTest 'FAIL' $_.Exception.Message
         }
     }
 }

@@ -100,6 +100,26 @@ jobs:
             ExeBytes = $exe.Length
           } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $evidence.FullName 'build-identity.json')
 
+      - name: Prepare MP4 verification decoder
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg-9.1-essentials_build.zip'
+          $url = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $expected = 'B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'The verification decoder archive hash changed'
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+            $decoder = Join-Path $env:RUNNER_TEMP 'stohs-ffprobe.exe'
+            $entry = $zip.GetEntry('ffmpeg-9.1-essentials_build/bin/ffprobe.exe')
+            if (-not $entry) { throw 'The verification decoder is missing' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $decoder, $true)
+            "STOHS_TEST_FFPROBE=$decoder" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } finally { $zip.Dispose() }
+
       - name: Run Rust Windows UIA, Capture, Copy Matrix & Benchmark Harness (STA)
         shell: cmd
         run: |
