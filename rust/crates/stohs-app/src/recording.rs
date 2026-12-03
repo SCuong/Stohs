@@ -245,13 +245,13 @@ impl RecordingControls {
 }
 
 fn request_finish(state: &AtomicU8) {
-    let _ = state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
+    let _ = state.try_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
         (phase < FINISHING).then_some(FINISHING)
     });
 }
 
 fn toggle_pause(state: &AtomicU8) {
-    let _ = state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| match phase {
+    let _ = state.try_update(Ordering::AcqRel, Ordering::Acquire, |phase| match phase {
         CAPTURING => Some(PAUSED),
         PAUSED => Some(CAPTURING),
         _ => None,
