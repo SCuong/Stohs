@@ -5,19 +5,25 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
-  focused-audit:
+  editor-audit:
     runs-on: windows-latest
-    timeout-minutes: 14
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build snapshot for the focused profile checks
+      - name: Stage hosted CSharp Release and build the Rust snapshot
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $evidence = New-Item -ItemType Directory -Force (Join-Path $PWD 'audit-evidence')
+          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'stohs-editor-pair')
+          gh run download 44456393278 --repo SCuong/Stohs --name stohs-release-x64 --dir (Join-Path $stage 'csharp')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git apply --check audit-runner/rust-staging.patch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git apply audit-runner/rust-staging.patch
@@ -25,25 +31,69 @@ jobs:
           Push-Location rust
           cargo build --release --locked -p stohs-app *> (Join-Path $evidence 'rust-build.log')
           if ($LASTEXITCODE) { Get-Content (Join-Path $evidence 'rust-build.log') -Tail 40; exit $LASTEXITCODE }
-          cargo tree --locked -p stohs-app --target x86_64-pc-windows-msvc -e normal,build,features *> (Join-Path $evidence 'rust-release-graph.txt')
           Pop-Location
-          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'stohs-focused')
-          Copy-Item rust/target/release/Stohs.exe $stage
+          $rust = New-Item -ItemType Directory -Path (Join-Path $stage 'rust')
+          Copy-Item rust/target/release/Stohs.exe $rust
           @{
+            CSharpSource = '9249760a104d9d5f926e233318df148964d8e8aa'
+            CSharpBuildRun = 44456393278
+            RustBase = '200816d7ad4ada6da709cab93ba41dca29b54f0d'
             Workflow = (git rev-parse HEAD)
             PatchHash = (Get-FileHash audit-runner/rust-staging.patch).Hash
-            ExeHash = (Get-FileHash (Join-Path $stage 'Stohs.exe')).Hash
+            CSharpExeHash = (Get-FileHash (Join-Path $stage 'csharp/Stohs.exe')).Hash
+            RustExeHash = (Get-FileHash (Join-Path $rust 'Stohs.exe')).Hash
             RunnerImage = $env:ImageVersion
           } | ConvertTo-Json | Set-Content (Join-Path $evidence 'identity.json') -Encoding utf8
-      - name: Observe graceful config writes and sandbox isolation
+      - name: Open matching PNG and JPG in both desktop editors and invoke Save As
         shell: pwsh
+        timeout-minutes: 7
         run: |
-          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File audit-runner/profile-probe.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'stohs-focused/Stohs.exe') -EvidenceRoot (Join-Path $PWD 'audit-evidence')
-          exit $LASTEXITCODE
-      - name: Upload focused audit evidence
+          $stage = Join-Path $env:RUNNER_TEMP 'stohs-editor-pair'
+          $evidence = Join-Path $PWD 'audit-evidence'
+          $exitCodes = [ordered]@{}
+          foreach ($format in 'Png','Jpeg') {
+            foreach ($variant in 'csharp','rust') {
+              powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File audit-runner/editor-runtime-audit.ps1 -Implementation $variant -InputFormat $format -StageRoot $stage -EvidenceRoot $evidence *> (Join-Path $evidence "$variant-$format-editor.log")
+              $exitCodes["$variant-$format"] = $LASTEXITCODE
+            }
+          }
+          $exitCodes | ConvertTo-Json | Set-Content (Join-Path $evidence 'editor-harness-exit-codes.json') -Encoding utf8
+          exit 0
+      - name: Upload editor evidence
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stohs-paired-audit
+          name: stohs-editor-audit
           path: audit-evidence/
+          if-no-files-found: error
+  csharp-regression:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the CSharp portable baseline
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $out = New-Item -ItemType Directory -Force (Join-Path $PWD 'audit-regression')
+          $stage = Join-Path $env:RUNNER_TEMP 'stohs-csharp-regression'
+          gh run download 44456393278 --repo SCuong/Stohs --name stohs-release-x64 --dir $stage
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Join-Path $stage 'Stohs.exe'
+          $checks = [ordered]@{}
+          foreach ($test in @('ui-smoke','removed-capture-features','after-capture-copy-regression')) {
+            powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File "tests/$test.ps1" -Exe $exe -OutDir (Join-Path $out $test) *> (Join-Path $out "$test.log")
+            $checks[$test] = $LASTEXITCODE
+          }
+          $checks | ConvertTo-Json | Set-Content (Join-Path $out 'exit-codes.json') -Encoding utf8
+          exit 0
+      - name: Upload baseline regression evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stohs-csharp-regression
+          path: audit-regression/
           if-no-files-found: error

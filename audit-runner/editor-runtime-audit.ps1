@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][ValidateSet('rust', 'csharp')][string]$Implementation,
+    [ValidateSet('Png','Jpeg')][string]$InputFormat = 'Png',
     [string]$StageRoot = 'V:\tmp\Stohs-migration-audit-2026-12-03-qoder',
     [string]$EvidenceRoot = 'V:\artifacts\Stohs\2026-12-03-migration-recovery'
 )
@@ -8,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -18,12 +20,13 @@ public static class EditorAuditNative {
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 }
 '@
 
-$runName = "$Implementation-editor"
+$runName = "$Implementation-$InputFormat-editor"
 $runDir = Join-Path $EvidenceRoot "runtime\$runName"
 $shotDir = Join-Path $EvidenceRoot "screenshots\$runName"
 $fixtureDir = Join-Path $StageRoot 'fixtures'
@@ -99,25 +102,32 @@ function Close-ProcessWindows([int]$pidValue) {
     }
 }
 
-$fixture = Join-Path $fixtureDir 'editor-64x48.png'
+$extension = if ($InputFormat -eq 'Jpeg') { 'jpg' } else { 'png' }
+$fixture = Join-Path $fixtureDir "editor-64x48.$extension"
 $bmp = New-Object System.Drawing.Bitmap 64, 48
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.Clear([System.Drawing.Color]::FromArgb(255, 24, 31, 44))
 $g.FillRectangle([System.Drawing.Brushes]::DeepSkyBlue, 8, 8, 30, 20)
-$g.Dispose(); $bmp.Save($fixture, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
-$configPath = Join-Path $StageRoot "$Implementation\Stohs\ApplicationConfig.json"
-$config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-$config.ShowStartScreen = $false
-$config.ShowTray = $false
-$config.DisableHotkeys = $true
-$config.AutoCheckUpdate = $false
-$config.SilentRun = $false
-$config.FirstTimeMinimizeToTray = $false
-$config.Language = 'English'
-$config.ThemeOptions.UseDarkTheme = $false
-$config.ThemeOptions.UseSystemTheme = $false
-$config.ThemeOptions.Theme = 'Light'
-$config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $configPath -Encoding UTF8
+$g.Dispose()
+$format = if ($InputFormat -eq 'Jpeg') { [System.Drawing.Imaging.ImageFormat]::Jpeg } else { [System.Drawing.Imaging.ImageFormat]::Png }
+$bmp.Save($fixture,$format)
+$bmp.Dispose()
+$sentinel = New-Object System.Drawing.Bitmap 23, 17
+$gfx = [System.Drawing.Graphics]::FromImage($sentinel)
+$gfx.Clear([System.Drawing.Color]::DarkOrange)
+$gfx.Dispose()
+[System.Windows.Forms.Clipboard]::SetImage($sentinel)
+$sentinel.Dispose()
+$profile = New-Item -ItemType Directory -Force (Join-Path $StageRoot "$Implementation/Stohs")
+$configPath = Join-Path $profile 'ApplicationConfig.json'
+$config = @{
+    ApplicationVersion='22.2.0.0'; ShowStartScreen=$false; ShowTray=$false
+    DisableHotkeys=$true; AutoCheckUpdate=$false; SilentRun=$false
+    FirstTimeMinimizeToTray=$false; Language='English'
+    SaveImageSubFolderPattern='editor-audit'
+    ThemeOptions=@{UseDarkTheme=$false; Theme='Light'}
+}
+[IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
 $exe = Join-Path $StageRoot "$Implementation\Stohs.exe"
 $before = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot "$Implementation\Stohs\Screenshots") -File -Recurse -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime)
 $p = $null
@@ -139,11 +149,18 @@ try {
     Start-Sleep -Milliseconds 1200
     Save-Window $editor.Hwnd 'editor-initial'
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($editor.Hwnd)
-    $saveAs = Find-Descendant $root @('Save as...','Save as','Save As...')
-    if (-not $saveAs) { throw 'Save as control not found' }
-    $controlName = $saveAs.Current.Name
-    $invoked = Invoke-Element $saveAs
-    Event 'save_as_invoked' @{ Invoked=$invoked; Control=$controlName }
+    if ($Implementation -eq 'csharp') {
+        $invoked = [EditorAuditNative]::SetForegroundWindow($editor.Hwnd)
+        if (-not $invoked) { throw 'Cannot focus the C# editor' }
+        [System.Windows.Forms.SendKeys]::SendWait('^+s')
+        Event 'save_as_invoked' @{ Invoked=$true; Control='Ctrl+Shift+S' }
+    } else {
+        $saveAs = Find-Descendant $root @('Save as...','Save as','Save As...')
+        if (-not $saveAs) { throw 'Save as control not found' }
+        $controlName = $saveAs.Current.Name
+        $invoked = Invoke-Element $saveAs
+        Event 'save_as_invoked' @{ Invoked=$invoked; Control=$controlName }
+    }
     Start-Sleep -Milliseconds 1200
     $afterWindows = @(Get-TopWindows $p.Id)
     $afterInfo = @($afterWindows | ForEach-Object { [pscustomobject]@{ Hwnd=$_.Hwnd; Title=(Get-UiaTitle ([IntPtr]$_.Hwnd)); Width=$_.Width; Height=$_.Height } })
@@ -156,6 +173,14 @@ try {
     }
     $p.Refresh()
     $after = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot "$Implementation\Stohs\Screenshots") -File -Recurse -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime)
+    $outputs = foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $StageRoot "$Implementation/Stohs/Screenshots") -File -Recurse -ErrorAction SilentlyContinue)) {
+        if ($before.Name -contains $item.Name) { continue }
+        $image = [Drawing.Image]::FromFile($item.FullName)
+        try {
+            [pscustomobject]@{ Name=$item.Name; Bytes=$item.Length; Width=$image.Width; Height=$image.Height; Hash=(Get-FileHash $item.FullName).Hash }
+        } finally { $image.Dispose() }
+    }
+    Event 'new_output_dimensions' @($outputs)
     Event 'screenshot_files_after_save_as' @{ Before=$before; After=$after; EditorStillVisible=[bool](@(Get-TopWindows $p.Id | Where-Object { $_.Hwnd -eq $editor.Hwnd.ToInt64() }).Count) }
 }
 catch {
@@ -167,7 +192,7 @@ finally {
         if (-not $p.WaitForExit(10000)) {
             Start-Sleep -Milliseconds 500
             Close-ProcessWindows $p.Id
-            [void]$p.WaitForExit(5000)
+            if (-not $p.WaitForExit(5000)) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(3000) }
         }
     }
     if ($p) {
