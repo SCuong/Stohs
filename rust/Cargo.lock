@@ -1109,6 +1109,7 @@ dependencies = [
  "stohs-editor",
  "stohs-ui",
  "stohs-win32",
+ "tempfile",
  "tracing",
  "windows",
  "winresource",

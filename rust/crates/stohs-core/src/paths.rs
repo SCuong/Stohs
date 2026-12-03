@@ -33,7 +33,6 @@ impl DetectionMethod {
 pub struct PathResolutionInput {
     pub exe_dir: PathBuf,
     pub documents_dir: PathBuf,
-    pub sandbox_flag: bool,
     pub portable_flag: bool,
     pub registry_personal_path: Option<String>,
 }
@@ -44,6 +43,7 @@ pub struct AppPaths {
     pub personal_folder: PathBuf,
     pub portable: bool,
     pub sandbox: bool,
+    pub legacy_personal_folder: Option<PathBuf>,
     pub detection_method: DetectionMethod,
 }
 
@@ -51,31 +51,18 @@ impl AppPaths {
     pub const PERSONAL_PATH_CFG: &'static str = "PersonalPath.cfg";
     pub const PORTABLE_MARKER: &'static str = "Portable";
 
-    /// Resolve the personal folder in strict Stohs priority order:
-    /// 1. `-sandbox`
-    /// 2. `-portable` / `-p` CLI flag
-    /// 3. `<exe_dir>/Portable` marker file
-    /// 4. Registry `PersonalPath` override
-    /// 5. `PersonalPath.cfg` (next to exe, then in default `Documents/Stohs/PersonalPath.cfg`)
-    /// 6. `<documents_dir>/Stohs`
+    /// Resolve the legacy import source using portable, registry, PersonalPath.cfg,
+    /// and Documents precedence.
     pub fn resolve(input: &PathResolutionInput) -> Self {
         let default_personal = input.documents_dir.join("Stohs");
         let portable_personal = input.exe_dir.join("Stohs");
-
-        if input.sandbox_flag {
-            return Self {
-                personal_folder: default_personal,
-                portable: false,
-                sandbox: true,
-                detection_method: DetectionMethod::Sandbox,
-            };
-        }
 
         if input.portable_flag {
             return Self {
                 personal_folder: portable_personal,
                 portable: true,
                 sandbox: false,
+                legacy_personal_folder: None,
                 detection_method: DetectionMethod::PortableCliFlag,
             };
         }
@@ -85,6 +72,7 @@ impl AppPaths {
                 personal_folder: portable_personal,
                 portable: true,
                 sandbox: false,
+                legacy_personal_folder: None,
                 detection_method: DetectionMethod::PortableMarkerFile,
             };
         }
@@ -99,6 +87,7 @@ impl AppPaths {
                 personal_folder: resolve_relative(&input.exe_dir, reg_path),
                 portable: false,
                 sandbox: false,
+                legacy_personal_folder: None,
                 detection_method: DetectionMethod::RegistryOverride,
             };
         }
@@ -113,6 +102,7 @@ impl AppPaths {
                         personal_folder: resolve_relative(&input.exe_dir, trimmed),
                         portable: false,
                         sandbox: false,
+                        legacy_personal_folder: None,
                         detection_method: DetectionMethod::PersonalPathConfigFile,
                     };
                 }
@@ -123,7 +113,31 @@ impl AppPaths {
             personal_folder: default_personal,
             portable: false,
             sandbox: false,
+            legacy_personal_folder: None,
             detection_method: DetectionMethod::DefaultDocuments,
+        }
+    }
+
+    pub fn for_rust(mut self) -> Self {
+        let legacy = self.personal_folder;
+        self.personal_folder = if let Some(name) = legacy.file_name() {
+            let mut rust_name = name.to_os_string();
+            rust_name.push("-Rust");
+            legacy.with_file_name(rust_name)
+        } else {
+            legacy.join("Stohs-Rust")
+        };
+        self.legacy_personal_folder = Some(legacy);
+        self
+    }
+
+    pub fn sandbox_at(folder: PathBuf) -> Self {
+        Self {
+            personal_folder: folder,
+            portable: false,
+            sandbox: true,
+            legacy_personal_folder: None,
+            detection_method: DetectionMethod::Sandbox,
         }
     }
 

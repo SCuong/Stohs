@@ -34,6 +34,9 @@ use stohs_win32::tray::{NativeMenuItem, TRAY_CALLBACK_MSG, TrayClick, TrayIcon};
 use stohs_win32::uia::UiaCacheManager;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
     GetWindowLongPtrW, IsWindow, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
@@ -125,7 +128,32 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let cli = CliOptions::parse(raw_args.clone());
 
-    // Single-instance check BEFORE path/log/config/window initialization so IPC forwarders exit fast.
+    let exe_path = std::env::current_exe()?;
+    let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new("."));
+    if cli.sandbox
+        && cli
+            .commands
+            .iter()
+            .any(|c| matches!(c, CliCommand::ExitStohs))
+    {
+        return Ok(());
+    }
+    let sandbox_dir = cli
+        .sandbox
+        .then(|| tempfile::Builder::new().prefix("stohs-sandbox-").tempdir())
+        .transpose()?;
+    let paths = match &sandbox_dir {
+        Some(dir) => AppPaths::sandbox_at(dir.path().to_owned()),
+        None => AppPaths::resolve(&PathResolutionInput {
+            exe_dir: exe_dir.to_owned(),
+            documents_dir: windows_documents_dir(exe_dir),
+            portable_flag: cli.portable,
+            registry_personal_path: registry_personal_path(),
+        })
+        .for_rust(),
+    };
+
+    // Resolve the profile before forwarding so commands cannot cross profile boundaries.
     let ipc_queue: Arc<Mutex<VecDeque<Vec<String>>>> = Arc::new(Mutex::new(VecDeque::new()));
     let ipc_queue_cb = Arc::clone(&ipc_queue);
 
@@ -133,20 +161,25 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let ctrl_hwnd = create_controller_window()?;
 
     let raw_ctrl = ctrl_hwnd.0 as isize;
-    let _instance_guard = match acquire_or_forward(cli.multi_instance, &raw_args, move |args| {
-        if let Ok(mut q) = ipc_queue_cb.lock() {
-            q.push_back(args);
-        }
-        // SAFETY: Signals controller HWND on GUI thread to drain `ipc_queue`.
-        unsafe {
-            let _ = PostMessageW(
-                Some(HWND(raw_ctrl as *mut _)),
-                WM_APP_IPC_ARGS,
-                WPARAM(0),
-                LPARAM(0),
-            );
-        }
-    })? {
+    let _instance_guard = match acquire_or_forward(
+        &paths.personal_folder,
+        cli.multi_instance || paths.sandbox,
+        &raw_args,
+        move |args| {
+            if let Ok(mut q) = ipc_queue_cb.lock() {
+                q.push_back(args);
+            }
+            // SAFETY: Signals controller HWND on GUI thread to drain `ipc_queue`.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(raw_ctrl as *mut _)),
+                    WM_APP_IPC_ARGS,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        },
+    )? {
         SingleInstanceOutcome::ForwardedToExisting => {
             // SAFETY: Destroy temporary controller HWND cleanly before exiting.
             unsafe {
@@ -170,23 +203,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Stohs.exe"));
-    let exe_dir = exe_path
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let docs_dir = windows_documents_dir(&exe_dir);
+    paths.ensure_directories()?;
 
-    let paths = AppPaths::resolve(&PathResolutionInput {
-        exe_dir: exe_dir.clone(),
-        documents_dir: docs_dir,
-        sandbox_flag: cli.sandbox,
-        portable_flag: cli.portable,
-        registry_personal_path: None,
-    });
-    let _ = paths.ensure_directories();
-
-    let file_logger = logging::FileLogger::open(paths.log_file_path(Local::now())).ok();
+    let file_logger = if paths.sandbox {
+        None
+    } else {
+        logging::FileLogger::open(paths.log_file_path(Local::now())).ok()
+    };
     if let Some(ref logger) = file_logger {
         logger.write_line_immediate(&format!(
             "Starting Stohs (Rust) v{} ({}) [ipc +{}ms]",
@@ -196,10 +219,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
 
-    let (app_cfg, cfg_changed) =
+    let (mut app_cfg, cfg_changed) =
         ApplicationConfig::load_or_default(&paths.application_config_path());
     if cfg_changed {
-        let _ = app_cfg.save_atomic(&paths.application_config_path());
+        save_application_config(&paths, &app_cfg);
     }
 
     let (mut hk_cfg, hk_changed) = HotkeysConfig::load_or_default(
@@ -207,13 +230,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &app_cfg.default_task_settings,
     );
     if hk_changed {
-        let _ = hk_cfg.save_atomic(&paths.hotkeys_config_path());
+        save_hotkeys_config(&paths, &hk_cfg);
     }
 
     #[cfg(feature = "sqlite")]
-    let mut history_store = HistoryStore::open(&paths.history_db_path()).ok();
+    let mut history_store = if paths.sandbox {
+        HistoryStore::open_in_memory()
+    } else {
+        HistoryStore::open(&paths.history_db_path())
+    }
+    .ok();
 
-    let autostart = is_autostart_enabled();
+    if paths.sandbox {
+        app_cfg.show_tray = false;
+        app_cfg.disable_hotkeys = true;
+    }
+    let autostart = !paths.sandbox && is_autostart_enabled();
 
     // Initialize tray + global hotkeys + controller state
     let mut tray = TrayIcon::new(ctrl_hwnd, "Stohs");
@@ -234,7 +266,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let t_cfg_ms = startup_t0.elapsed().as_millis();
 
     let mut hotkey_host = HotkeyHost::new(ctrl_hwnd);
-    if !cli.no_hotkeys {
+    if !cli.no_hotkeys && !paths.sandbox {
         let hk_results = hotkey_host.register_all(&mut hk_cfg.hotkeys, app_cfg.disable_hotkeys);
         if let Some(ref logger) = file_logger {
             for (idx, ok) in hk_results {
@@ -475,8 +507,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Persist configs cleanly on exit
     {
         let st = bridge.borrow();
-        let _ = st.view.config.save_atomic(&paths.application_config_path());
-        let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+        save_application_config(&paths, &st.view.config);
+        save_hotkeys_config(&paths, &st.view.hotkeys);
     }
     hotkey_host.unregister_all();
     tray.set_visible(false);
@@ -635,10 +667,10 @@ fn run_hotkey_index(
             st.view.history_items.insert(0, item);
         }
         if res.modified_config {
-            let _ = st.view.config.save_atomic(&paths.application_config_path());
+            save_application_config(paths, &st.view.config);
         }
         if res.modified_hotkeys {
-            let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+            save_hotkeys_config(paths, &st.view.hotkeys);
         }
     }
     main_win.request_repaint();
@@ -693,7 +725,7 @@ fn run_default_job(
             st.view.history_items.insert(0, item);
         }
         if res.modified_config {
-            let _ = st.view.config.save_atomic(&paths.application_config_path());
+            save_application_config(paths, &st.view.config);
         }
     }
     main_win.request_repaint();
@@ -871,21 +903,23 @@ fn handle_ui_command(
         }
         UiCommand::SaveConfigs => {
             let st = bridge.borrow();
-            let _ = st.view.config.save_atomic(&paths.application_config_path());
-            let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+            save_application_config(paths, &st.view.config);
+            save_hotkeys_config(paths, &st.view.hotkeys);
         }
-        UiCommand::SetAutostart(enabled) => {
+        UiCommand::SetAutostart(enabled) if !paths.sandbox => {
             let _ = set_autostart(enabled, exe_path);
         }
         UiCommand::UpdateTheme { dark } => {
             main_win.set_dark_theme(dark);
         }
-        UiCommand::ToggleHotkeys | UiCommand::ReRegisterHotkeys | UiCommand::ResetHotkeys => {
+        UiCommand::ToggleHotkeys | UiCommand::ReRegisterHotkeys | UiCommand::ResetHotkeys
+            if !paths.sandbox =>
+        {
             let mut st = bridge.borrow_mut();
             let disabled = st.view.config.disable_hotkeys;
             hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
-            let _ = st.view.config.save_atomic(&paths.application_config_path());
-            let _ = st.view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+            save_application_config(paths, &st.view.config);
+            save_hotkeys_config(paths, &st.view.hotkeys);
         }
         #[cfg(feature = "sqlite")]
         UiCommand::RefreshHistory => {
@@ -1135,7 +1169,7 @@ fn handle_tray_click(
                         st.view.config.disable_hotkeys = !st.view.config.disable_hotkeys;
                         let disabled = st.view.config.disable_hotkeys;
                         hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
-                        let _ = st.view.config.save_atomic(&paths.application_config_path());
+                        save_application_config(paths, &st.view.config);
                     }
                     TRAY_CMD_HISTORY => {
                         bridge.borrow_mut().view.active_dialog = MainWindowDialog::History;
@@ -1186,8 +1220,8 @@ fn handle_tray_click(
                                 enabled,
                                 Some(&mut view.hotkeys),
                             );
-                            let _ = view.config.save_atomic(&paths.application_config_path());
-                            let _ = view.hotkeys.save_atomic(&paths.hotkeys_config_path());
+                            save_application_config(paths, &view.config);
+                            save_hotkeys_config(paths, &view.hotkeys);
                         }
                     }
                     _ => {}
@@ -1327,10 +1361,69 @@ unsafe extern "system" fn ctrl_wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-fn windows_documents_dir(fallback: &Path) -> PathBuf {
-    if let Some(profile) = std::env::var_os("USERPROFILE") {
-        PathBuf::from(profile).join("Documents")
-    } else {
-        fallback.to_path_buf()
+fn save_application_config(paths: &AppPaths, config: &ApplicationConfig) {
+    if !paths.sandbox
+        && let Err(err) = config.save_atomic(&paths.application_config_path())
+    {
+        tracing::warn!(%err, "Could not write application settings");
     }
+}
+
+fn save_hotkeys_config(paths: &AppPaths, config: &HotkeysConfig) {
+    if !paths.sandbox
+        && let Err(err) = config.save_atomic(&paths.hotkeys_config_path())
+    {
+        tracing::warn!(%err, "Could not write hotkey settings");
+    }
+}
+
+fn registry_personal_path() -> Option<String> {
+    let key = to_wide(r"SOFTWARE\Stohs");
+    let name = to_wide("PersonalPath");
+    [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
+        .into_iter()
+        .find_map(|hive| {
+            let mut buffer = [0u16; 32768];
+            let mut size = std::mem::size_of_val(&buffer) as u32;
+            // SAFETY: The subkey/value names are null-terminated and size describes the writable buffer.
+            let result = unsafe {
+                RegGetValueW(
+                    hive,
+                    PCWSTR(key.as_ptr()),
+                    PCWSTR(name.as_ptr()),
+                    RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                    None,
+                    Some(buffer.as_mut_ptr().cast()),
+                    Some(&mut size),
+                )
+            };
+            result.is_ok().then(|| {
+                let n = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+                String::from_utf16_lossy(&buffer[..n])
+            })
+        })
+}
+
+fn windows_documents_dir(fallback: &Path) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{
+        FOLDERID_Documents, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath,
+    };
+
+    // SAFETY: Uses a constant known-folder ID and the current user's token.
+    if let Ok(path) =
+        unsafe { SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DONT_VERIFY, None) }
+    {
+        // SAFETY: Shell returns an owned, NUL-terminated UTF-16 path allocated by COM.
+        return unsafe {
+            let result = PathBuf::from(std::ffi::OsString::from_wide(path.as_wide()));
+            CoTaskMemFree(Some(path.0.cast()));
+            result
+        };
+    }
+    std::env::var_os("USERPROFILE").map_or_else(
+        || fallback.to_owned(),
+        |profile| PathBuf::from(profile).join("Documents"),
+    )
 }

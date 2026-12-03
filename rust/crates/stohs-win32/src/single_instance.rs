@@ -2,6 +2,7 @@
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -37,10 +38,10 @@ const MAX_IPC_ARG_BYTES: usize = 16 * 1024;
 const PIPE_BUF_BYTES: u32 = 64 * 1024;
 
 /// Build `{ComputerName}-{UserName}-Stohs` named pipe path.
-pub fn pipe_path() -> String {
+fn pipe_path(scope: u64) -> String {
     let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "LOCAL".to_string());
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "USER".to_string());
-    format!(r"\\.\pipe\{host}-{user}-Stohs")
+    format!(r"\\.\pipe\{host}-{user}-StohsRust-{scope:016x}")
 }
 
 /// Active single-instance guard + background pipe listener for the primary process.
@@ -48,13 +49,16 @@ pub struct SingleInstanceGuard {
     _mutex: OwnedHandle,
     stop: Arc<AtomicBool>,
     listener: Option<JoinHandle<()>>,
+    pipe_name: Option<String>,
 }
 
 impl Drop for SingleInstanceGuard {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // Connect briefly so blocking `ConnectNamedPipe` wakes up cleanly.
-        let _ = send_args_to_existing_instance(&[]);
+        if let Some(pipe_name) = &self.pipe_name {
+            let _ = send_args_to_existing_instance(pipe_name, &[]);
+        }
         if let Some(handle) = self.listener.take() {
             let _ = handle.join();
         }
@@ -68,6 +72,7 @@ pub enum SingleInstanceOutcome {
 
 /// Acquire single-instance mutex; if an instance already owns it, forward `args` and exit.
 pub fn acquire_or_forward<F>(
+    profile: &Path,
     multi_instance: bool,
     args: &[String],
     on_args: F,
@@ -90,10 +95,28 @@ where
             _mutex: owned,
             stop: Arc::new(AtomicBool::new(false)),
             listener: None,
+            pipe_name: None,
         }));
     }
 
-    let mutex_name = to_wide(STOHS_MUTEX_NAME);
+    let canonical = profile
+        .ancestors()
+        .find_map(|parent| {
+            let resolved = std::fs::canonicalize(parent).ok()?;
+            let suffix = profile.strip_prefix(parent).ok()?;
+            Some(resolved.join(suffix))
+        })
+        .unwrap_or_else(|| profile.to_owned());
+    // Stable FNV-1a over the Windows case-insensitive profile path.
+    let scope = canonical
+        .to_string_lossy()
+        .to_lowercase()
+        .bytes()
+        .fold(0xcbf29ce484222325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        });
+    let pipe_name = pipe_path(scope);
+    let mutex_name = to_wide(&format!("{STOHS_MUTEX_NAME}-rust-{scope:016x}"));
     // SAFETY: Null-terminated UTF-16 mutex name.
     let handle = unsafe { CreateMutexW(None, true, PCWSTR(mutex_name.as_ptr())) }.map_err(|e| {
         Win32Error::Win32 {
@@ -107,29 +130,30 @@ where
 
     if already_exists {
         drop(owned);
-        send_args_to_existing_instance(args)?;
+        send_args_to_existing_instance(&pipe_name, args)?;
         return Ok(SingleInstanceOutcome::ForwardedToExisting);
     }
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_bg = Arc::clone(&stop);
     let callback: Arc<dyn Fn(Vec<String>) + Send + Sync> = Arc::new(on_args);
-    let pipe_name = pipe_path();
+    let listener_pipe = pipe_name.clone();
 
     let listener = std::thread::Builder::new()
         .name("stohs-ipc-pipe".to_string())
-        .spawn(move || run_pipe_server(&pipe_name, &stop_bg, &callback))
+        .spawn(move || run_pipe_server(&listener_pipe, &stop_bg, &callback))
         .map_err(|e| Win32Error::Ipc(format!("failed to spawn pipe listener: {e}")))?;
 
     Ok(SingleInstanceOutcome::Primary(SingleInstanceGuard {
         _mutex: owned,
         stop,
         listener: Some(listener),
+        pipe_name: Some(pipe_name),
     }))
 }
 
-fn send_args_to_existing_instance(args: &[String]) -> Win32Result<()> {
-    let wide = to_wide(&pipe_path());
+fn send_args_to_existing_instance(pipe: &str, args: &[String]) -> Win32Result<()> {
+    let wide = to_wide(pipe);
     // SAFETY: Connecting to local named pipe with read/write access.
     let raw = unsafe {
         CreateFileW(

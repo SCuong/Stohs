@@ -89,7 +89,6 @@ fn personal_path_priority_order() {
     let resolved = AppPaths::resolve(&PathResolutionInput {
         exe_dir: exe_dir.clone(),
         documents_dir: docs_dir.clone(),
-        sandbox_flag: false,
         portable_flag: false,
         registry_personal_path: None,
     });
@@ -106,7 +105,6 @@ fn personal_path_priority_order() {
     let resolved = AppPaths::resolve(&PathResolutionInput {
         exe_dir: exe_dir.clone(),
         documents_dir: docs_dir.clone(),
-        sandbox_flag: false,
         portable_flag: false,
         registry_personal_path: None,
     });
@@ -121,7 +119,6 @@ fn personal_path_priority_order() {
     let resolved = AppPaths::resolve(&PathResolutionInput {
         exe_dir: exe_dir.clone(),
         documents_dir: docs_dir.clone(),
-        sandbox_flag: false,
         portable_flag: false,
         registry_personal_path: Some(reg_dir.display().to_string()),
     });
@@ -133,7 +130,6 @@ fn personal_path_priority_order() {
     let resolved = AppPaths::resolve(&PathResolutionInput {
         exe_dir: exe_dir.clone(),
         documents_dir: docs_dir.clone(),
-        sandbox_flag: false,
         portable_flag: false,
         registry_personal_path: Some(reg_dir.display().to_string()),
     });
@@ -148,22 +144,29 @@ fn personal_path_priority_order() {
     let resolved = AppPaths::resolve(&PathResolutionInput {
         exe_dir: exe_dir.clone(),
         documents_dir: docs_dir.clone(),
-        sandbox_flag: false,
         portable_flag: true,
         registry_personal_path: Some(reg_dir.display().to_string()),
     });
     assert_eq!(resolved.detection_method, DetectionMethod::PortableCliFlag);
 
-    // 1. -sandbox overrides everything
-    let resolved = AppPaths::resolve(&PathResolutionInput {
-        exe_dir,
-        documents_dir: docs_dir,
-        sandbox_flag: true,
-        portable_flag: true,
-        registry_personal_path: Some(reg_dir.display().to_string()),
-    });
-    assert_eq!(resolved.detection_method, DetectionMethod::Sandbox);
-    assert!(resolved.sandbox);
+    let rust_paths = resolved.for_rust();
+    assert_eq!(rust_paths.personal_folder, exe_dir.join("Stohs-Rust"));
+    assert_eq!(
+        rust_paths.legacy_personal_folder,
+        Some(exe_dir.join("Stohs"))
+    );
+
+    let sandbox = AppPaths::sandbox_at(tmp.path().join("sandbox"));
+    assert_eq!(sandbox.detection_method, DetectionMethod::Sandbox);
+    assert!(sandbox.sandbox);
+    assert_eq!(sandbox.legacy_personal_folder, None);
+    assert!(
+        sandbox
+            .application_config_path()
+            .starts_with(tmp.path().join("sandbox"))
+    );
+    sandbox.ensure_directories().unwrap();
+    assert!(!sandbox.personal_folder.exists());
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,7 +1004,6 @@ fn app_paths_log_file_uses_year_month_format() {
     let paths = AppPaths::resolve(&PathResolutionInput {
         exe_dir: tmp.path().to_path_buf(),
         documents_dir: tmp.path().to_path_buf(),
-        sandbox_flag: false,
         portable_flag: true,
         registry_personal_path: None,
     });
@@ -1079,7 +1081,6 @@ fn personal_path_cfg_with_utf8_bom_resolves_absolute_path() {
     let resolved = AppPaths::resolve(&PathResolutionInput {
         exe_dir,
         documents_dir: docs_dir,
-        sandbox_flag: false,
         portable_flag: false,
         registry_personal_path: None,
     });

@@ -511,6 +511,9 @@ pub fn effective_screenshots_root(
     config: &ApplicationConfig,
     task: &TaskSettings,
 ) -> PathBuf {
+    if paths.sandbox {
+        return paths.default_screenshots_root();
+    }
     if task.override_screenshots_folder && !task.screenshots_folder.trim().is_empty() {
         return PathBuf::from(task.screenshots_folder.trim());
     }

@@ -457,7 +457,7 @@ try {
     Add-Check "IdleFootprint" "PASS" ("WS={0}MB Priv={1}MB Handles={2} GDI={3} USER={4} IdleCPU={5}%" -f $idleMetrics.WorkingSetMB, $idleMetrics.PrivateMB, $idleMetrics.Handles, $idleMetrics.GdiObjects, $idleMetrics.UserObjects, $idleCpuPct)
 
     # 4. Region Capture Cold + Cancel + Warm Reuse (3 capture cycles)
-    $screenshotsDir = Join-Path $WorkRoot 'Stohs\Screenshots'
+    $screenshotsDir = Join-Path $WorkRoot 'Stohs-Rust\Screenshots'
     $initialPngCount = if (Test-Path $screenshotsDir) { (Get-ChildItem $screenshotsDir -Filter '*.png' -Recurse).Count } else { 0 }
 
     $r1 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle1-Cold' -CaptureOverlayPng $true -CancelWithEsc $false
@@ -507,13 +507,57 @@ try {
     $cycle3Metrics = Get-MetricsSnapshot $proc
     Add-Check "Cycle3SettleFootprint" "PASS" ("WS={0}MB Priv={1}MB Handles={2} GDI={3} USER={4}" -f $cycle3Metrics.WorkingSetMB, $cycle3Metrics.PrivateMB, $cycle3Metrics.Handles, $cycle3Metrics.GdiObjects, $cycle3Metrics.UserObjects)
 
-    # 6. Clean Shutdown via -ExitStohs
+    # 6. A sandbox session cannot reach the running portable profile or Documents.
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        function Get-IsolationSnapshot {
+            $paths = @(
+                (Join-Path $WorkRoot 'Stohs'),
+                (Join-Path $WorkRoot 'Stohs-Rust'),
+                (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Stohs')
+            )
+            $entries = foreach ($path in $paths) {
+                "Exists=$(Test-Path -LiteralPath $path),Path=$path"
+                if (Test-Path -LiteralPath $path) {
+                    Get-ChildItem -LiteralPath $path -File -Recurse | Sort-Object FullName | ForEach-Object {
+                        "{0} {1}" -f $_.FullName, (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+                    }
+                }
+            }
+            $key = Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+            if ($key) { $entries += 'Run=' + $key.GetValue('Stohs') }
+            return $entries -join [Environment]::NewLine
+        }
+
+        $legacyProfile = New-Item -ItemType Directory -Path (Join-Path $WorkRoot 'Stohs')
+        Set-Content -LiteralPath (Join-Path $legacyProfile.FullName 'ApplicationConfig.json') -Value '{"TestMarker":"CSharp"}'
+        $before = Get-IsolationSnapshot
+        $sandbox = $null
+        $sandboxCheck = 'FAIL'
+        $sandboxDetail = 'Sandbox did not launch'
+        try {
+            $sandbox = Start-Process -FilePath $stagedExe -ArgumentList '-sandbox' -WorkingDirectory $WorkRoot -PassThru
+            $sandboxWindow = Find-WindowByPidAndTitle -TargetPid $sandbox.Id -TitleSubstring 'Stohs' -TimeoutMs 8000
+            $exitSandbox = Start-Process -FilePath $stagedExe -ArgumentList '-sandbox','-ExitStohs' -WorkingDirectory $WorkRoot -PassThru
+            $exitReturned = $exitSandbox.WaitForExit(5000) -and $exitSandbox.ExitCode -eq 0
+            $sandboxClosed = $null -ne $sandboxWindow -and $sandbox.CloseMainWindow() -and $sandbox.WaitForExit(5000)
+            $unchanged = $before -ceq (Get-IsolationSnapshot)
+            $sandboxDetail = "DistinctWindow=$($null -ne $sandboxWindow) SandboxClosed=$sandboxClosed NormalStillRunning=$(-not $proc.HasExited) FingerprintsMatch=$unchanged SandboxExitReturned=$exitReturned"
+            if ($sandboxClosed -and $exitReturned -and -not $proc.HasExited -and $unchanged) {
+                $sandboxCheck = 'PASS'
+            }
+        } finally {
+            if ($sandbox -and -not $sandbox.HasExited) { $sandbox.Kill() }
+            Add-Check 'ProfileSandboxIsolation' $sandboxCheck $sandboxDetail
+        }
+    }
+
+    # 7. Clean Shutdown via -ExitStohs
     $exitedCold = Stop-StohsInstance $proc
     Add-Check "CleanExit" ($(if ($exitedCold) { "PASS" } else { "FAIL" })) ("WaitForExit={0}" -f $exitedCold)
     $proc = $null
 
     # 7. After-Capture Copy/Save/Restart E2E Regression Matrix + Warm Startup Benchmark
-    $appCfgPath = Join-Path $WorkRoot 'Stohs\ApplicationConfig.json'
+    $appCfgPath = Join-Path $WorkRoot 'Stohs-Rust\ApplicationConfig.json'
     function Set-AfterCaptureJobConfig([string]$JobStr) {
         $json = Get-Content -Path $appCfgPath -Raw | ConvertFrom-Json
         $json.DefaultTaskSettings.AfterCaptureJob = $JobStr
@@ -561,7 +605,7 @@ finally {
         try { $proc.Kill() } catch {}
     }
 
-    $logSrc = Join-Path $WorkRoot 'Stohs\Logs'
+    $logSrc = Join-Path $WorkRoot 'Stohs-Rust\Logs'
     $logDst = Join-Path $OutDir 'logs'
     if (Test-Path $logSrc) {
         New-Item -ItemType Directory -Force -Path $logDst | Out-Null
