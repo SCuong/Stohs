@@ -59,11 +59,13 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
 
 public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -130,6 +132,73 @@ public static class StohsVerifyNative {
         keybd_event(VK_ESCAPE, 0, 0, UIntPtr.Zero);
         System.Threading.Thread.Sleep(30);
         keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+}
+
+public sealed class StohsVerifyViewport : Form {
+    public const int DocumentHeight = 1200;
+    public Rectangle Viewport { get; private set; }
+    private int offset;
+    private int tick;
+    private readonly bool animate;
+
+    private StohsVerifyViewport(bool animate) {
+        this.animate = animate;
+        Text = animate ? "Synthetic recording viewport" : "Synthetic scrolling viewport";
+        StartPosition = FormStartPosition.CenterScreen;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
+        ClientSize = new Size(440, 300);
+        DoubleBuffered = true;
+        if (animate) {
+            var timer = new System.Windows.Forms.Timer();
+            timer.Interval = 140;
+            timer.Tick += delegate { tick += 1; Invalidate(); };
+            FormClosed += delegate { timer.Dispose(); };
+            timer.Start();
+        }
+    }
+
+    public static StohsVerifyViewport Launch(bool animate) {
+        StohsVerifyViewport form = null;
+        var ready = new ManualResetEventSlim(false);
+        var thread = new Thread(delegate() {
+            form = new StohsVerifyViewport(animate);
+            form.Shown += delegate {
+                form.Viewport = form.RectangleToScreen(form.ClientRectangle);
+                ready.Set();
+            };
+            Application.Run(form);
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!ready.Wait(4000)) throw new InvalidOperationException("Fixture viewport did not open");
+        return form;
+    }
+
+    public void CloseFixture() {
+        if (!IsDisposed) BeginInvoke((MethodInvoker)Close);
+    }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        if (animate) {
+            e.Graphics.Clear(tick % 2 == 0 ? Color.DarkSlateBlue : Color.LightSeaGreen);
+            e.Graphics.FillRectangle(Brushes.Gold, 45 + ((tick * 25) % 280), 66, 32, 32);
+            return;
+        }
+        for (int row = offset / 24; row * 24 < offset + ClientSize.Height; row++) {
+            int y = row * 24 - offset;
+            using (var brush = new SolidBrush(Color.FromArgb(29 + row * 61 % 199, 37 + row * 81 % 177, 51 + row * 41 % 151))) {
+                e.Graphics.FillRectangle(brush, 0, y, ClientSize.Width, 24);
+            }
+            e.Graphics.DrawString(row.ToString(), Font, Brushes.White, 120, y + 2);
+        }
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e) {
+        offset = Math.Max(0, Math.Min(DocumentHeight - ClientSize.Height, offset + (e.Delta < 0 ? 75 : -75)));
+        Invalidate();
     }
 }
 '@
@@ -868,6 +937,89 @@ function Test-EditorSaveAs {
     }
 }
 
+function Test-CaptureViewport([bool]$Animate) {
+    $name = if ($Animate) { 'GifRecording' } else { 'ScrollingCapture' }
+    $switch = if ($Animate) { '-ScreenRecorderGIF' } else { '-ScrollingCapture' }
+    $fixture = [StohsVerifyViewport]::Launch($Animate)
+    $process = $null
+    $status = 'FAIL'
+    $detail = 'The fixture did not produce an output'
+    try {
+        $stage = Join-Path $WorkRoot $name
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $viewportExe = Join-Path $stage 'Stohs.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $viewportExe
+        New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+        $sentinel = Set-SentinelClipboard 23 17
+        $process = Start-Process -FilePath $viewportExe -ArgumentList '-Silent','-NoHotkeys',$switch -WorkingDirectory $stage -PassThru
+        $region = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
+        if (-not $region) {
+            $detail = 'The region selection window did not open'
+            return
+        }
+        $rect = $fixture.Viewport
+        $x1 = $rect.X + 12; $y1 = $rect.Y + 12
+        $x2 = $rect.Right - 13; $y2 = $rect.Bottom - 13
+        [StohsVerifyNative]::SetForegroundWindow([IntPtr]$region.Current.NativeWindowHandle) | Out-Null
+        [StohsVerifyNative]::DragRegion($x1, $y1, $x2, $y2)
+        if ($Animate) {
+            $controls = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'GIF recording' -TimeoutMs 8000
+            if (-not $controls) {
+                $detail = 'The GIF recording controls did not open'
+                return
+            }
+            Start-Sleep -Milliseconds 1250
+            $stop = Start-Process -FilePath $viewportExe -ArgumentList '-StopScreenRecording' -WorkingDirectory $stage -PassThru
+            $null = $stop.WaitForExit(3500)
+            $gif = $null
+            $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
+            for ($attempt = 0; $attempt -lt 70 -and -not $gif; $attempt++) {
+                $gif = Get-ChildItem -LiteralPath $outFolder -Filter '*.gif' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                if (-not $gif) { Start-Sleep -Milliseconds 100 }
+            }
+            if ($gif) {
+                $decoded = [System.Drawing.Image]::FromFile($gif.FullName)
+                try {
+                    $times = [System.Drawing.Imaging.FrameDimension]::Time
+                    $frames = $decoded.GetFrameCount($times)
+                    $matchingSize = $decoded.Width -eq ($x2 - $x1 + 1) -and $decoded.Height -eq ($y2 - $y1 + 1)
+                    $status = if ($frames -gt 3 -and $matchingSize) { 'PASS' } else { 'FAIL' }
+                    $detail = "DecodedFrames=$frames, Size=$($decoded.Width)x$($decoded.Height), ExpectedSize=$matchingSize"
+                } finally { $decoded.Dispose() }
+                Copy-Item -LiteralPath $gif.FullName -Destination (Join-Path $OutDir 'gif-recording-fixture.gif')
+            } else {
+                $detail = 'Stopping the recording did not commit a GIF file'
+            }
+        } else {
+            for ($attempt = 0; $attempt -lt 160 -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber(); $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ($sentinel -ne [StohsVerifyNative]::GetClipboardSequenceNumber()) {
+                $image = [System.Windows.Forms.Clipboard]::GetImage()
+                if ($image) {
+                    try {
+                        $expectedHeight = ($y2 - $y1 + 1) + [StohsVerifyViewport]::DocumentHeight - $rect.Height
+                        $passed = $image.Width -eq ($x2 - $x1 + 1) -and $image.Height -eq $expectedHeight
+                        $status = if ($passed) { 'PASS' } else { 'FAIL' }
+                        $detail = "CapturedSize=$($image.Width)x$($image.Height), ExpectedHeight=$expectedHeight"
+                        $image.Save((Join-Path $OutDir 'scrolling-fixture.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+                    } finally { $image.Dispose() }
+                }
+            } else {
+                $detail = 'Scrolling did not write the stitched image to the clipboard'
+            }
+        }
+    } finally {
+        if ($process -and -not $process.HasExited) {
+            $exit = Start-Process -FilePath $viewportExe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+            $null = $exit.WaitForExit(3000)
+            if (-not $process.WaitForExit(5000)) { $process.Kill() }
+        }
+        $fixture.CloseFixture()
+        Add-Check $name $status $detail
+    }
+}
+
 if ($env:GITHUB_ACTIONS -eq 'true') {
     try {
         Test-ProfileRoundTrip
@@ -883,6 +1035,13 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-EditorSaveAs
     } catch {
         Add-Check 'EditorSaveAs' 'FAIL' $_.Exception.Message
+    }
+    foreach ($animate in @($false, $true)) {
+        try {
+            Test-CaptureViewport $animate
+        } catch {
+            Add-Check 'CaptureViewportFixture' 'FAIL' $_.Exception.Message
+        }
     }
 }
 
