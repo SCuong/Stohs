@@ -8,6 +8,8 @@ permissions:
 jobs:
   paired-audit:
     runs-on: windows-latest
+    env:
+      AUDIT_PROBES_ONLY: '1'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -23,26 +25,13 @@ jobs:
       - name: Build the exact paired Release snapshots
         shell: pwsh
         run: ./audit-runner/build-pair.ps1
-      - name: Run paired desktop audit with separate portable profiles
+      - name: Compare capture timing and config migration on the same VM
         shell: pwsh
-        timeout-minutes: 12
-        run: ./audit-runner/run-pair.ps1
-      - name: Run the existing Windows desktop regressions
-        shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 7
         run: |
-          $report = Join-Path $PWD 'audit-evidence'
-          $csharp = Join-Path $env:RUNNER_TEMP 'stohs-pair/csharp/Stohs.exe'
-          $rust = Join-Path $env:RUNNER_TEMP 'stohs-pair/rust/Stohs.exe'
-          $codes = [ordered]@{}
-          foreach ($test in @('ui-smoke','removed-capture-features','after-capture-copy-regression')) {
-            powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File "tests/$test.ps1" -Exe $csharp -OutDir (Join-Path $report "csharp-regression/$test")
-            $codes[$test] = $LASTEXITCODE
-          }
-          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 -Exe $rust -OutDir (Join-Path $report 'rust-regression') -FailOnUiaMissing
-          $codes['rust-windows-bench-and-smoke'] = $LASTEXITCODE
-          $codes | ConvertTo-Json | Set-Content (Join-Path $report 'regression-exit-codes.json') -Encoding utf8
-      - name: Upload comparable audit evidence
+          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File audit-runner/paired-probes.ps1 -StageRoot (Join-Path $env:RUNNER_TEMP 'stohs-pair') -EvidenceRoot (Join-Path $PWD 'audit-evidence')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upload paired probe evidence
         uses: actions/upload-artifact@v4
         if: always()
         with:

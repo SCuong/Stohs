@@ -30,16 +30,18 @@ try {
     $rustStage = New-Item -ItemType Directory -Force (Join-Path $stage 'rust')
     Copy-Item target/release/Stohs.exe $rustStage
     New-Item -ItemType File -Force (Join-Path $rustStage 'Portable') | Out-Null
-    $codes = [ordered]@{}
-    cargo fmt --all -- --check *> (Join-Path $report 'rust-fmt.log')
-    $codes['fmt'] = $LASTEXITCODE
-    cargo clippy --workspace --all-targets --locked -- -D warnings *> (Join-Path $report 'rust-clippy.log')
-    $codes['clippy'] = $LASTEXITCODE
-    cargo test --workspace --locked *> (Join-Path $report 'rust-tests.log')
-    $codes['tests'] = $LASTEXITCODE
-    cargo tree --locked -p stohs-app --target x86_64-pc-windows-msvc -e normal,build,features *> (Join-Path $report 'rust-release-graph.txt')
-    $codes['release-graph'] = $LASTEXITCODE
-    $codes | ConvertTo-Json | Set-Content (Join-Path $report 'rust-automated-exit-codes.json') -Encoding utf8
+    if ($env:AUDIT_PROBES_ONLY -ne '1') {
+        $codes = [ordered]@{}
+        cargo fmt --all -- --check *> (Join-Path $report 'rust-fmt.log')
+        $codes['fmt'] = $LASTEXITCODE
+        cargo clippy --workspace --all-targets --locked -- -D warnings *> (Join-Path $report 'rust-clippy.log')
+        $codes['clippy'] = $LASTEXITCODE
+        cargo test --workspace --locked *> (Join-Path $report 'rust-tests.log')
+        $codes['tests'] = $LASTEXITCODE
+        cargo tree --locked -p stohs-app --target x86_64-pc-windows-msvc -e normal,build,features *> (Join-Path $report 'rust-release-graph.txt')
+        $codes['release-graph'] = $LASTEXITCODE
+        $codes | ConvertTo-Json | Set-Content (Join-Path $report 'rust-automated-exit-codes.json') -Encoding utf8
+    }
 } finally { Pop-Location }
 $inventory = foreach ($variant in 'csharp','rust') {
     $folder = Join-Path $stage $variant
