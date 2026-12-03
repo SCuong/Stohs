@@ -1077,10 +1077,13 @@ impl EguiD3D11Window {
         if (dpi_scale - 1.0).abs() > 0.01 {
             let phys_w = ((options.width.max(320) as f32) * dpi_scale).round() as i32;
             let phys_h = ((options.height.max(240) as f32) * dpi_scale).round() as i32;
-            let screen_w =
-                unsafe { GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN) };
-            let screen_h =
-                unsafe { GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN) };
+            // SAFETY: Both system metrics take a constant and no caller-provided memory.
+            let (screen_w, screen_h) = unsafe {
+                (
+                    GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN),
+                    GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN),
+                )
+            };
             let clamped_w = if screen_w > 0 {
                 phys_w.min((screen_w as f32 * 0.92) as i32)
             } else {
