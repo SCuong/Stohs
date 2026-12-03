@@ -1441,7 +1441,13 @@ fn scrolling_stitch_preserves_one_header_and_footer_with_verified_overlap() {
     assert!(stitch.append(&frame(26), true).unwrap());
     assert!(!stitch.append(&frame(26), true).unwrap());
     let image = stitch.finish().unwrap();
-    let observed: Vec<_> = image.pixels.chunks_exact(48).map(|row| row[0]).collect();
+    let observed: Vec<_> = image
+        .pixels
+        .as_chunks::<48>()
+        .0
+        .iter()
+        .map(|row| row[0])
+        .collect();
     let expected: Vec<_> = (230..236).chain(10..78).chain(240..246).collect();
     assert_eq!(observed, expected);
 

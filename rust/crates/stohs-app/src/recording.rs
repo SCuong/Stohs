@@ -1,0 +1,343 @@
+//! Recording controls and staged output. Encoding runs off the GUI thread.
+
+use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, Ordering},
+    mpsc,
+};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use stohs_core::{
+    CoreError, CoreResult,
+    config::{FileExistAction, HotkeyType, TaskSettingsCapture},
+};
+use stohs_win32::capture::{capture_cursor, capture_screen_rect, cursor_capture_composite};
+use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions};
+use stohs_win32::overlay_state::ScreenRect;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    PostMessageW, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+};
+
+const COUNTDOWN: u8 = 0;
+const CAPTURING: u8 = 1;
+const PAUSED: u8 = 2;
+const FINISHING: u8 = 3;
+const ABORTING: u8 = 4;
+
+type WorkerResult = Result<Option<PreparedRecording>, String>;
+
+pub struct ActiveRecording {
+    state: Arc<AtomicU8>,
+    response: mpsc::Receiver<WorkerResult>,
+    worker: Option<JoinHandle<()>>,
+    _controls: Option<EguiD3D11Window>,
+}
+
+impl ActiveRecording {
+    pub fn start_gif(
+        bounds: ScreenRect,
+        options: TaskSettingsCapture,
+        target: PathBuf,
+        owner: HWND,
+        wake_message: u32,
+        dark: bool,
+        policy: FileExistAction,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let state = Arc::new(AtomicU8::new(COUNTDOWN));
+        let controls = if options.screen_record_show_bar {
+            let win = EguiD3D11Window::create(
+                HostWindowOptions {
+                    title: "Stohs - GIF recording".into(),
+                    width: 380,
+                    height: 240,
+                    dark_theme: dark,
+                    hide_on_close: false,
+                },
+                Box::new(RecordingControls {
+                    state: Arc::clone(&state),
+                    confirm_abort: options.screen_record_ask_confirmation_on_abort,
+                    show_abort_prompt: false,
+                }),
+                move |ctx| stohs_ui::apply_stohs_theme(ctx, dark),
+            )?;
+            // SAFETY: Excludes only our own top-level recording controls from the capture.
+            unsafe {
+                SetWindowDisplayAffinity(win.hwnd(), WDA_EXCLUDEFROMCAPTURE)?;
+            }
+            win.show_and_focus();
+            Some(win)
+        } else {
+            None
+        };
+        let (sender, response) = mpsc::sync_channel(1);
+        let thread_state = Arc::clone(&state);
+        let wake = owner.0 as isize;
+        let worker = thread::Builder::new()
+            .name("stohs-recording".into())
+            .spawn(move || {
+                let result = record_gif(bounds, options, target, &thread_state, policy)
+                    .map_err(|err| err.to_string());
+                let _ = sender.send(result);
+                // SAFETY: Posts a notification to the application's GUI controller; no pointers in the message payload.
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(HWND(wake as *mut _)),
+                        wake_message,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+            })?;
+        Ok(Self {
+            state,
+            response,
+            worker: Some(worker),
+            _controls: controls,
+        })
+    }
+
+    pub fn command(&self, job: HotkeyType) {
+        match job {
+            HotkeyType::AbortScreenRecording => self.state.store(ABORTING, Ordering::Release),
+            HotkeyType::PauseScreenRecording => toggle_pause(&self.state),
+            _ => request_finish(&self.state),
+        }
+    }
+
+    pub fn poll(&self) -> Option<WorkerResult> {
+        match self.response.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Err("The recording worker stopped unexpectedly.".into()))
+            }
+        }
+    }
+}
+
+impl Drop for ActiveRecording {
+    fn drop(&mut self) {
+        self.state.store(ABORTING, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+pub struct PreparedRecording {
+    file: tempfile::NamedTempFile,
+    pub suggested: PathBuf,
+    pub policy: FileExistAction,
+    pub width: u32,
+    pub height: u32,
+    pub frames: u32,
+}
+
+impl PreparedRecording {
+    pub fn commit(mut self, owner: HWND) -> CoreResult<Option<PathBuf>> {
+        if self.policy == FileExistAction::Overwrite {
+            self.file
+                .persist(&self.suggested)
+                .map_err(|err| err.error)?;
+            return Ok(Some(self.suggested));
+        }
+        for index in 0..=10_000 {
+            let path = if index == 0 {
+                self.suggested.clone()
+            } else {
+                let stem = self
+                    .suggested
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                self.suggested
+                    .with_file_name(format!("{stem} ({index}).gif"))
+            };
+            match self.file.persist_noclobber(&path) {
+                Ok(_) => return Ok(Some(path)),
+                Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    self.file = err.file;
+                    match self.policy {
+                        FileExistAction::UniqueName => continue,
+                        FileExistAction::Ask if crate::pipeline::confirm_replace(owner, &path) => {
+                            self.file.persist(&path).map_err(|err| err.error)?;
+                            return Ok(Some(path));
+                        }
+                        FileExistAction::Ask => return Ok(None),
+                        _ => return Err(CoreError::FileAlreadyExists(path.display().to_string())),
+                    }
+                }
+                Err(err) => return Err(err.error.into()),
+            }
+        }
+        Err(CoreError::UnsafePath(
+            "Could not reserve a recording filename".into(),
+        ))
+    }
+}
+
+struct RecordingControls {
+    state: Arc<AtomicU8>,
+    confirm_abort: bool,
+    show_abort_prompt: bool,
+}
+
+impl EguiAppUi for RecordingControls {
+    fn render(&mut self, ui: &mut egui::Ui) {
+        let phase = self.state.load(Ordering::Acquire);
+        ui.heading(match phase {
+            COUNTDOWN => "Starting GIF recording",
+            PAUSED => "GIF recording paused",
+            FINISHING => "Saving GIF",
+            ABORTING => "Discarding GIF",
+            _ => "Recording GIF",
+        });
+        ui.add_space(8.0);
+        if self.show_abort_prompt {
+            ui.label("Discard this recording?");
+            ui.horizontal(|ui| {
+                if ui.button("Keep recording").clicked() {
+                    self.show_abort_prompt = false;
+                }
+                if ui.button("Discard").clicked() {
+                    self.state.store(ABORTING, Ordering::Release);
+                }
+            });
+        } else if phase < FINISHING {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Stop recording").clicked() {
+                    request_finish(&self.state);
+                }
+                if ui
+                    .add_enabled(
+                        phase != COUNTDOWN,
+                        egui::Button::new(if phase == PAUSED { "Resume" } else { "Pause" }),
+                    )
+                    .clicked()
+                {
+                    toggle_pause(&self.state);
+                }
+                if ui.button("Abort").clicked() {
+                    self.request_abort();
+                }
+            });
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(150));
+    }
+
+    fn on_close_requested(&mut self) -> bool {
+        self.request_abort();
+        false
+    }
+}
+
+impl RecordingControls {
+    fn request_abort(&mut self) {
+        if self.confirm_abort {
+            self.show_abort_prompt = true;
+        } else {
+            self.state.store(ABORTING, Ordering::Release);
+        }
+    }
+}
+
+fn request_finish(state: &AtomicU8) {
+    let _ = state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
+        (phase < FINISHING).then_some(FINISHING)
+    });
+}
+
+fn toggle_pause(state: &AtomicU8) {
+    let _ = state.fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| match phase {
+        CAPTURING => Some(PAUSED),
+        PAUSED => Some(CAPTURING),
+        _ => None,
+    });
+}
+
+fn record_gif(
+    bounds: ScreenRect,
+    options: TaskSettingsCapture,
+    target: PathBuf,
+    state: &AtomicU8,
+    policy: FileExistAction,
+) -> Result<Option<PreparedRecording>, Box<dyn std::error::Error>> {
+    let countdown = if options.screen_record_start_delay_enabled {
+        Duration::from_secs_f32(options.screen_record_start_delay.clamp(0.0, 30.0))
+    } else {
+        Duration::ZERO
+    };
+    let until = Instant::now() + countdown;
+    while state.load(Ordering::Acquire) == COUNTDOWN && Instant::now() < until {
+        thread::sleep(Duration::from_millis(15));
+    }
+    if state
+        .compare_exchange(COUNTDOWN, CAPTURING, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Ok(None);
+    }
+
+    let width = u16::try_from(bounds.width)?;
+    let height = u16::try_from(bounds.height)?;
+    let fps = options.gif_fps.clamp(1, 50) as u64;
+    let period = Duration::from_micros(1_000_000 / fps);
+    let limit = options
+        .screen_record_fixed_duration
+        .then(|| Duration::from_secs_f32(options.screen_record_duration.clamp(0.1, 3600.0)));
+    let folder = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    let mut written = 0_u32;
+    let mut elapsed = Duration::ZERO;
+    {
+        let mut encoder = gif::Encoder::new(file.as_file_mut(), width, height, &[])?;
+        encoder.set_repeat(gif::Repeat::Infinite)?;
+        while state.load(Ordering::Acquire) < FINISHING {
+            if state.load(Ordering::Acquire) == PAUSED {
+                thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            let started = Instant::now();
+            let mut image = capture_screen_rect(bounds)?;
+            if options.screen_record_show_cursor
+                && let Some(cursor) = capture_cursor()
+            {
+                cursor_capture_composite(&mut image, bounds, &cursor);
+            }
+            let mut frame = gif::Frame::from_rgba_speed(width, height, &mut image.pixels, 10);
+            let frame_time = started.elapsed().max(period);
+            frame.delay = ((frame_time.as_millis() + 5) / 10).clamp(1, u16::MAX as u128) as u16;
+            encoder.write_frame(&frame)?;
+            written += 1;
+            elapsed += started.elapsed().max(period);
+            if limit.is_some_and(|limit| elapsed >= limit) {
+                request_finish(state);
+            }
+            while state.load(Ordering::Acquire) == CAPTURING && started.elapsed() < period {
+                thread::sleep(
+                    (period - started.elapsed().min(period)).min(Duration::from_millis(15)),
+                );
+            }
+        }
+        encoder.into_inner()?;
+    }
+    if state.load(Ordering::Acquire) == ABORTING || written == 0 {
+        return Ok(None);
+    }
+    file.as_file().sync_all()?;
+    Ok(Some(PreparedRecording {
+        file,
+        suggested: target,
+        policy,
+        width: u32::from(width),
+        height: u32::from(height),
+        frames: written,
+    }))
+}

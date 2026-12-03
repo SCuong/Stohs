@@ -21,6 +21,7 @@ stohs-editor = { path = "../stohs-editor" }
 stohs-win32 = { path = "../stohs-win32" }
 stohs-ui = { path = "../stohs-ui" }
 chrono.workspace = true
+gif = "0.14.2"
 sha2 = "0.11"
 egui.workspace = true
 tracing.workspace = true

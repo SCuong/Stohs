@@ -383,6 +383,9 @@ impl HotkeyType {
             "scrollingcapture" => Some(Self::ScrollingCapture),
             "screenrecorder" => Some(Self::ScreenRecorder),
             "screenrecordergif" => Some(Self::ScreenRecorderGIF),
+            "stopscreenrecording" => Some(Self::StopScreenRecording),
+            "pausescreenrecording" => Some(Self::PauseScreenRecording),
+            "abortscreenrecording" => Some(Self::AbortScreenRecording),
             "imageeditor" => Some(Self::ImageEditor),
             "photoeditor" => Some(Self::PhotoEditor),
             "colorpicker" => Some(Self::ColorPicker),
@@ -1024,6 +1027,13 @@ pub struct TaskSettingsCapture {
     #[serde(deserialize_with = "deserialize_null_default")]
     pub scrolling_capture_options: ScrollingCaptureOptions,
     pub screen_record_use_native: bool,
+    pub screen_record_show_bar: bool,
+    pub screen_record_show_cursor: bool,
+    pub screen_record_start_delay_enabled: bool,
+    pub screen_record_start_delay: f32,
+    pub screen_record_fixed_duration: bool,
+    pub screen_record_duration: f32,
+    pub screen_record_ask_confirmation_on_abort: bool,
     #[serde(rename = "ScreenRecordFPS")]
     pub screen_record_fps: i32,
     #[serde(rename = "GIFFPS")]
@@ -1044,6 +1054,13 @@ impl Default for TaskSettingsCapture {
             region_capture_options: RegionCaptureOptions::default(),
             scrolling_capture_options: ScrollingCaptureOptions::default(),
             screen_record_use_native: true,
+            screen_record_show_bar: true,
+            screen_record_show_cursor: true,
+            screen_record_start_delay_enabled: false,
+            screen_record_start_delay: 3.0,
+            screen_record_fixed_duration: false,
+            screen_record_duration: 3.0,
+            screen_record_ask_confirmation_on_abort: false,
             screen_record_fps: 30,
             gif_fps: 15,
         }

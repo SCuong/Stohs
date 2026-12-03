@@ -51,7 +51,7 @@ use crate::pipeline::{
 
 const CTRL_CLASS: &str = "StohsHiddenControllerWindow";
 const WM_APP_IPC_ARGS: u32 = WM_APP + 201;
-const WM_APP_MAIN_UI_WAKE: u32 = WM_APP + 202;
+pub(crate) const WM_APP_MAIN_UI_WAKE: u32 = WM_APP + 202;
 
 const TRAY_CMD_SHOW: u32 = 100;
 const TRAY_CMD_CAPTURE_REGION: u32 = 101;
@@ -80,6 +80,7 @@ struct ControllerState {
 struct SharedUiBridge {
     view: MainWindowView,
     pending_ui_cmds: Vec<UiCommand>,
+    recording: Option<crate::recording::ActiveRecording>,
     exit_requested: bool,
 }
 
@@ -346,6 +347,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let bridge = Rc::new(RefCell::new(SharedUiBridge {
         view: initial_view,
         pending_ui_cmds: Vec::new(),
+        recording: None,
         exit_requested: false,
     }));
 
@@ -415,6 +417,76 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut msg = MSG::default();
     loop {
+        let completed = bridge
+            .borrow()
+            .recording
+            .as_ref()
+            .and_then(|session| session.poll());
+        if let Some(result) = completed {
+            let session = bridge.borrow_mut().recording.take();
+            drop(session);
+            bridge.borrow_mut().view.recording_active = false;
+            match result {
+                Ok(Some(prepared)) => {
+                    let dimensions = (prepared.width, prepared.height, prepared.frames);
+                    match prepared.commit(ctrl_hwnd) {
+                        Ok(Some(path)) => {
+                            if let Some(ref logger) = file_logger {
+                                logger.write_line_immediate(&format!(
+                                    "GIF recording saved: {}x{}, {} frames",
+                                    dimensions.0, dimensions.1, dimensions.2
+                                ));
+                            }
+                            let file_name = path
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned();
+                            let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+                            #[allow(unused_mut)]
+                            let mut history_id = None;
+                            let mut st = bridge.borrow_mut();
+                            #[cfg(feature = "sqlite")]
+                            if st.view.config.history_save_tasks
+                                && let Some(store) = history_store.as_mut()
+                            {
+                                let mut item = stohs_core::history::HistoryItem::new_image(
+                                    &file_name,
+                                    path.to_string_lossy(),
+                                    &now,
+                                );
+                                item.item_type = "File".into();
+                                history_id = store.insert(&mut item).ok();
+                                if st.view.active_dialog == MainWindowDialog::History {
+                                    refresh_history(&mut st.view, Some(store));
+                                }
+                            }
+                            st.view.push_capture_card(stohs_ui::RecentCaptureCard {
+                                card_id: next_card_id,
+                                history_id,
+                                file_name,
+                                file_path: Some(path),
+                                width: dimensions.0,
+                                height: dimensions.1,
+                                timestamp: now,
+                                thumbnail: None,
+                            });
+                            next_card_id = next_card_id.saturating_add(1);
+                        }
+                        Ok(None) => {}
+                        Err(err) => show_action_error(
+                            ctrl_hwnd,
+                            "Stohs — Could not save GIF",
+                            &err.to_string(),
+                        ),
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => show_action_error(ctrl_hwnd, "Stohs — GIF recording interrupted", &err),
+            }
+            main_win.request_repaint();
+        }
+
         if bridge.borrow().exit_requested {
             break;
         }
@@ -551,6 +623,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    let recording = bridge.borrow_mut().recording.take();
+    drop(recording);
     hotkey_host.unregister_all();
     tray.set_visible(false);
     drop(main_win);
@@ -674,6 +748,10 @@ fn run_hotkey_index(
         return;
     }
 
+    if control_recording(job, bridge) {
+        return;
+    }
+
     let (mut cfg, mut hk_task) = {
         let st = bridge.borrow();
         (
@@ -705,6 +783,10 @@ fn run_hotkey_index(
     {
         let mut st = bridge.borrow_mut();
         st.view.config = cfg;
+        if let Some(recording) = res.recording {
+            st.recording = Some(recording);
+            st.view.recording_active = true;
+        }
         if let Some(slot) = st.view.hotkeys.hotkeys.get_mut(hk_idx) {
             slot.task_settings = hk_task;
         }
@@ -745,6 +827,9 @@ fn run_default_job(
     logger: Option<&logging::FileLogger>,
     #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
 ) {
+    if control_recording(job, bridge) {
+        return;
+    }
     let mut cfg = bridge.borrow().view.config.clone();
     let mut default_task = cfg.default_task_settings.clone();
     let res = {
@@ -772,6 +857,10 @@ fn run_default_job(
     {
         let mut st = bridge.borrow_mut();
         st.view.config = cfg;
+        if let Some(recording) = res.recording {
+            st.recording = Some(recording);
+            st.view.recording_active = true;
+        }
         if let Some(card) = res.card {
             st.view.push_capture_card(card);
         }
@@ -787,6 +876,26 @@ fn run_default_job(
         }
     }
     main_win.request_repaint();
+}
+
+fn control_recording(job: HotkeyType, bridge: &RefCell<SharedUiBridge>) -> bool {
+    let is_control = matches!(
+        job,
+        HotkeyType::StopScreenRecording
+            | HotkeyType::AbortScreenRecording
+            | HotkeyType::PauseScreenRecording
+    );
+    if (is_control
+        || matches!(
+            job,
+            HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF
+        ))
+        && let Some(session) = &bridge.borrow().recording
+    {
+        session.command(job);
+        return true;
+    }
+    is_control
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -10,6 +10,8 @@ mod app;
 #[cfg(windows)]
 mod pipeline;
 #[cfg(windows)]
+mod recording;
+#[cfg(windows)]
 mod scrolling_capture;
 
 fn main() {

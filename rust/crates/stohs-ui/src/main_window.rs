@@ -35,6 +35,7 @@ pub struct MainWindowView {
     pub config: ApplicationConfig,
     pub hotkeys: HotkeysConfig,
     pub autostart_enabled: bool,
+    pub recording_active: bool,
     pub session_cards: Vec<RecentCaptureCard>,
     pub history_items: Vec<HistoryItem>,
     pub windows_menu: Vec<WindowMenuItem>,
@@ -57,6 +58,7 @@ impl MainWindowView {
             config,
             hotkeys,
             autostart_enabled,
+            recording_active: false,
             session_cards: Vec::new(),
             history_items: Vec::new(),
             windows_menu: Vec::new(),
@@ -393,7 +395,8 @@ impl MainWindowView {
                         {
                             self.commands.push(UiCommand::StartScreenRecording);
                         }
-                        if secondary_capture_button(ui, UiIcon::Gif, "GIF").clicked() {
+                        let gif_label = if self.recording_active { "Stop recording" } else { "GIF" };
+                        if secondary_capture_button(ui, UiIcon::Gif, gif_label).clicked() {
                             self.commands.push(UiCommand::StartScreenRecordingGif);
                         }
                     });

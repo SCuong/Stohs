@@ -43,8 +43,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WaitMessage,
 };
 
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 pub struct PipelineOutcome {
+    pub recording: Option<crate::recording::ActiveRecording>,
     pub card: Option<RecentCaptureCard>,
     pub saved_path: Option<PathBuf>,
     pub history_item: Option<HistoryItem>,
@@ -84,7 +85,8 @@ pub fn execute_capture_job(
 
     match job {
         HotkeyType::ScreenColorPicker => return run_screen_color_picker(env),
-        HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF => {
+        HotkeyType::ScreenRecorderGIF => return start_gif_recording(&effective, env),
+        HotkeyType::ScreenRecorder => {
             let title = stohs_ui::hotkey_type_label(job).to_string();
             if let Some(logger) = env.logger {
                 logger.write_line_immediate(&format!("{title}: backend unavailable"));
@@ -156,6 +158,66 @@ pub fn execute_capture_job(
     }
 
     final_outcome
+}
+
+fn start_gif_recording(effective: &TaskSettings, env: &mut PipelineEnv<'_>) -> PipelineOutcome {
+    let capture = &effective.capture_settings;
+    let mut options = capture.region_capture_options.clone();
+    options.multi_region_mode = false;
+    let selection = env.overlay.run_capture(
+        &options,
+        OverlayMode::RegionCapture {
+            multi_region: false,
+            quick_capture: options.quick_capture,
+        },
+        env.uia,
+    );
+    let mut outcome = PipelineOutcome::default();
+    match selection {
+        Ok((OverlayCaptureOutput::RegionCaptured { image, bounds }, _)) => {
+            let started = (|| -> Result<_, Box<dyn std::error::Error>> {
+                let mut ctx = make_name_ctx(&image, env.config);
+                let name =
+                    format_file_name(&effective.upload_settings.name_format_pattern, &mut ctx);
+                let root = effective_screenshots_root(env.paths, env.config, effective);
+                let target = resolve_output_path_for_stem(
+                    &root,
+                    &env.config.save_image_sub_folder_pattern,
+                    &name,
+                    "gif",
+                    FileExistAction::Overwrite,
+                    &mut ctx,
+                )?;
+                crate::recording::ActiveRecording::start_gif(
+                    bounds,
+                    capture.clone(),
+                    target,
+                    env.controller_hwnd,
+                    crate::app::WM_APP_MAIN_UI_WAKE,
+                    env.config.theme_options.use_dark_theme,
+                    effective.image_settings.file_exist_action,
+                )
+            })();
+            match started {
+                Ok(recording) => {
+                    outcome.recording = Some(recording);
+                    outcome.modified_config = true;
+                }
+                Err(err) => show_action_error(
+                    env.controller_hwnd,
+                    "Stohs — Could not start GIF recording",
+                    &err.to_string(),
+                ),
+            }
+        }
+        Ok(_) => {}
+        Err(err) => show_action_error(
+            env.controller_hwnd,
+            "Stohs — Could not select recording region",
+            &err.to_string(),
+        ),
+    }
+    outcome
 }
 
 fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
@@ -672,7 +734,7 @@ fn save_image_bytes(
     ))
 }
 
-fn confirm_replace(owner: HWND, path: &Path) -> bool {
+pub(crate) fn confirm_replace(owner: HWND, path: &Path) -> bool {
     use stohs_win32::single_instance::to_wide;
     use windows::Win32::UI::WindowsAndMessaging::{
         IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
