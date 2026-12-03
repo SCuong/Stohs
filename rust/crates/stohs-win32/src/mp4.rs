@@ -68,7 +68,12 @@ impl Mp4Writer {
         bitrate: u32,
         audio: bool,
     ) -> Win32Result<Self> {
-        if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 || fps == 0 {
+        if width == 0
+            || height == 0
+            || !width.is_multiple_of(2)
+            || !height.is_multiple_of(2)
+            || fps == 0
+        {
             return Err(Win32Error::CaptureFailed(
                 "MP4 requires a non-empty, even-sized region".into(),
             ));
