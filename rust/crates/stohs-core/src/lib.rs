@@ -13,3 +13,4 @@ pub mod paths;
 pub mod profile_import;
 
 pub use error::{CoreError, CoreResult};
+pub mod scrolling;

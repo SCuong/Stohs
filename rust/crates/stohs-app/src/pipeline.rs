@@ -84,9 +84,7 @@ pub fn execute_capture_job(
 
     match job {
         HotkeyType::ScreenColorPicker => return run_screen_color_picker(env),
-        HotkeyType::ScreenRecorder
-        | HotkeyType::ScreenRecorderGIF
-        | HotkeyType::ScrollingCapture => {
+        HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF => {
             let title = stohs_ui::hotkey_type_label(job).to_string();
             if let Some(logger) = env.logger {
                 logger.write_line_immediate(&format!("{title}: backend unavailable"));
@@ -202,6 +200,41 @@ fn acquire_image_for_job(
     };
 
     match job {
+        HotkeyType::ScrollingCapture => {
+            let original_focus = crate::scrolling_capture::foreground();
+            let mut options = effective.capture_settings.region_capture_options.clone();
+            options.multi_region_mode = false;
+            let (selection, _) = env
+                .overlay
+                .run_capture(
+                    &options,
+                    OverlayMode::RegionCapture {
+                        multi_region: false,
+                        quick_capture: options.quick_capture,
+                    },
+                    env.uia,
+                )
+                .ok()?;
+            let OverlayCaptureOutput::RegionCaptured { bounds, .. } = selection else {
+                return None;
+            };
+            match crate::scrolling_capture::capture(
+                bounds,
+                original_focus,
+                &effective.capture_settings.scrolling_capture_options,
+            ) {
+                Ok(Some(image)) => Some((vec![(bounds, image)], Some(bounds))),
+                Ok(None) => None,
+                Err(err) => {
+                    show_action_error(
+                        env.controller_hwnd,
+                        "Stohs — Scrolling capture interrupted",
+                        &err.to_string(),
+                    );
+                    None
+                }
+            }
+        }
         HotkeyType::RectangleRegion | HotkeyType::RectangleTransparent => {
             let mut opts = effective.capture_settings.region_capture_options.clone();
             if job == HotkeyType::RectangleTransparent {

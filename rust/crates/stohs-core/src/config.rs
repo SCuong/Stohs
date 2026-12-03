@@ -972,6 +972,41 @@ impl Default for TaskSettingsImage {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScrollMethod {
+    #[default]
+    MouseWheel,
+    DownArrow,
+    PageDown,
+    ScrollMessage,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct ScrollingCaptureOptions {
+    pub start_delay: u64,
+    pub scroll_delay: u64,
+    pub auto_scroll_top: bool,
+    pub scroll_method: ScrollMethod,
+    pub scroll_amount: i32,
+    pub auto_ignore_bottom_edge: bool,
+}
+
+impl Default for ScrollingCaptureOptions {
+    fn default() -> Self {
+        Self {
+            start_delay: 300,
+            scroll_delay: 300,
+            auto_scroll_top: false,
+            scroll_method: ScrollMethod::MouseWheel,
+            scroll_amount: 2,
+            auto_ignore_bottom_edge: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct TaskSettingsCapture {
@@ -986,6 +1021,8 @@ pub struct TaskSettingsCapture {
     pub hdr_screenshot_color_correction: bool,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub region_capture_options: RegionCaptureOptions,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub scrolling_capture_options: ScrollingCaptureOptions,
     pub screen_record_use_native: bool,
     #[serde(rename = "ScreenRecordFPS")]
     pub screen_record_fps: i32,
@@ -1005,6 +1042,7 @@ impl Default for TaskSettingsCapture {
             capture_auto_hide_desktop_icons: false,
             hdr_screenshot_color_correction: false,
             region_capture_options: RegionCaptureOptions::default(),
+            scrolling_capture_options: ScrollingCaptureOptions::default(),
             screen_record_use_native: true,
             screen_record_fps: 30,
             gif_fps: 15,

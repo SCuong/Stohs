@@ -9,6 +9,8 @@
 mod app;
 #[cfg(windows)]
 mod pipeline;
+#[cfg(windows)]
+mod scrolling_capture;
 
 fn main() {
     #[cfg(windows)]

@@ -1424,3 +1424,33 @@ fn csharp_config_and_hotkeys_with_explicit_nulls_preserve_user_settings() {
         InputKey::new(0x53, true, true, false)
     );
 }
+
+#[test]
+fn scrolling_stitch_preserves_one_header_and_footer_with_verified_overlap() {
+    use stohs_core::scrolling::ScrollStitch;
+
+    fn frame(from: u8) -> RgbaImage {
+        let rows = (230..236_u8).chain(from..from + 52).chain(240..246_u8);
+        let pixels = rows
+            .flat_map(|row| [row, 80, 140, 255].repeat(12))
+            .collect();
+        RgbaImage::from_rgba(12, 64, pixels).unwrap()
+    }
+
+    let mut stitch = ScrollStitch::new(frame(10)).unwrap();
+    assert!(stitch.append(&frame(26), true).unwrap());
+    assert!(!stitch.append(&frame(26), true).unwrap());
+    let image = stitch.finish().unwrap();
+    let observed: Vec<_> = image.pixels.chunks_exact(48).map(|row| row[0]).collect();
+    let expected: Vec<_> = (230..236).chain(10..78).chain(240..246).collect();
+    assert_eq!(observed, expected);
+
+    let blank = RgbaImage::new(12, 64).unwrap();
+    assert!(
+        ScrollStitch::new(frame(10))
+            .unwrap()
+            .append(&blank, true)
+            .is_err()
+    );
+    assert!(ScrollStitch::new(blank).unwrap().finish().is_err());
+}
