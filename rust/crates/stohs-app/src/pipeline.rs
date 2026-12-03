@@ -132,15 +132,27 @@ pub fn execute_capture_job(
         final_outcome.modified_hotkeys |= one.modified_hotkeys;
     }
 
-    if let Some(ref toast_payload) = final_outcome.toast {
-        let saved_for_click = final_outcome.saved_path.clone();
+    show_capture_toast(&final_outcome, env);
+    final_outcome
+}
+
+pub fn process_supplied_image(image: RgbaImage, env: &mut PipelineEnv<'_>) -> PipelineOutcome {
+    let effective = env
+        .task_settings
+        .resolve_safe(&env.config.default_task_settings);
+    let result = process_captured_image(image, &effective, env);
+    show_capture_toast(&result, env);
+    result
+}
+
+fn show_capture_toast(outcome: &PipelineOutcome, env: &mut PipelineEnv<'_>) {
+    if let Some(toast_payload) = &outcome.toast {
+        let saved_for_click = outcome.saved_path.clone();
         let ctrl_raw = env.controller_hwnd.0 as isize;
         let _ = env.toast.show(toast_payload.clone(), move |action| {
             handle_toast_click(action, saved_for_click.as_deref(), HWND(ctrl_raw as *mut _));
         });
     }
-
-    final_outcome
 }
 
 fn start_recording(

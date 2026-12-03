@@ -118,6 +118,73 @@ impl RgbaImage {
         })
     }
 
+    /// Place another capture beside or below this one, using the first image's corner color.
+    pub fn combine_with(&self, other: &Self, horizontal: bool) -> CoreResult<Self> {
+        for image in [self, other] {
+            if checked_rgba_len(image.width, image.height)? != image.pixels.len() {
+                return Err(CoreError::InvalidImage {
+                    width: image.width,
+                    height: image.height,
+                    reason: "invalid image buffer for combining",
+                });
+            }
+        }
+        let (width, height, second_x, second_y) = if horizontal {
+            (
+                self.width + other.width,
+                self.height.max(other.height),
+                self.width,
+                0,
+            )
+        } else {
+            (
+                self.width.max(other.width),
+                self.height + other.height,
+                0,
+                self.height,
+            )
+        };
+        let mut result = Self::new(width, height)?;
+        let background = &self.pixels[self.pixels.len() - 4..];
+        for pixel in result.pixels.as_chunks_mut::<4>().0 {
+            pixel.copy_from_slice(background);
+        }
+        let stride = result.width as usize * 4;
+        for (image, x, y) in [(self, 0, 0), (other, second_x, second_y)] {
+            for (row, source_row) in image
+                .pixels
+                .chunks_exact(image.width as usize * 4)
+                .enumerate()
+            {
+                let start = (row + y as usize) * stride + x as usize * 4;
+                let dest_row = &mut result.pixels[start..start + source_row.len()];
+                for (target, rgb) in dest_row
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(source_row.as_chunks::<4>().0)
+                {
+                    let alpha = u32::from(rgb[3]);
+                    if alpha == 255 {
+                        *target = *rgb;
+                    } else if alpha != 0 {
+                        let foreground = alpha * 255;
+                        let remainder = u32::from(target[3]) * (255 - alpha);
+                        let total = foreground + remainder;
+                        for channel in 0..3 {
+                            target[channel] = ((u32::from(rgb[channel]) * foreground
+                                + u32::from(target[channel]) * remainder
+                                + total / 2)
+                                / total) as u8;
+                        }
+                        target[3] = ((total + 127) / 255) as u8;
+                    }
+                }
+            }
+        }
+        Ok(result)
+    }
+
     /// Produce a Windows `CF_DIB` payload (40-byte `BITMAPINFOHEADER` + bottom-up 32bpp BGRA).
     ///
     /// When `fill_white_background` is true, translucent pixels are composited onto white

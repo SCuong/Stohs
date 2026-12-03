@@ -781,8 +781,11 @@ impl MainWindowView {
                             let resp = ui.interact(
                                 inner.response.rect,
                                 ui.make_persistent_id(("card_click", card_id)),
-                                Sense::click(),
+                                Sense::click_and_drag(),
                             );
+                            if let Some(path) = file_path {
+                                resp.dnd_set_drag_payload(path.clone());
+                            }
                             if resp.clicked() {
                                 self.selected_card_id = Some(card_id);
                             }
@@ -791,8 +794,78 @@ impl MainWindowView {
                             {
                                 self.commands.push(UiCommand::OpenFile(p.clone()));
                             }
+                            let combine =
+                                |first: &std::path::Path, second: &std::path::Path, horizontal| {
+                                    UiCommand::CombineCaptures {
+                                        first: first.to_path_buf(),
+                                        second: second.to_path_buf(),
+                                        horizontal,
+                                    }
+                                };
+                            if let Some(p) = file_path {
+                                if let Some(source) = resp.dnd_hover_payload::<std::path::PathBuf>()
+                                    && source.as_path() != p.as_path()
+                                {
+                                    let horizontal = ui
+                                        .input(|i| i.pointer.hover_pos())
+                                        .is_some_and(|pos| pos.x >= resp.rect.center().x);
+                                    let text = if horizontal {
+                                        "Combine horizontally"
+                                    } else {
+                                        "Combine vertically"
+                                    };
+                                    let target = egui::Rect::from_center_size(
+                                        resp.rect.center(),
+                                        egui::vec2(resp.rect.width() - 12.0, 28.0),
+                                    );
+                                    ui.painter().rect_filled(
+                                        target,
+                                        CornerRadius::same(5),
+                                        tokens.accent,
+                                    );
+                                    ui.painter().text(
+                                        target.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        text,
+                                        egui::TextStyle::Body.resolve(ui.style()),
+                                        tokens.accent_fg,
+                                    );
+                                }
+                                if let Some(source) =
+                                    resp.dnd_release_payload::<std::path::PathBuf>()
+                                    && source.as_path() != p.as_path()
+                                {
+                                    let horizontal = ui
+                                        .input(|i| i.pointer.interact_pos())
+                                        .is_some_and(|pos| pos.x >= resp.rect.center().x);
+                                    self.commands.push(combine(source.as_path(), p, horizontal));
+                                }
+                            }
                             resp.context_menu(|ui| {
                                 if let Some(p) = file_path {
+                                    if let Some(other) = self
+                                        .selected_card_id
+                                        .filter(|id| *id != card_id)
+                                        .and_then(|id| {
+                                            self.session_cards
+                                                .iter()
+                                                .find(|card| card.card_id == id)
+                                        })
+                                        .and_then(|card| card.file_path.as_deref())
+                                        .filter(|other| *other != p.as_path())
+                                    {
+                                        ui.menu_button("Combine with selected capture", |ui| {
+                                            for (label, horizontal) in
+                                                [("Horizontally", true), ("Vertically", false)]
+                                            {
+                                                if ui.button(label).clicked() {
+                                                    ui.close();
+                                                    self.commands
+                                                        .push(combine(other, p, horizontal));
+                                                }
+                                            }
+                                        });
+                                    }
                                     if ui.button("Edit image").clicked() {
                                         ui.close();
                                         self.commands

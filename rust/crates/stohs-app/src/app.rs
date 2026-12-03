@@ -12,7 +12,7 @@ use stohs_core::cli::{CliCommand, CliOptions};
 use stohs_core::config::{AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig};
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
-use stohs_core::image_io::decode_image_file;
+use stohs_core::image_io::{RgbaImage, decode_image_file};
 use stohs_core::logging;
 use stohs_core::paths::{AppPaths, PathResolutionInput};
 use stohs_ui::{
@@ -46,7 +46,7 @@ use windows::core::PCWSTR;
 
 use crate::pipeline::{
     EditorSource, PipelineEnv, effective_screenshots_root, execute_capture_job, open_in_shell,
-    open_standalone_editor, show_action_error, show_image_open_error,
+    open_standalone_editor, process_supplied_image, show_action_error, show_image_open_error,
 };
 
 const CTRL_CLASS: &str = "StohsHiddenControllerWindow";
@@ -668,9 +668,7 @@ fn handle_cli_command(
         }
         CliCommand::TriggerJob { job, .. } => {
             run_default_job(
-                job,
-                None,
-                None,
+                DefaultJob::Capture(job, None, None),
                 ctrl_hwnd,
                 paths,
                 bridge,
@@ -811,11 +809,14 @@ fn run_hotkey_index(
     main_win.request_repaint();
 }
 
+enum DefaultJob {
+    Capture(HotkeyType, Option<isize>, Option<usize>),
+    Image(RgbaImage),
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_default_job(
-    job: HotkeyType,
-    target_hwnd: Option<isize>,
-    monitor_index: Option<usize>,
+    job: DefaultJob,
     ctrl_hwnd: HWND,
     paths: &AppPaths,
     bridge: &Rc<RefCell<SharedUiBridge>>,
@@ -828,7 +829,9 @@ fn run_default_job(
     logger: Option<&logging::FileLogger>,
     #[cfg(feature = "sqlite")] mut history_store: Option<&mut HistoryStore>,
 ) {
-    if control_recording(job, bridge) {
+    if let DefaultJob::Capture(job, _, _) = job
+        && control_recording(job, bridge)
+    {
         return;
     }
     let mut cfg = bridge.borrow().view.config.clone();
@@ -849,7 +852,12 @@ fn run_default_job(
             #[cfg(feature = "sqlite")]
             history_store: history_store.as_deref_mut(),
         };
-        execute_capture_job(job, target_hwnd, monitor_index, &mut env)
+        match job {
+            DefaultJob::Capture(job, window, monitor) => {
+                execute_capture_job(job, window, monitor, &mut env)
+            }
+            DefaultJob::Image(image) => process_supplied_image(image, &mut env),
+        }
     };
     cfg.default_task_settings = default_task;
     if res.last_region.is_some() {
@@ -946,11 +954,33 @@ fn handle_ui_command(
         }
         other => other,
     };
-    if let Some((job, window, monitor)) = cmd.capture_job() {
+    let job = match &cmd {
+        UiCommand::CombineCaptures {
+            first,
+            second,
+            horizontal,
+        } => {
+            let combined = decode_image_file(first)
+                .and_then(|first| first.combine_with(&decode_image_file(second)?, *horizontal));
+            match combined {
+                Ok(image) => Some(DefaultJob::Image(image)),
+                Err(err) => {
+                    show_action_error(
+                        main_win.hwnd(),
+                        "Stohs — Could not combine images",
+                        &err.to_string(),
+                    );
+                    return;
+                }
+            }
+        }
+        _ => cmd
+            .capture_job()
+            .map(|(job, window, monitor)| DefaultJob::Capture(job, window, monitor)),
+    };
+    if let Some(job) = job {
         run_default_job(
             job,
-            window,
-            monitor,
             ctrl_hwnd,
             paths,
             bridge,
@@ -1163,9 +1193,7 @@ fn handle_tray_click(
                 main_win.show_and_focus();
             } else if job != HotkeyType::None && job.is_allowed() {
                 run_default_job(
-                    job,
-                    None,
-                    None,
+                    DefaultJob::Capture(job, None, None),
                     ctrl_hwnd,
                     paths,
                     bridge,
@@ -1324,9 +1352,7 @@ fn handle_tray_click(
                             ),
                         };
                         run_default_job(
-                            job,
-                            target,
-                            None,
+                            DefaultJob::Capture(job, target, None),
                             ctrl_hwnd,
                             paths,
                             bridge,

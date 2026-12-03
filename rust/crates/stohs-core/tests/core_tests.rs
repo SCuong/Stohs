@@ -1460,3 +1460,19 @@ fn scrolling_stitch_preserves_one_header_and_footer_with_verified_overlap() {
     );
     assert!(ScrollStitch::new(blank).unwrap().finish().is_err());
 }
+
+#[test]
+fn combines_captures_in_both_directions_without_modifying_sources() {
+    let first = RgbaImage::from_rgba(2, 1, vec![255, 0, 0, 255, 255, 0, 0, 255]).unwrap();
+    let second = RgbaImage::from_rgba(1, 2, vec![0, 255, 0, 128, 0, 0, 255, 255]).unwrap();
+    let horizontal = first.combine_with(&second, true).unwrap();
+    assert_eq!((horizontal.width, horizontal.height), (3, 2));
+    assert_eq!(&horizontal.pixels[8..12], &[127, 128, 0, 255]);
+    assert_eq!(&horizontal.pixels[20..24], &[0, 0, 255, 255]);
+    let vertical = first.combine_with(&second, false).unwrap();
+    assert_eq!((vertical.width, vertical.height), (2, 3));
+    assert_eq!(&vertical.pixels[8..12], &[127, 128, 0, 255]);
+    assert_eq!(&vertical.pixels[20..24], &[255, 0, 0, 255]);
+    assert_eq!(&first.pixels[..4], &[255, 0, 0, 255]);
+    assert_eq!(&second.pixels[..4], &[0, 255, 0, 128]);
+}

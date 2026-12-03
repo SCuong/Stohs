@@ -8,9 +8,13 @@ use stohs_core::{config::HotkeyType, image_io::RgbaImage};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiCommand {
     CaptureRegion,
-    CaptureWindow { hwnd: isize },
+    CaptureWindow {
+        hwnd: isize,
+    },
     RefreshCaptureTargets,
-    CaptureMonitor { monitor_index: Option<usize> },
+    CaptureMonitor {
+        monitor_index: Option<usize>,
+    },
     StartScreenRecording,
     StartScreenRecordingGif,
     ScrollingCapture,
@@ -27,9 +31,17 @@ pub enum UiCommand {
     CopyImageFromFile(PathBuf),
     CopyFileToClipboard(PathBuf),
     CopyText(String),
-    HistoryFile { id: i64, action: HistoryFileAction },
+    HistoryFile {
+        id: i64,
+        action: HistoryFileAction,
+    },
     DeleteHistoryItem(i64),
     ToggleFavoriteHistoryItem(i64),
+    CombineCaptures {
+        first: PathBuf,
+        second: PathBuf,
+        horizontal: bool,
+    },
     RemoveSessionCard(u64),
     ClearSessionCards,
     SaveConfigs,
@@ -37,7 +49,9 @@ pub enum UiCommand {
     ToggleHotkeys,
     ResetHotkeys,
     ReRegisterHotkeys,
-    UpdateTheme { dark: bool },
+    UpdateTheme {
+        dark: bool,
+    },
     RefreshHistory,
     ExitApp,
 }
