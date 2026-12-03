@@ -84,11 +84,21 @@ jobs:
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
 
-      - name: Check binary footprint
+      - name: Record the executable identity
         shell: pwsh
         run: |
           $exe = Get-Item 'rust/target/release/Stohs.exe'
-          Write-Host ("Release Stohs.exe size: {0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
+          $evidence = New-Item -ItemType Directory -Force 'artifacts/tests/rust-windows-verify'
+          Copy-Item -LiteralPath $exe.FullName -Destination $evidence.FullName
+          [ordered]@{
+            Commit = $env:GITHUB_SHA
+            Run = $env:GITHUB_RUN_ID
+            Attempt = $env:GITHUB_RUN_ATTEMPT
+            RunnerImage = $env:ImageVersion
+            Rust = (rustc --version)
+            ExeSha256 = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
+            ExeBytes = $exe.Length
+          } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $evidence.FullName 'build-identity.json')
 
       - name: Run Rust Windows UIA, Capture, Copy Matrix & Benchmark Harness (STA)
         shell: cmd
