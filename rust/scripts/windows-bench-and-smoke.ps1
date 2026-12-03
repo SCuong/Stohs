@@ -942,22 +942,31 @@ function Test-EditorSaveAs {
             Add-Check 'EditorSaveAsCommit' 'BLOCKED' 'The native file name field was unavailable through UI Automation'
             return
         }
+        $dialogHwnd = [IntPtr]$dialog.Current.NativeWindowHandle
+        [StohsVerifyNative]::SetForegroundWindow($dialogHwnd) | Out-Null
+        $node.SetFocus()
         $value.SetValue($target)
-        if (-not (Invoke-UiaByName $dialog 'Save')) { throw 'Save could not be invoked in the native dialog' }
+        if ($value.Current.Value -ne $target) { throw 'The native file name did not accept the test path' }
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
         for ($attempt = 0; $attempt -lt 40 -and -not (Test-Path -LiteralPath $target); $attempt++) {
             Start-Sleep -Milliseconds 100
         }
-        $committed = $false
-        if (Test-Path -LiteralPath $target) {
+        $targetExists = Test-Path -LiteralPath $target
+        $sizeMatches = $false
+        if ($targetExists) {
             $written = [System.Drawing.Image]::FromFile($target)
-            try {
-                $committed = $written.Width -eq 64 -and $written.Height -eq 48 -and
-                    [StohsVerifyNative]::IsWindowVisible([IntPtr]$editor.Current.NativeWindowHandle) -and
-                    ((Get-FileHash -LiteralPath $source).Hash -eq $inputHash)
-            } finally { $written.Dispose() }
+            try { $sizeMatches = $written.Width -eq 64 -and $written.Height -eq 48 }
+            finally { $written.Dispose() }
+        }
+        $editorOpen = [StohsVerifyNative]::IsWindowVisible([IntPtr]$editor.Current.NativeWindowHandle)
+        $dialogOpen = [StohsVerifyNative]::IsWindowVisible($dialogHwnd)
+        $sourcePreserved = (Get-FileHash -LiteralPath $source).Hash -eq $inputHash
+        $committed = $targetExists -and $sizeMatches -and $editorOpen -and -not $dialogOpen -and $sourcePreserved
+        if (-not $committed -and $editorOpen) {
+            Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-save-commit-unresolved.txt')
         }
         $status = if ($committed) { 'PASS' } else { 'FAIL' }
-        Add-Check 'EditorSaveAsCommit' $status "SelectedFileWrittenAndEditorStillOpen=$committed"
+        Add-Check 'EditorSaveAsCommit' $status "TargetExists=$targetExists, SizeMatches=$sizeMatches, EditorOpen=$editorOpen, DialogOpen=$dialogOpen, SourcePreserved=$sourcePreserved"
     } finally {
         if (-not $process.HasExited) {
             if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(1500)) { $process.Kill() }
@@ -1014,7 +1023,8 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
             $extension = $kind.ToLowerInvariant()
             $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
             for ($attempt = 0; $attempt -lt 70 -and -not $file; $attempt++) {
-                $file = Get-ChildItem -LiteralPath $outFolder -Filter "*.$extension" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                $file = Get-ChildItem -LiteralPath $outFolder -Filter "*.$extension" -File -Recurse -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -notlike '.tmp*' } | Select-Object -First 1
                 if (-not $file) { Start-Sleep -Milliseconds 100 }
             }
             if (-not $file) {
