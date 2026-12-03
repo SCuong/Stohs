@@ -416,6 +416,56 @@ fn hotkey_records_keep_unknown_data_through_reorder_and_rebind() {
     assert_eq!(saved["Hotkeys"][0]["HotkeyInfo"]["Extra"], "last");
 }
 
+#[cfg(feature = "sqlite")]
+#[test]
+fn explicit_profile_import_preserves_original_history_and_custom_paths() {
+    use stohs_core::history::{HistoryItem, HistoryStore};
+    use stohs_core::profile_import::import_closed_profile;
+
+    let tmp = TempDir::new().unwrap();
+    let legacy = tmp.path().join("C# Ảnh");
+    let target = tmp.path().join("Rust Ảnh");
+    std::fs::create_dir(&legacy).unwrap();
+    let config_bytes = br#"{"AutoCheckUpdate":false,"UseCustomScreenshotsPath":true,"CustomScreenshotsPath":"Original"}"#;
+    std::fs::write(legacy.join("ApplicationConfig.json"), config_bytes).unwrap();
+
+    let mut history = HistoryStore::open(&legacy.join("History.db")).unwrap();
+    let mut item = HistoryItem::new_image("Ảnh.png", r"C:\original\Ảnh.png", "2026-12-03T12:00:00");
+    item.set_favorite(true);
+    let id = history.insert(&mut item).unwrap();
+    drop(history);
+    let raw_db = std::fs::read(legacy.join("History.db")).unwrap();
+
+    import_closed_profile(&legacy, &target).unwrap();
+    let (config, _) = ApplicationConfig::load_or_default(&target.join("ApplicationConfig.json"));
+    assert!(!config.use_custom_screenshots_path);
+    assert_eq!(config.custom_screenshots_path, "Original");
+    assert_eq!(
+        std::fs::read(target.join("Backup/Legacy/ApplicationConfig.json")).unwrap(),
+        config_bytes
+    );
+    assert_eq!(std::fs::read(legacy.join("History.db")).unwrap(), raw_db);
+
+    let imported = HistoryStore::open(&target.join("History.db")).unwrap();
+    assert_eq!(imported.list_recent(20).unwrap(), vec![item]);
+    assert_eq!(imported.list_recent(20).unwrap()[0].id, id);
+    assert!(import_closed_profile(&legacy, &target).is_err());
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
+fn malformed_legacy_json_leaves_the_destination_absent() {
+    let tmp = TempDir::new().unwrap();
+    let legacy = tmp.path().join("CSharp");
+    let target = tmp.path().join("Rust");
+    std::fs::create_dir(&legacy).unwrap();
+    let records = br#"{"Id":7,"FileName":"test.png","Host":null}, invalid"#;
+    std::fs::write(legacy.join("History.json"), records).unwrap();
+    assert!(stohs_core::profile_import::import_closed_profile(&legacy, &target).is_err());
+    assert!(!target.exists());
+    assert_eq!(std::fs::read(legacy.join("History.json")).unwrap(), records);
+}
+
 #[test]
 fn config_save_refuses_to_replace_a_corrupt_primary() {
     let tmp = TempDir::new().unwrap();

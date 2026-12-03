@@ -7,13 +7,17 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "sqlite")]
-use rusqlite::{Connection, params};
+use rusqlite::{
+    Connection, OpenFlags,
+    backup::{Backup, StepResult},
+    params,
+};
 
 use crate::CoreResult;
 
 /// A single capture history entry (`Stohs.HistoryLib.HistoryItem`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub struct HistoryItem {
     #[serde(skip)]
     pub id: i64,
@@ -130,29 +134,55 @@ impl HistoryStore {
         Ok(Self { conn })
     }
 
-    pub fn insert(&mut self, item: &mut HistoryItem) -> CoreResult<i64> {
-        let tags_json = if item.tags.is_empty() {
-            None
+    pub fn snapshot_to(&self, destination: &Path) -> CoreResult<()> {
+        snapshot_connection(&self.conn, destination)
+    }
+
+    /// Read a staged legacy database and keep its complete schema, IDs and SQLite sequence.
+    pub fn copy_legacy_db(source: &Path, destination: &Path) -> CoreResult<()> {
+        let scratch = tempfile::tempdir_in(destination.parent().unwrap_or(Path::new(".")))?;
+        let copy_path = scratch.path().join("History.db");
+        let _database = copy_closed_legacy_file(source, &copy_path, true)?;
+        for suffix in ["-wal", "-journal"] {
+            let mut sidecar = source.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let source_file = std::path::PathBuf::from(sidecar);
+            let target = scratch.path().join(format!("History.db{suffix}"));
+            copy_closed_legacy_file(&source_file, &target, false)?;
+        }
+        let conn = Connection::open_with_flags(&copy_path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        validate_legacy_schema(&conn)?;
+        snapshot_connection(&conn, destination)
+    }
+
+    /// Read the comma-delimited C# History.json, with or without surrounding array brackets.
+    pub fn import_legacy_json(&mut self, bytes: &[u8]) -> CoreResult<usize> {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|err| crate::CoreError::InvalidConfig(err.to_string()))?;
+        let text = text.trim_start_matches('﻿').trim();
+        let records: Vec<serde_json::Map<String, serde_json::Value>> = if text.starts_with('[') {
+            serde_json::from_str(text)?
         } else {
-            Some(serde_json::to_string(&item.tags)?)
+            serde_json::from_str(&format!("[{text}]"))?
         };
-        self.conn.execute(
-            "INSERT INTO History (FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                item.file_name,
-                item.file_path,
-                item.date_time,
-                item.item_type,
-                item.host,
-                item.url,
-                item.thumbnail_url,
-                item.deletion_url,
-                item.shortened_url,
-                tags_json,
-            ],
-        )?;
-        let id = self.conn.last_insert_rowid();
+
+        let tx = self.conn.transaction()?;
+        let count = records.len();
+        for mut value in records {
+            let source_id = value
+                .remove("Id")
+                .and_then(|id| id.as_i64())
+                .filter(|&id| id > 0);
+            value.retain(|_, value| !value.is_null());
+            let item = serde_json::from_value(serde_json::Value::Object(value))?;
+            insert_into(&tx, &item, source_id)?;
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
+    pub fn insert(&mut self, item: &mut HistoryItem) -> CoreResult<i64> {
+        let id = insert_into(&self.conn, item, None)?;
         item.id = id;
         Ok(id)
     }
@@ -228,6 +258,84 @@ impl HistoryStore {
         }
         Ok(items)
     }
+}
+
+#[cfg(feature = "sqlite")]
+pub(crate) fn copy_closed_legacy_file(
+    source: &Path,
+    destination: &Path,
+    required: bool,
+) -> CoreResult<Option<std::fs::File>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Deny concurrent write/delete handles while reading the base and any sidecars.
+        options.share_mode(1);
+    }
+    let mut input = match options.open(source) {
+        Ok(file) => file,
+        Err(err) if !required && err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let mut output = std::fs::File::create(destination)?;
+    std::io::copy(&mut input, &mut output)?;
+    output.sync_all()?;
+    Ok(Some(input))
+}
+
+#[cfg(feature = "sqlite")]
+fn validate_legacy_schema(conn: &Connection) -> CoreResult<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let integrity: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+    if version != 0 || integrity != "ok" {
+        return Err(crate::CoreError::InvalidConfig(format!(
+            "Unsupported or damaged History.db ({version}, {integrity})"
+        )));
+    }
+    conn.prepare(
+        "SELECT Id, FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags FROM History LIMIT 0",
+    )?;
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+fn snapshot_connection(source: &Connection, destination: &Path) -> CoreResult<()> {
+    let parent = destination.parent().unwrap_or(Path::new("."));
+    let temp_path = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
+    let mut target = Connection::open(&temp_path)?;
+    {
+        let backup = Backup::new(source, &mut target)?;
+        if !matches!(backup.step(-1)?, StepResult::Done) {
+            return Err(crate::CoreError::InvalidConfig(
+                "History changed during snapshot. Retry after closing the other writer.".into(),
+            ));
+        }
+    }
+    validate_legacy_schema(&target)?;
+    target.pragma_update(None, "journal_mode", "DELETE")?;
+    drop(target);
+    temp_path
+        .persist_noclobber(destination)
+        .map_err(|err| err.error)?;
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+fn insert_into(conn: &Connection, item: &HistoryItem, id: Option<i64>) -> CoreResult<i64> {
+    let tags_json = if item.tags.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&item.tags)?)
+    };
+    conn.execute(
+        "INSERT INTO History (Id, FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![id, item.file_name, item.file_path, item.date_time, item.item_type, item.host,
+            item.url, item.thumbnail_url, item.deletion_url, item.shortened_url, tags_json],
+    )?;
+    Ok(conn.last_insert_rowid())
 }
 
 #[cfg(feature = "sqlite")]

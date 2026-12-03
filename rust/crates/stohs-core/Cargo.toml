@@ -17,7 +17,7 @@ chrono.workspace = true
 getrandom.workspace = true
 jpeg-encoder.workspace = true
 png.workspace = true
-rusqlite = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true, features = ["backup"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

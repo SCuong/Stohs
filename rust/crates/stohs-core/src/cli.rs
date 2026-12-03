@@ -12,6 +12,7 @@ pub struct CliOptions {
     pub no_hotkeys: bool,
     pub auto_close: bool,
     pub uninstall: bool,
+    pub import_legacy_profile: bool,
     pub commands: Vec<CliCommand>,
 }
 
@@ -74,6 +75,7 @@ impl CliOptions {
                 "nohotkeys" => opts.no_hotkeys = true,
                 "autoclose" => opts.auto_close = true,
                 "uninstall" => opts.uninstall = true,
+                "importlegacyprofile" => opts.import_legacy_profile = true,
                 "exitstohs" => opts.commands.push(CliCommand::ExitStohs),
                 "task" | "workflow" => {
                     let next = take_value(&items, &mut i);

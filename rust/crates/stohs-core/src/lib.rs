@@ -9,5 +9,7 @@ pub mod image_io;
 pub mod logging;
 pub mod name_parser;
 pub mod paths;
+#[cfg(feature = "sqlite")]
+pub mod profile_import;
 
 pub use error::{CoreError, CoreResult};

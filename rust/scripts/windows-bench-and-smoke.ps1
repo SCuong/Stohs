@@ -599,6 +599,37 @@ try {
         $status = if ($mr.Closed -and $copyOk -and $saveOk -and $exitedM) { "PASS" } else { "FAIL" }
         Add-Check $mc.Id $status ("Closed={0} ClipboardChanged={1}(expect {2}) NewPngs={3}(expect {4}) CleanExit={5}" -f $mr.Closed, $mr.ClipboardChanged, $mc.ExpectCopy, $pngDelta, $expectedDelta, $exitedM)
     }
+
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        $importRoot = Join-Path $WorkRoot 'legacy-import-fixture'
+        $legacyRoot = Join-Path $importRoot 'Stohs'
+        New-Item -ItemType Directory -Path $legacyRoot -Force | Out-Null
+        $importExe = Join-Path $importRoot 'Stohs.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $importExe
+        New-Item -ItemType File -Path (Join-Path $importRoot 'Portable') | Out-Null
+        $legacyCfg = Join-Path $legacyRoot 'ApplicationConfig.json'
+        Set-Content -LiteralPath $legacyCfg -Encoding UTF8 -Value '{"AutoCheckUpdate":false,"UseCustomScreenshotsPath":true,"CustomScreenshotsPath":"Original","DefaultTaskSettings":{"TaskbarProgressEnabled":false}}'
+        $historyJson = Join-Path $legacyRoot 'History.json'
+        Set-Content -LiteralPath $historyJson -Encoding UTF8 -Value '{"Id":7,"FileName":"fake.png","FilePath":"C:/fixtures/fake.png","Tags":{"Favorite":null}}'
+        $originalCfgHash = (Get-FileHash -LiteralPath $legacyCfg).Hash
+        $originalHistoryHash = (Get-FileHash -LiteralPath $historyJson).Hash
+        $import = Start-Process -FilePath $importExe -ArgumentList '-ImportLegacyProfile' -WorkingDirectory $importRoot -PassThru
+        $imported = $import.WaitForExit(15000) -and $import.ExitCode -eq 0
+        $targetCfg = Join-Path $importRoot 'Stohs-Rust\ApplicationConfig.json'
+        $targetHistory = Join-Path $importRoot 'Stohs-Rust\History.db'
+        $verified = $false
+        if ($imported -and (Test-Path -LiteralPath $targetCfg) -and (Test-Path -LiteralPath $targetHistory)) {
+            $raw = Get-Content -LiteralPath $targetCfg -Raw | ConvertFrom-Json
+            $verified = $raw.AutoCheckUpdate -eq $false -and
+                $raw.DefaultTaskSettings.TaskbarProgressEnabled -eq $false -and
+                $raw.UseCustomScreenshotsPath -eq $false -and
+                $originalCfgHash -eq (Get-FileHash -LiteralPath $legacyCfg).Hash -and
+                $originalHistoryHash -eq (Get-FileHash -LiteralPath $historyJson).Hash
+        }
+        if (-not $import.HasExited) { $import.Kill() }
+        $status = if ($verified) { 'PASS' } else { 'FAIL' }
+        Add-Check 'LegacyProfileFirstImport' $status "ImportExitedSuccessfully=$imported RawFieldsAndSourceVerified=$verified"
+    }
 }
 finally {
     if ($null -ne $proc -and -not $proc.HasExited) {

@@ -128,6 +128,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let cli = CliOptions::parse(raw_args.clone());
 
+    if cli.import_legacy_profile && (cli.sandbox || cli.multi_instance || !cli.commands.is_empty())
+    {
+        return Err(
+            "Profile import must run separately from sandbox, multi-instance, and capture commands"
+                .into(),
+        );
+    }
     let exe_path = std::env::current_exe()?;
     let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new("."));
     if cli.sandbox
@@ -185,6 +192,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             unsafe {
                 let _ = DestroyWindow(ctrl_hwnd);
             }
+            if cli.import_legacy_profile {
+                return Err("Exit the Rust profile before importing".into());
+            }
             return Ok(());
         }
         SingleInstanceOutcome::Primary(guard) => guard,
@@ -201,6 +211,20 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             let _ = DestroyWindow(ctrl_hwnd);
         }
         return Ok(());
+    }
+
+    if cli.import_legacy_profile {
+        #[cfg(feature = "sqlite")]
+        {
+            let source = paths
+                .legacy_personal_folder
+                .as_deref()
+                .ok_or("Could not locate the legacy profile")?;
+            stohs_core::profile_import::import_closed_profile(source, &paths.personal_folder)?;
+            return Ok(());
+        }
+        #[cfg(not(feature = "sqlite"))]
+        return Err("This build does not support legacy profile import".into());
     }
 
     paths.ensure_directories()?;
