@@ -150,37 +150,41 @@ pub fn show_hotkey_settings(
                                 }
                             });
 
-                        if state.selected_index == Some(idx) {
-                            ui.separator();
-                            ui.checkbox(
-                                &mut item.task_settings.use_default_after_capture_job,
-                                "Use default after capture tasks",
-                            );
-                            if !item.task_settings.use_default_after_capture_job {
-                                ui.label(RichText::new("Custom after capture tasks:").small());
-                                ui.horizontal_wrapped(|ui| {
-                                    for &flag in &AfterCaptureTasks::SCREENSHOT_UI_TASKS {
-                                        let mut on =
-                                            item.task_settings.after_capture_job.contains(flag);
-                                        if ui
-                                            .checkbox(&mut on, after_capture_task_label(flag))
-                                            .changed()
-                                        {
-                                            if on {
-                                                item.task_settings.after_capture_job.insert(flag);
-                                            } else {
-                                                item.task_settings.after_capture_job.remove(flag);
+                            if state.selected_index == Some(idx) {
+                                ui.separator();
+                                ui.checkbox(
+                                    &mut item.task_settings.use_default_after_capture_job,
+                                    "Use default after capture tasks",
+                                );
+                                if !item.task_settings.use_default_after_capture_job {
+                                    ui.label(RichText::new("Custom after capture tasks:").small());
+                                    ui.horizontal_wrapped(|ui| {
+                                        for &flag in &AfterCaptureTasks::SCREENSHOT_UI_TASKS {
+                                            let mut on =
+                                                item.task_settings.after_capture_job.contains(flag);
+                                            if ui
+                                                .checkbox(&mut on, after_capture_task_label(flag))
+                                                .changed()
+                                            {
+                                                if on {
+                                                    item.task_settings
+                                                        .after_capture_job
+                                                        .insert(flag);
+                                                } else {
+                                                    item.task_settings
+                                                        .after_capture_job
+                                                        .remove(flag);
+                                                }
                                             }
                                         }
-                                    }
-                                });
+                                    });
+                                }
                             }
-                        }
+                        });
                     });
-                });
-                ui.add_space(4.0);
-            }
-        });
+                    ui.add_space(4.0);
+                }
+            });
 
         if let Some(idx) = remove_idx
             && idx < hotkeys.hotkeys.len()

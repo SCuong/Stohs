@@ -148,8 +148,9 @@ pub fn show_history_panel(
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 6.0;
                                             if ui.small_button("Edit").clicked() {
-                                                commands
-                                                    .push(UiCommand::OpenImageEditorFile(p.clone()));
+                                                commands.push(UiCommand::OpenImageEditorFile(
+                                                    p.clone(),
+                                                ));
                                             }
                                             if ui.small_button("Copy image").clicked() {
                                                 commands

@@ -186,9 +186,8 @@ fn acquire_image_for_job(
                 Err(err) => {
                     tracing::error!("Region overlay capture failed: {err}");
                     if let Some(logger) = env.logger {
-                        logger.write_line_immediate(&format!(
-                            "Region overlay capture failed: {err}"
-                        ));
+                        logger
+                            .write_line_immediate(&format!("Region overlay capture failed: {err}"));
                     }
                     return None;
                 }

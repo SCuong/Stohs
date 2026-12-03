@@ -721,16 +721,16 @@ impl MainWindowView {
                                         egui::StrokeKind::Inside,
                                     );
                                     if let Some(img) = thumb {
-                                        let tex =
-                                            self.card_textures.entry(card_id).or_insert_with(|| {
+                                        let tex = self.card_textures.entry(card_id).or_insert_with(
+                                            || {
                                                 ui.ctx().load_texture(
                                                     format!("stohs_card_{card_id}"),
                                                     Arc::new(rgba_to_color_image(img)),
                                                     TextureOptions::LINEAR,
                                                 )
-                                            });
-                                        let aspect =
-                                            img.width as f32 / (img.height.max(1) as f32);
+                                            },
+                                        );
+                                        let aspect = img.width as f32 / (img.height.max(1) as f32);
                                         let pad = 4.0;
                                         let max_w = (card_inner_w - pad * 2.0).max(16.0);
                                         let max_h = (thumb_box_h - pad * 2.0).max(16.0);
@@ -767,18 +767,16 @@ impl MainWindowView {
                                         ui.spacing_mut().item_spacing.x = 4.0;
                                         if let Some(p) = file_path {
                                             if ui.small_button("Edit").clicked() {
-                                                self.commands.push(
-                                                    UiCommand::OpenImageEditorFile(p.clone()),
-                                                );
+                                                self.commands.push(UiCommand::OpenImageEditorFile(
+                                                    p.clone(),
+                                                ));
                                             }
                                             if ui.small_button("Copy").clicked() {
-                                                self.commands.push(
-                                                    UiCommand::CopyImageFromFile(p.clone()),
-                                                );
+                                                self.commands
+                                                    .push(UiCommand::CopyImageFromFile(p.clone()));
                                             }
                                             if ui.small_button("Pin").clicked() {
-                                                self.commands
-                                                    .push(UiCommand::PinFile(p.clone()));
+                                                self.commands.push(UiCommand::PinFile(p.clone()));
                                             }
                                         }
                                     });
@@ -807,8 +805,7 @@ impl MainWindowView {
                                     }
                                     if ui.button("Copy image").clicked() {
                                         ui.close();
-                                        self.commands
-                                            .push(UiCommand::CopyImageFromFile(p.clone()));
+                                        self.commands.push(UiCommand::CopyImageFromFile(p.clone()));
                                     }
                                     if ui.button("Copy file").clicked() {
                                         ui.close();
@@ -817,8 +814,7 @@ impl MainWindowView {
                                     }
                                     if ui.button("Open folder").clicked() {
                                         ui.close();
-                                        self.commands
-                                            .push(UiCommand::OpenFolderForFile(p.clone()));
+                                        self.commands.push(UiCommand::OpenFolderForFile(p.clone()));
                                     }
                                 }
                                 if ui.button("Remove from list").clicked() {

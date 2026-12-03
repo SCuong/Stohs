@@ -33,7 +33,11 @@ fn make_sample_image(w: u32, h: u32, seed: u8) -> RgbaImage {
         for x in 0..w {
             let idx = ((y * w + x) * 4) as usize;
             let checker = ((x / 16 + y / 16) % 2) == 0;
-            img.pixels[idx] = if checker { 220u8.wrapping_sub(seed) } else { 48 };
+            img.pixels[idx] = if checker {
+                220u8.wrapping_sub(seed)
+            } else {
+                48
+            };
             img.pixels[idx + 1] = ((x * 255) / w.max(1)) as u8;
             img.pixels[idx + 2] = ((y * 255) / h.max(1)) as u8;
             img.pixels[idx + 3] = 255;
@@ -47,24 +51,26 @@ fn build_populated_main_view(dark: bool, with_cards: bool) -> MainWindowView {
     cfg.theme_options.use_dark_theme = dark;
     cfg.show_start_screen = false;
     cfg.use_custom_screenshots_path = true;
-    cfg.custom_screenshots_path = r"A:\scuong\Pictures\Screenshots".to_string();
+    cfg.custom_screenshots_path = r"C:\fixtures\Screenshots".to_string();
     cfg.save_image_sub_folder_pattern = String::new();
 
-    let mut hotkeys = HotkeysConfig::default();
-    hotkeys.hotkeys = vec![
-        HotkeySettings::new(
-            HotkeyType::RectangleRegion,
-            InputKey::new(0x53, true, true, false),
-        ),
-        HotkeySettings::new(
-            HotkeyType::ScreenRecorder,
-            InputKey::new(InputKey::VK_PRINT_SCREEN, false, true, false),
-        ),
-        HotkeySettings::new(
-            HotkeyType::ScreenRecorderGIF,
-            InputKey::new(InputKey::VK_PRINT_SCREEN, true, true, false),
-        ),
-    ];
+    let mut hotkeys = HotkeysConfig {
+        hotkeys: vec![
+            HotkeySettings::new(
+                HotkeyType::RectangleRegion,
+                InputKey::new(0x53, true, true, false),
+            ),
+            HotkeySettings::new(
+                HotkeyType::ScreenRecorder,
+                InputKey::new(InputKey::VK_PRINT_SCREEN, false, true, false),
+            ),
+            HotkeySettings::new(
+                HotkeyType::ScreenRecorderGIF,
+                InputKey::new(InputKey::VK_PRINT_SCREEN, true, true, false),
+            ),
+        ],
+        ..HotkeysConfig::default()
+    };
     for hk in &mut hotkeys.hotkeys {
         hk.hotkey_info.status = HotkeyStatus::Registered;
     }
@@ -73,7 +79,7 @@ fn build_populated_main_view(dark: bool, with_cards: bool) -> MainWindowView {
     for i in 1..=15 {
         let mut item = HistoryItem::new_image(
             format!("Obsidian_very_long_capture_name_{i:02}_hc2WD69Oh0.png"),
-            format!(r"A:\scuong\Pictures\Screenshots\Obsidian_capture_{i:02}.png"),
+            format!(r"C:\fixtures\Screenshots\Obsidian_capture_{i:02}.png"),
             format!("2026-12-03T08:{:02}:06.4432943+07:00", 10 + i),
         );
         item.id = i as i64;
@@ -93,9 +99,7 @@ fn build_populated_main_view(dark: bool, with_cards: bool) -> MainWindowView {
                 card_id: id,
                 history_id: Some(id as i64),
                 file_name: format!("capture_{id}_long_filename_example.png"),
-                file_path: Some(
-                    format!(r"A:\scuong\Pictures\Screenshots\capture_{id}.png").into(),
-                ),
+                file_path: Some(format!(r"C:\fixtures\Screenshots\capture_{id}.png").into()),
                 width: w,
                 height: h,
                 timestamp: "2026-12-03 09:00".to_string(),
@@ -107,12 +111,7 @@ fn build_populated_main_view(dark: bool, with_cards: bool) -> MainWindowView {
 }
 
 /// Check AccessKit tree for any clipped or overlapping interactive widgets.
-fn assert_no_clipping_or_overlap<S>(
-    name: &str,
-    harness: &Harness<'_, S>,
-    width: f32,
-    height: f32,
-) {
+fn assert_no_clipping_or_overlap<S>(name: &str, harness: &Harness<'_, S>, width: f32, height: f32) {
     let interactive_roles = [
         Role::Button,
         Role::CheckBox,
@@ -185,13 +184,13 @@ fn assert_no_clipping_or_overlap<S>(
                         && n2.starts_with("CheckBox(")
                         || (n2.contains("Button('Cancel')") || n2.contains("Button('Continue')"))
                             && n1.starts_with("CheckBox(")));
-            if inter.width() > 3.0 && inter.height() > 3.0 && !scrolled_vs_bottom_bar {
-                panic!(
-                    "[{name}] OVERLAP between {n1} ({r1:?}) and {n2} ({r2:?}) -> overlap {:.1}x{:.1}",
-                    inter.width(),
-                    inter.height()
-                );
-            }
+            let overlaps = inter.width() > 3.0 && inter.height() > 3.0 && !scrolled_vs_bottom_bar;
+            assert!(
+                !overlaps,
+                "[{name}] OVERLAP between {n1} ({r1:?}) and {n2} ({r2:?}) -> overlap {:.1}x{:.1}",
+                inter.width(),
+                inter.height()
+            );
         }
     }
 }
@@ -308,7 +307,7 @@ fn render_to_png_if_requested(
         [243u8, 244, 247, 255]
     };
     let mut pixels = vec![0u8; (width * height * 4) as usize];
-    for chunk in pixels.chunks_exact_mut(4) {
+    for chunk in pixels.as_chunks_mut::<4>().0 {
         chunk.copy_from_slice(&bg);
     }
 
@@ -323,7 +322,7 @@ fn render_to_png_if_requested(
         }
 
         if let egui::epaint::Primitive::Mesh(mesh) = cp.primitive {
-            for tri in mesh.indices.chunks_exact(3) {
+            for tri in mesh.indices.as_chunks::<3>().0 {
                 let v0 = mesh.vertices[tri[0] as usize];
                 let v1 = mesh.vertices[tri[1] as usize];
                 let v2 = mesh.vertices[tri[2] as usize];
@@ -386,10 +385,14 @@ fn render_to_png_if_requested(
                         let tex = textures.sample(mesh.texture_id, u, v);
 
                         // Premultiplied vertex color * premultiplied texture color
-                        let vr = (w0 * c0[0] as f32 + w1 * c1[0] as f32 + w2 * c2[0] as f32) / 255.0;
-                        let vg = (w0 * c0[1] as f32 + w1 * c1[1] as f32 + w2 * c2[1] as f32) / 255.0;
-                        let vb = (w0 * c0[2] as f32 + w1 * c1[2] as f32 + w2 * c2[2] as f32) / 255.0;
-                        let va = (w0 * c0[3] as f32 + w1 * c1[3] as f32 + w2 * c2[3] as f32) / 255.0;
+                        let vr =
+                            (w0 * c0[0] as f32 + w1 * c1[0] as f32 + w2 * c2[0] as f32) / 255.0;
+                        let vg =
+                            (w0 * c0[1] as f32 + w1 * c1[1] as f32 + w2 * c2[1] as f32) / 255.0;
+                        let vb =
+                            (w0 * c0[2] as f32 + w1 * c1[2] as f32 + w2 * c2[2] as f32) / 255.0;
+                        let va =
+                            (w0 * c0[3] as f32 + w1 * c1[3] as f32 + w2 * c2[3] as f32) / 255.0;
 
                         let sr = vr * tex[0];
                         let sg = vg * tex[1];
@@ -425,7 +428,10 @@ fn edge(a: Pos2, b: Pos2, c: Pos2) -> f32 {
 #[test]
 fn full_app_ui_audit_all_screens_compact_and_normal() {
     // 1. Main Window screens at BOTH compact (640x500) and normal (960x660) in Light mode
-    for (size_tag, w, h) in [("compact_640x500", 640.0, 500.0), ("normal_960x660", 960.0, 660.0)] {
+    for (size_tag, w, h) in [
+        ("compact_640x500", 640.0, 500.0),
+        ("normal_960x660", 960.0, 660.0),
+    ] {
         // 1a. Empty state (hotkeys card)
         let view = build_populated_main_view(false, false);
         let mut h_empty = Harness::builder()
@@ -442,9 +448,15 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
         assert_no_clipping_or_overlap(&format!("main_empty_{size_tag}"), &h_empty, w, h);
 
         let mut png_view = build_populated_main_view(false, false);
-        render_to_png_if_requested(&format!("01_main_empty_{size_tag}"), w as u32, h as u32, false, |ui| {
-            png_view.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("01_main_empty_{size_tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                png_view.render(ui);
+            },
+        );
 
         // 1b. Gallery with 4 recent captures
         let view = build_populated_main_view(false, true);
@@ -462,14 +474,18 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
         assert_no_clipping_or_overlap(&format!("main_gallery_{size_tag}"), &h_gal, w, h);
 
         let mut png_view = build_populated_main_view(false, true);
-        render_to_png_if_requested(&format!("02_main_gallery_{size_tag}"), w as u32, h as u32, false, |ui| {
-            png_view.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("02_main_gallery_{size_tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                png_view.render(ui);
+            },
+        );
 
         // 1c. Capture flyout open
-        h_gal
-            .get_by_role_and_label(Role::Button, "Capture")
-            .click();
+        h_gal.get_by_role_and_label(Role::Button, "Capture").click();
         h_gal.run();
         assert_no_clipping_or_overlap(&format!("capture_flyout_{size_tag}"), &h_gal, w, h);
 
@@ -481,24 +497,26 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
         assert_no_clipping_or_overlap(&format!("after_capture_flyout_{size_tag}"), &h_gal, w, h);
 
         // 1e. Tools flyout open
-        h_gal
-            .get_by_role_and_label(Role::Button, "Tools")
-            .click();
+        h_gal.get_by_role_and_label(Role::Button, "Tools").click();
         h_gal.run();
         assert_no_clipping_or_overlap(&format!("tools_flyout_{size_tag}"), &h_gal, w, h);
 
         // 1f. History panel (exact screen from user's screenshot!)
-        h_gal
-            .get_by_role_and_label(Role::Button, "History")
-            .click();
+        h_gal.get_by_role_and_label(Role::Button, "History").click();
         h_gal.run();
         assert_no_clipping_or_overlap(&format!("history_{size_tag}"), &h_gal, w, h);
 
         let mut png_hist = build_populated_main_view(false, false);
         png_hist.active_dialog = MainWindowDialog::History;
-        render_to_png_if_requested(&format!("03_history_{size_tag}"), w as u32, h as u32, false, |ui| {
-            png_hist.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("03_history_{size_tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                png_hist.render(ui);
+            },
+        );
 
         // 1g. Application settings (General, Paths, Advanced)
         h_gal
@@ -513,9 +531,15 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
         }
         let mut png_app = build_populated_main_view(false, false);
         png_app.active_dialog = MainWindowDialog::ApplicationSettings;
-        render_to_png_if_requested(&format!("04_app_settings_{size_tag}"), w as u32, h as u32, false, |ui| {
-            png_app.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("04_app_settings_{size_tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                png_app.render(ui);
+            },
+        );
 
         // 1h. Task settings (all 5 tabs!)
         h_gal
@@ -530,9 +554,15 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
         }
         let mut png_task = build_populated_main_view(false, false);
         png_task.active_dialog = MainWindowDialog::TaskSettings;
-        render_to_png_if_requested(&format!("05_task_settings_{size_tag}"), w as u32, h as u32, false, |ui| {
-            png_task.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("05_task_settings_{size_tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                png_task.render(ui);
+            },
+        );
 
         // 1i. Hotkey settings
         h_gal
@@ -542,21 +572,31 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
         assert_no_clipping_or_overlap(&format!("hotkey_settings_{size_tag}"), &h_gal, w, h);
         let mut png_hk = build_populated_main_view(false, false);
         png_hk.active_dialog = MainWindowDialog::HotkeySettings;
-        render_to_png_if_requested(&format!("06_hotkey_settings_{size_tag}"), w as u32, h as u32, false, |ui| {
-            png_hk.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("06_hotkey_settings_{size_tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                png_hk.render(ui);
+            },
+        );
 
         // 1j. About
-        h_gal
-            .get_by_role_and_label(Role::Button, "About")
-            .click();
+        h_gal.get_by_role_and_label(Role::Button, "About").click();
         h_gal.run();
         assert_no_clipping_or_overlap(&format!("about_{size_tag}"), &h_gal, w, h);
         let mut png_about = build_populated_main_view(false, false);
         png_about.active_dialog = MainWindowDialog::About;
-        render_to_png_if_requested(&format!("07_about_{size_tag}"), w as u32, h as u32, false, |ui| {
-            png_about.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("07_about_{size_tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                png_about.render(ui);
+            },
+        );
     }
 
     // 2. Dark mode Main gallery PNG + strong contrast check
@@ -566,7 +606,10 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
     });
 
     // 3. Image Editor (compact 720x540 AND normal 980x660 in Light mode)
-    for (tag, w, h) in [("compact_720x540", 720.0, 540.0), ("normal_980x660", 980.0, 660.0)] {
+    for (tag, w, h) in [
+        ("compact_720x540", 720.0, 540.0),
+        ("normal_980x660", 980.0, 660.0),
+    ] {
         let mut ed_png = EditorView::new(make_sample_image(480, 320, 20), false, false, false);
         ed_png.session.add_annotation(
             AnnotationKind::Rectangle {
@@ -574,9 +617,15 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
             },
             None,
         );
-        render_to_png_if_requested(&format!("09_editor_{tag}"), w as u32, h as u32, false, |ui| {
-            ed_png.render(ui);
-        });
+        render_to_png_if_requested(
+            &format!("09_editor_{tag}"),
+            w as u32,
+            h as u32,
+            false,
+            |ui| {
+                ed_png.render(ui);
+            },
+        );
 
         let mut ed = EditorView::new(make_sample_image(480, 320, 20), false, false, false);
         ed.session.add_annotation(

@@ -208,225 +208,233 @@ pub fn show_task_settings(
             .show(ui, |ui| {
                 ui.spacing_mut().slider_width = (ui.available_width() * 0.42).clamp(110.0, 220.0);
                 match tab {
-                TaskSettingsTab::General => {
-                    ui.checkbox(
-                        &mut task.general_settings.play_sound_after_capture,
-                        "Play sound after capture",
-                    );
-                    ui.checkbox(
-                        &mut task
-                            .general_settings
-                            .show_toast_notification_after_task_completed,
-                        "Show toast notification after task completes",
-                    );
-                    ui.checkbox(
-                        &mut task.general_settings.disable_notifications_on_fullscreen,
-                        "Suppress notifications on fullscreen app",
-                    );
-                    ui.add(
-                        egui::Slider::new(
-                            &mut task.general_settings.toast_window_duration,
-                            0.5..=10.0,
-                        )
-                        .text("Toast duration (s)"),
-                    );
-                    ComboBox::from_label("Toast placement")
-                        .selected_text(format!(
-                            "{:?}",
-                            task.general_settings.toast_window_placement
-                        ))
-                        .show_ui(ui, |ui| {
-                            for align in [
-                                ContentAlignment::BottomRight,
-                                ContentAlignment::BottomLeft,
-                                ContentAlignment::TopRight,
-                                ContentAlignment::TopLeft,
-                                ContentAlignment::MiddleCenter,
-                            ] {
-                                ui.selectable_value(
-                                    &mut task.general_settings.toast_window_placement,
-                                    align,
-                                    format!("{align:?}"),
-                                );
-                            }
-                        });
-                    ComboBox::from_label("Toast left-click action")
-                        .selected_text(format!(
-                            "{:?}",
-                            task.general_settings.toast_window_left_click_action
-                        ))
-                        .show_ui(ui, |ui| {
-                            for act in [
-                                ToastClickAction::None,
-                                ToastClickAction::CloseNotification,
-                                ToastClickAction::OpenFile,
-                                ToastClickAction::OpenFolder,
-                                ToastClickAction::CopyFile,
-                                ToastClickAction::AnnotateImage,
-                            ] {
-                                ui.selectable_value(
-                                    &mut task.general_settings.toast_window_left_click_action,
-                                    act,
-                                    format!("{act:?}"),
-                                );
-                            }
-                        });
-                }
-                TaskSettingsTab::Image => {
-                    ComboBox::from_label("Format")
-                        .selected_text(format!("{:?}", task.image_settings.image_format))
-                        .show_ui(ui, |ui| {
-                            for fmt in [
-                                ImageFormat::Png,
-                                ImageFormat::Jpeg,
-                                ImageFormat::Bmp,
-                                ImageFormat::Webp,
-                                ImageFormat::Gif,
-                            ] {
-                                ui.selectable_value(
-                                    &mut task.image_settings.image_format,
-                                    fmt,
-                                    format!("{fmt:?}"),
-                                );
-                            }
-                        });
-                    ComboBox::from_label("PNG bit depth")
-                        .selected_text(format!("{:?}", task.image_settings.image_png_bit_depth))
-                        .show_ui(ui, |ui| {
-                            for d in [
-                                PngBitDepth::Default,
-                                PngBitDepth::Automatic,
-                                PngBitDepth::Bit32,
-                                PngBitDepth::Bit24,
-                            ] {
-                                ui.selectable_value(
-                                    &mut task.image_settings.image_png_bit_depth,
-                                    d,
-                                    format!("{d:?}"),
-                                );
-                            }
-                        });
-                    ComboBox::from_label("BMP bit depth")
-                        .selected_text(format!("{:?}", task.image_settings.image_bmp_bit_depth))
-                        .show_ui(ui, |ui| {
-                            for d in [
-                                BmpBitDepth::Bit24,
-                                BmpBitDepth::Bit32,
-                                BmpBitDepth::Automatic,
-                            ] {
-                                ui.selectable_value(
-                                    &mut task.image_settings.image_bmp_bit_depth,
-                                    d,
-                                    format!("{d:?}"),
-                                );
-                            }
-                        });
-                    ui.add(
-                        egui::Slider::new(&mut task.image_settings.image_jpeg_quality, 10..=100)
+                    TaskSettingsTab::General => {
+                        ui.checkbox(
+                            &mut task.general_settings.play_sound_after_capture,
+                            "Play sound after capture",
+                        );
+                        ui.checkbox(
+                            &mut task
+                                .general_settings
+                                .show_toast_notification_after_task_completed,
+                            "Show toast notification after task completes",
+                        );
+                        ui.checkbox(
+                            &mut task.general_settings.disable_notifications_on_fullscreen,
+                            "Suppress notifications on fullscreen app",
+                        );
+                        ui.add(
+                            egui::Slider::new(
+                                &mut task.general_settings.toast_window_duration,
+                                0.5..=10.0,
+                            )
+                            .text("Toast duration (s)"),
+                        );
+                        ComboBox::from_label("Toast placement")
+                            .selected_text(format!(
+                                "{:?}",
+                                task.general_settings.toast_window_placement
+                            ))
+                            .show_ui(ui, |ui| {
+                                for align in [
+                                    ContentAlignment::BottomRight,
+                                    ContentAlignment::BottomLeft,
+                                    ContentAlignment::TopRight,
+                                    ContentAlignment::TopLeft,
+                                    ContentAlignment::MiddleCenter,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut task.general_settings.toast_window_placement,
+                                        align,
+                                        format!("{align:?}"),
+                                    );
+                                }
+                            });
+                        ComboBox::from_label("Toast left-click action")
+                            .selected_text(format!(
+                                "{:?}",
+                                task.general_settings.toast_window_left_click_action
+                            ))
+                            .show_ui(ui, |ui| {
+                                for act in [
+                                    ToastClickAction::None,
+                                    ToastClickAction::CloseNotification,
+                                    ToastClickAction::OpenFile,
+                                    ToastClickAction::OpenFolder,
+                                    ToastClickAction::CopyFile,
+                                    ToastClickAction::AnnotateImage,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut task.general_settings.toast_window_left_click_action,
+                                        act,
+                                        format!("{act:?}"),
+                                    );
+                                }
+                            });
+                    }
+                    TaskSettingsTab::Image => {
+                        ComboBox::from_label("Format")
+                            .selected_text(format!("{:?}", task.image_settings.image_format))
+                            .show_ui(ui, |ui| {
+                                for fmt in [
+                                    ImageFormat::Png,
+                                    ImageFormat::Jpeg,
+                                    ImageFormat::Bmp,
+                                    ImageFormat::Webp,
+                                    ImageFormat::Gif,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut task.image_settings.image_format,
+                                        fmt,
+                                        format!("{fmt:?}"),
+                                    );
+                                }
+                            });
+                        ComboBox::from_label("PNG bit depth")
+                            .selected_text(format!("{:?}", task.image_settings.image_png_bit_depth))
+                            .show_ui(ui, |ui| {
+                                for d in [
+                                    PngBitDepth::Default,
+                                    PngBitDepth::Automatic,
+                                    PngBitDepth::Bit32,
+                                    PngBitDepth::Bit24,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut task.image_settings.image_png_bit_depth,
+                                        d,
+                                        format!("{d:?}"),
+                                    );
+                                }
+                            });
+                        ComboBox::from_label("BMP bit depth")
+                            .selected_text(format!("{:?}", task.image_settings.image_bmp_bit_depth))
+                            .show_ui(ui, |ui| {
+                                for d in [
+                                    BmpBitDepth::Bit24,
+                                    BmpBitDepth::Bit32,
+                                    BmpBitDepth::Automatic,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut task.image_settings.image_bmp_bit_depth,
+                                        d,
+                                        format!("{d:?}"),
+                                    );
+                                }
+                            });
+                        ui.add(
+                            egui::Slider::new(
+                                &mut task.image_settings.image_jpeg_quality,
+                                10..=100,
+                            )
                             .text("JPEG quality"),
-                    );
-                    ui.checkbox(
-                        &mut task.image_settings.image_auto_use_jpeg,
-                        "Auto convert large images to JPEG",
-                    );
-                    ui.add(
-                        egui::DragValue::new(&mut task.image_settings.image_auto_use_jpeg_size)
-                            .range(64..=50_000)
-                            .prefix("Size threshold (KB): "),
-                    );
-                    ComboBox::from_label("When file exists")
-                        .selected_text(format!("{:?}", task.image_settings.file_exist_action))
-                        .show_ui(ui, |ui| {
-                            for act in [
-                                FileExistAction::Ask,
-                                FileExistAction::Overwrite,
-                                FileExistAction::UniqueName,
-                                FileExistAction::Cancel,
-                            ] {
-                                ui.selectable_value(
-                                    &mut task.image_settings.file_exist_action,
-                                    act,
-                                    format!("{act:?}"),
-                                );
-                            }
-                        });
-                }
-                TaskSettingsTab::FileNaming => {
-                    let field_w = (ui.available_width() - 8.0).clamp(160.0, 360.0);
-                    let pat_lbl = ui.label("Pattern:");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut task.upload_settings.name_format_pattern)
+                        );
+                        ui.checkbox(
+                            &mut task.image_settings.image_auto_use_jpeg,
+                            "Auto convert large images to JPEG",
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut task.image_settings.image_auto_use_jpeg_size)
+                                .range(64..=50_000)
+                                .prefix("Size threshold (KB): "),
+                        );
+                        ComboBox::from_label("When file exists")
+                            .selected_text(format!("{:?}", task.image_settings.file_exist_action))
+                            .show_ui(ui, |ui| {
+                                for act in [
+                                    FileExistAction::Ask,
+                                    FileExistAction::Overwrite,
+                                    FileExistAction::UniqueName,
+                                    FileExistAction::Cancel,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut task.image_settings.file_exist_action,
+                                        act,
+                                        format!("{act:?}"),
+                                    );
+                                }
+                            });
+                    }
+                    TaskSettingsTab::FileNaming => {
+                        let field_w = (ui.available_width() - 8.0).clamp(160.0, 360.0);
+                        let pat_lbl = ui.label("Pattern:");
+                        ui.add(
+                            egui::TextEdit::singleline(
+                                &mut task.upload_settings.name_format_pattern,
+                            )
                             .desired_width(field_w),
-                    )
-                    .labelled_by(pat_lbl.id);
-                    ui.add_space(4.0);
-                    let win_lbl = ui.label("Active window pattern:");
-                    ui.add(
-                        egui::TextEdit::singleline(
-                            &mut task.upload_settings.name_format_pattern_active_window,
                         )
-                        .desired_width(field_w),
-                    )
-                    .labelled_by(win_lbl.id);
-                    let mut preview_ctx = NameContext {
-                        window_title: Some("Notepad".to_string()),
-                        process_name: Some("notepad".to_string()),
-                        image_width: 1920,
-                        image_height: 1080,
-                        auto_increment: 1,
-                        ..NameContext::default()
-                    };
-                    let preview = format_file_name(
-                        &task.upload_settings.name_format_pattern,
-                        &mut preview_ctx,
-                    );
-                    ui.add_space(6.0);
-                    ui.colored_label(tokens.text_secondary, format!("Preview: {preview}.png"));
-                }
-                TaskSettingsTab::Capture => {
-                    ui.checkbox(
-                        &mut task.capture_settings.show_cursor,
-                        "Show mouse cursor in screenshots",
-                    );
-                    ui.checkbox(
-                        &mut task.capture_settings.capture_shadow,
-                        "Include window shadow",
-                    );
-                    ui.checkbox(
-                        &mut task.capture_settings.capture_client_area,
-                        "Capture client area only",
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut task.capture_settings.screenshot_delay, 0.0..=15.0)
+                        .labelled_by(pat_lbl.id);
+                        ui.add_space(4.0);
+                        let win_lbl = ui.label("Active window pattern:");
+                        ui.add(
+                            egui::TextEdit::singleline(
+                                &mut task.upload_settings.name_format_pattern_active_window,
+                            )
+                            .desired_width(field_w),
+                        )
+                        .labelled_by(win_lbl.id);
+                        let mut preview_ctx = NameContext {
+                            window_title: Some("Notepad".to_string()),
+                            process_name: Some("notepad".to_string()),
+                            image_width: 1920,
+                            image_height: 1080,
+                            auto_increment: 1,
+                            ..NameContext::default()
+                        };
+                        let preview = format_file_name(
+                            &task.upload_settings.name_format_pattern,
+                            &mut preview_ctx,
+                        );
+                        ui.add_space(6.0);
+                        ui.colored_label(tokens.text_secondary, format!("Preview: {preview}.png"));
+                    }
+                    TaskSettingsTab::Capture => {
+                        ui.checkbox(
+                            &mut task.capture_settings.show_cursor,
+                            "Show mouse cursor in screenshots",
+                        );
+                        ui.checkbox(
+                            &mut task.capture_settings.capture_shadow,
+                            "Include window shadow",
+                        );
+                        ui.checkbox(
+                            &mut task.capture_settings.capture_client_area,
+                            "Capture client area only",
+                        );
+                        ui.add(
+                            egui::Slider::new(
+                                &mut task.capture_settings.screenshot_delay,
+                                0.0..=15.0,
+                            )
                             .text("Screenshot delay (s)"),
-                    );
-                }
-                TaskSettingsTab::RegionCapture => {
-                    let rc = &mut task.capture_settings.region_capture_options;
-                    ui.checkbox(
-                        &mut rc.quick_capture,
-                        "Quick capture (finish on mouse release)",
-                    );
-                    ui.checkbox(
-                        &mut rc.multi_region_mode,
-                        "Multi-region mode (Enter to finish)",
-                    );
-                    ui.checkbox(&mut rc.detect_windows, "Detect window rectangles");
-                    ui.checkbox(&mut rc.detect_controls, "Detect UI Automation controls");
-                    ui.checkbox(
-                        &mut rc.enable_animations,
-                        "Enable marching ants & 200ms hover animation",
-                    );
-                    ui.checkbox(&mut rc.show_magnifier, "Show pixel magnifier");
-                    ui.checkbox(&mut rc.use_square_magnifier, "Use square magnifier");
-                    ui.checkbox(&mut rc.show_info, "Show coordinates & RGB info");
-                    ui.checkbox(&mut rc.show_screen_crosshair, "Show full-screen crosshair");
-                    ui.add(
-                        egui::Slider::new(&mut rc.magnifier_pixel_count, 5..=31)
-                            .step_by(2.0)
-                            .text("Magnifier grid cells"),
-                    );
-                }
+                        );
+                    }
+                    TaskSettingsTab::RegionCapture => {
+                        let rc = &mut task.capture_settings.region_capture_options;
+                        ui.checkbox(
+                            &mut rc.quick_capture,
+                            "Quick capture (finish on mouse release)",
+                        );
+                        ui.checkbox(
+                            &mut rc.multi_region_mode,
+                            "Multi-region mode (Enter to finish)",
+                        );
+                        ui.checkbox(&mut rc.detect_windows, "Detect window rectangles");
+                        ui.checkbox(&mut rc.detect_controls, "Detect UI Automation controls");
+                        ui.checkbox(
+                            &mut rc.enable_animations,
+                            "Enable marching ants & 200ms hover animation",
+                        );
+                        ui.checkbox(&mut rc.show_magnifier, "Show pixel magnifier");
+                        ui.checkbox(&mut rc.use_square_magnifier, "Use square magnifier");
+                        ui.checkbox(&mut rc.show_info, "Show coordinates & RGB info");
+                        ui.checkbox(&mut rc.show_screen_crosshair, "Show full-screen crosshair");
+                        ui.add(
+                            egui::Slider::new(&mut rc.magnifier_pixel_count, 5..=31)
+                                .step_by(2.0)
+                                .text("Magnifier grid cells"),
+                        );
+                    }
                 }
             });
     });

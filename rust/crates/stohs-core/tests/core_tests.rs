@@ -1070,7 +1070,11 @@ fn personal_path_cfg_with_utf8_bom_resolves_absolute_path() {
 
     let mut payload = vec![0xEF, 0xBB, 0xBF];
     payload.extend_from_slice(target_dir.to_string_lossy().as_bytes());
-    std::fs::write(docs_dir.join("Stohs").join(AppPaths::PERSONAL_PATH_CFG), payload).unwrap();
+    std::fs::write(
+        docs_dir.join("Stohs").join(AppPaths::PERSONAL_PATH_CFG),
+        payload,
+    )
+    .unwrap();
 
     let resolved = AppPaths::resolve(&PathResolutionInput {
         exe_dir,
@@ -1139,12 +1143,18 @@ fn csharp_config_and_hotkeys_with_explicit_nulls_preserve_user_settings() {
     let (app, _) = ApplicationConfig::load_or_default(&app_path);
     assert_eq!(app.language, SupportedLanguage::Vietnamese);
     assert!(app.use_custom_screenshots_path);
-    assert_eq!(app.custom_screenshots_path, r"A:\scuong\Pictures\Screenshots");
+    assert_eq!(
+        app.custom_screenshots_path,
+        r"A:\scuong\Pictures\Screenshots"
+    );
     assert_eq!(app.custom_screenshots_path2, "");
     assert_eq!(app.save_image_sub_folder_pattern, "");
 
     let (hk, _) = HotkeysConfig::load_or_default(&hk_path, &app.default_task_settings);
     assert_eq!(hk.hotkeys.len(), 1);
     assert_eq!(hk.hotkeys[0].task_settings.job, HotkeyType::RectangleRegion);
-    assert_eq!(hk.hotkeys[0].hotkey_info.hotkey, InputKey::new(0x53, true, true, false));
+    assert_eq!(
+        hk.hotkeys[0].hotkey_info.hotkey,
+        InputKey::new(0x53, true, true, false)
+    );
 }

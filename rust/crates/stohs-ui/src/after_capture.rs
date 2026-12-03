@@ -142,8 +142,8 @@ impl AfterCaptureView {
                         });
                         let avail = ui.available_width().max(120.0);
                         let stage_h = (ui.available_height() - 32.0).clamp(140.0, 260.0);
-                        let (stage_rect, _) =
-                            ui.allocate_exact_size(egui::vec2(avail, stage_h), egui::Sense::hover());
+                        let (stage_rect, _) = ui
+                            .allocate_exact_size(egui::vec2(avail, stage_h), egui::Sense::hover());
                         ui.painter().rect(
                             stage_rect,
                             egui::CornerRadius::same(6),
@@ -192,20 +192,20 @@ impl AfterCaptureView {
                     ScrollArea::vertical()
                         .max_height((ui.available_height() - 8.0).max(160.0))
                         .show(ui, |ui| {
-                        for &flag in Self::selectable_tasks() {
-                            let mut checked = self.selected_tasks.contains(flag);
-                            if ui
-                                .checkbox(&mut checked, after_capture_task_label(flag))
-                                .changed()
-                            {
-                                if checked {
-                                    self.selected_tasks.insert(flag);
-                                } else {
-                                    self.selected_tasks.remove(flag);
+                            for &flag in Self::selectable_tasks() {
+                                let mut checked = self.selected_tasks.contains(flag);
+                                if ui
+                                    .checkbox(&mut checked, after_capture_task_label(flag))
+                                    .changed()
+                                {
+                                    if checked {
+                                        self.selected_tasks.insert(flag);
+                                    } else {
+                                        self.selected_tasks.remove(flag);
+                                    }
                                 }
                             }
-                        }
-                    });
+                        });
                 });
             });
         });

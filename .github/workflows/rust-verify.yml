@@ -2,7 +2,7 @@ name: rust-verify
 
 on:
   push:
-    branches: [rewrite/rust]
+    branches: [rewrite/rust, codex/stohs-migration-recovery]
   pull_request:
     branches: [main, rewrite/rust]
   workflow_dispatch:
@@ -67,6 +67,10 @@ jobs:
           key: ${{ runner.os }}-cargo-win-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-win-
+
+      - name: Format check (Windows)
+        working-directory: rust
+        run: cargo fmt --all -- --check
 
       - name: Clippy (Windows full features incl. sqlite)
         working-directory: rust

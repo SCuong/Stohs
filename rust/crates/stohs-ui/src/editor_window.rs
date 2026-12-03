@@ -265,132 +265,130 @@ impl EditorView {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.spacing_mut().slider_width = 96.0;
             ui.horizontal_wrapped(|ui| {
-                    ui.label("Stroke:");
-                    for (name, col) in [
-                        ("Red", ColorRgba::PRIMARY_RED),
-                        ("Blue", ColorRgba::new(32, 132, 240, 255)),
-                        ("Green", ColorRgba::new(46, 185, 92, 255)),
-                        ("Yellow", ColorRgba::new(245, 200, 35, 255)),
-                        ("White", ColorRgba::WHITE),
-                        ("Black", ColorRgba::BLACK),
-                    ] {
-                        let active = self.session.default_style.stroke_color == col;
-                        let sw = Color32::from_rgba_unmultiplied(col.r, col.g, col.b, 255);
-                        let swatch_stroke = if active {
-                            Stroke::new(2.5, tokens.accent)
-                        } else {
-                            Stroke::new(1.0, tokens.border_hairline)
-                        };
-                        let btn = egui::Button::new(" ")
-                            .fill(sw)
-                            .stroke(swatch_stroke)
-                            .min_size(egui::vec2(20.0, 20.0));
-                        let resp = ui.add(btn).on_hover_text(name);
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::Button,
-                                ui.is_enabled(),
-                                format!("Stroke color {name}"),
-                            )
-                        });
-                        if resp.clicked() {
-                            self.session.default_style.stroke_color = col;
-                            if self
-                                .session
-                                .update_selected_annotation(|a| a.style.stroke_color = col)
-                            {
-                                self.mark_dirty();
-                            }
-                        }
-                    }
-
-                    ui.separator();
-                    let w_resp = ui.add(
-                        egui::Slider::new(&mut self.session.default_style.stroke_width, 1.0..=24.0)
-                            .text("Width"),
-                    );
-                    if w_resp.changed() {
-                        let w = self.session.default_style.stroke_width;
+                ui.label("Stroke:");
+                for (name, col) in [
+                    ("Red", ColorRgba::PRIMARY_RED),
+                    ("Blue", ColorRgba::new(32, 132, 240, 255)),
+                    ("Green", ColorRgba::new(46, 185, 92, 255)),
+                    ("Yellow", ColorRgba::new(245, 200, 35, 255)),
+                    ("White", ColorRgba::WHITE),
+                    ("Black", ColorRgba::BLACK),
+                ] {
+                    let active = self.session.default_style.stroke_color == col;
+                    let sw = Color32::from_rgba_unmultiplied(col.r, col.g, col.b, 255);
+                    let swatch_stroke = if active {
+                        Stroke::new(2.5, tokens.accent)
+                    } else {
+                        Stroke::new(1.0, tokens.border_hairline)
+                    };
+                    let btn = egui::Button::new(" ")
+                        .fill(sw)
+                        .stroke(swatch_stroke)
+                        .min_size(egui::vec2(20.0, 20.0));
+                    let resp = ui.add(btn).on_hover_text(name);
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            ui.is_enabled(),
+                            format!("Stroke color {name}"),
+                        )
+                    });
+                    if resp.clicked() {
+                        self.session.default_style.stroke_color = col;
                         if self
                             .session
-                            .update_selected_annotation(|a| a.style.stroke_width = w)
+                            .update_selected_annotation(|a| a.style.stroke_color = col)
                         {
                             self.mark_dirty();
                         }
                     }
+                }
 
-                    ui.separator();
-                    if matches!(
-                        self.session.active_tool,
-                        EditorTool::Text | EditorTool::SpeechBalloon
-                    ) {
-                        let lbl = ui.label("Text:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.text_draft).desired_width(110.0),
-                        )
+                ui.separator();
+                let w_resp = ui.add(
+                    egui::Slider::new(&mut self.session.default_style.stroke_width, 1.0..=24.0)
+                        .text("Width"),
+                );
+                if w_resp.changed() {
+                    let w = self.session.default_style.stroke_width;
+                    if self
+                        .session
+                        .update_selected_annotation(|a| a.style.stroke_width = w)
+                    {
+                        self.mark_dirty();
+                    }
+                }
+
+                ui.separator();
+                if matches!(
+                    self.session.active_tool,
+                    EditorTool::Text | EditorTool::SpeechBalloon
+                ) {
+                    let lbl = ui.label("Text:");
+                    ui.add(egui::TextEdit::singleline(&mut self.text_draft).desired_width(110.0))
                         .labelled_by(lbl.id);
-                    } else if self.session.active_tool == EditorTool::Arrow {
-                        ComboBox::from_label("Arrow")
-                            .selected_text(format!("{:?}", self.session.default_style.arrow_style))
-                            .show_ui(ui, |ui| {
-                                for st in [
-                                    ArrowStyle::Classic,
-                                    ArrowStyle::Modern,
-                                    ArrowStyle::Double,
-                                    ArrowStyle::Basic,
-                                    ArrowStyle::Line,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut self.session.default_style.arrow_style,
-                                        st,
-                                        format!("{st:?}"),
-                                    );
-                                }
-                            });
-                    } else if self.session.active_tool == EditorTool::Step {
-                        ComboBox::from_label("Step")
-                            .selected_text(format!("{:?}", self.session.default_style.step_type))
-                            .show_ui(ui, |ui| {
-                                for st in [
-                                    StepType::Numeric,
-                                    StepType::UppercaseLetter,
-                                    StepType::LowercaseLetter,
-                                    StepType::UppercaseRoman,
-                                    StepType::LowercaseRoman,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut self.session.default_style.step_type,
-                                        st,
-                                        format!("{st:?}"),
-                                    );
-                                }
-                            });
-                    } else {
-                        ComboBox::from_label("Border")
-                            .selected_text(format!("{:?}", self.session.default_style.border_style))
-                            .show_ui(ui, |ui| {
-                                for st in [
-                                    BorderStyle::Solid,
-                                    BorderStyle::Dash,
-                                    BorderStyle::Dot,
-                                    BorderStyle::DashDot,
-                                    BorderStyle::DashDotDot,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut self.session.default_style.border_style,
-                                        st,
-                                        format!("{st:?}"),
-                                    );
-                                }
-                            });
-                    }
+                } else if self.session.active_tool == EditorTool::Arrow {
+                    ComboBox::from_label("Arrow")
+                        .selected_text(format!("{:?}", self.session.default_style.arrow_style))
+                        .show_ui(ui, |ui| {
+                            for st in [
+                                ArrowStyle::Classic,
+                                ArrowStyle::Modern,
+                                ArrowStyle::Double,
+                                ArrowStyle::Basic,
+                                ArrowStyle::Line,
+                            ] {
+                                ui.selectable_value(
+                                    &mut self.session.default_style.arrow_style,
+                                    st,
+                                    format!("{st:?}"),
+                                );
+                            }
+                        });
+                } else if self.session.active_tool == EditorTool::Step {
+                    ComboBox::from_label("Step")
+                        .selected_text(format!("{:?}", self.session.default_style.step_type))
+                        .show_ui(ui, |ui| {
+                            for st in [
+                                StepType::Numeric,
+                                StepType::UppercaseLetter,
+                                StepType::LowercaseLetter,
+                                StepType::UppercaseRoman,
+                                StepType::LowercaseRoman,
+                            ] {
+                                ui.selectable_value(
+                                    &mut self.session.default_style.step_type,
+                                    st,
+                                    format!("{st:?}"),
+                                );
+                            }
+                        });
+                } else {
+                    ComboBox::from_label("Border")
+                        .selected_text(format!("{:?}", self.session.default_style.border_style))
+                        .show_ui(ui, |ui| {
+                            for st in [
+                                BorderStyle::Solid,
+                                BorderStyle::Dash,
+                                BorderStyle::Dot,
+                                BorderStyle::DashDot,
+                                BorderStyle::DashDotDot,
+                            ] {
+                                ui.selectable_value(
+                                    &mut self.session.default_style.border_style,
+                                    st,
+                                    format!("{st:?}"),
+                                );
+                            }
+                        });
+                }
 
-                    ui.checkbox(&mut self.session.default_style.shadow, "Shadow");
-                    if let Some(ref note) = self.status_note {
-                        ui.colored_label(tokens.text_secondary, note);
-                    }
-                });
+                ui.checkbox(&mut self.session.default_style.shadow, "Shadow");
+                if let Some(ref note) = self.status_note {
+                    ui.colored_label(tokens.text_secondary, note);
+                }
             });
+        });
 
         // 3. Left 21-tool palette
         egui::Panel::left("editor_tools")
