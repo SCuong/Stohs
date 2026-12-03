@@ -274,8 +274,8 @@ pub fn icon_button(
         .layout_no_wrap(label.to_string(), font_id, text_color);
 
     let icon_sz = 15.0;
-    let gap = 8.0;
-    let pad_x = 11.0;
+    let gap = if center_content { 6.5 } else { 9.0 };
+    let pad_x = if center_content { 10.0 } else { 11.0 };
     let content_w = icon_sz + gap + galley.size().x;
     let desired_w = min_width.unwrap_or(content_w + pad_x * 2.0);
     let desired = vec2(desired_w.max(content_w + pad_x * 2.0), height);

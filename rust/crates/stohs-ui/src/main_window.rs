@@ -349,9 +349,19 @@ impl MainWindowView {
 
             // Capture header card (Region primary + Window / Monitor / Screen recording / GIF)
             section_card_frame(ui).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
                     ui.label(RichText::new("Capture").strong());
-                    ui.add_space(6.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let cursor_on =
+                            &mut self.config.default_task_settings.capture_settings.show_cursor;
+                        if ui.checkbox(cursor_on, "Cursor").changed() {
+                            self.commands.push(UiCommand::SaveConfigs);
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                     if icon_button(
                         ui,
                         UiIcon::Region,
@@ -379,12 +389,6 @@ impl MainWindowView {
                     if secondary_capture_button(ui, UiIcon::Gif, "GIF").clicked() {
                         self.commands.push(UiCommand::StartScreenRecordingGif);
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let cursor_on = &mut self.config.default_task_settings.capture_settings.show_cursor;
-                        if ui.checkbox(cursor_on, "Cursor").changed() {
-                            self.commands.push(UiCommand::SaveConfigs);
-                        }
-                    });
                 });
             });
 
