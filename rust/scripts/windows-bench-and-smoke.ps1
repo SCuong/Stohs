@@ -629,6 +629,29 @@ try {
         if (-not $import.HasExited) { $import.Kill() }
         $status = if ($verified) { 'PASS' } else { 'FAIL' }
         Add-Check 'LegacyProfileFirstImport' $status "ImportExitedSuccessfully=$imported RawFieldsAndSourceVerified=$verified"
+
+        if ($verified) {
+            $archive = Join-Path $importRoot 'test backup.sxb'
+            $export = Start-Process -FilePath $importExe -ArgumentList '-ExportBackup', ('"' + $archive + '"') -WorkingDirectory $importRoot -PassThru
+            $exported = $export.WaitForExit(15000) -and $export.ExitCode -eq 0 -and (Test-Path -LiteralPath $archive)
+            if (-not $export.HasExited) { $export.Kill() }
+            $restored = $false
+            if ($exported) {
+                $restoreRoot = Join-Path $WorkRoot 'legacy-backup-restore'
+                New-Item -ItemType Directory -Path $restoreRoot | Out-Null
+                $restoreExe = Join-Path $restoreRoot 'Stohs.exe'
+                Copy-Item -LiteralPath $stagedExe -Destination $restoreExe
+                New-Item -ItemType File -Path (Join-Path $restoreRoot 'Portable') | Out-Null
+                $restore = Start-Process -FilePath $restoreExe -ArgumentList '-ImportBackup', ('"' + $archive + '"') -WorkingDirectory $restoreRoot -PassThru
+                $restored = $restore.WaitForExit(15000) -and $restore.ExitCode -eq 0 -and
+                    (Test-Path -LiteralPath (Join-Path $restoreRoot 'Stohs-Rust\History.db'))
+                if (-not $restore.HasExited) { $restore.Kill() }
+            }
+            $status = if ($exported -and $restored) { 'PASS' } else { 'FAIL' }
+            Add-Check 'SxbBackupRoundTrip' $status "Exported=$exported Restored=$restored"
+        } else {
+            Add-Check 'SxbBackupRoundTrip' 'BLOCKED' 'Legacy profile setup failed'
+        }
     }
 }
 finally {
@@ -687,8 +710,8 @@ $summaryObj = [pscustomobject]@{
 $jsonPath = Join-Path $OutDir 'summary.json'
 $summaryObj | ConvertTo-Json -Depth 6 | Out-File -FilePath $jsonPath -Encoding utf8
 
-$failed = @($checks | Where-Object { $_.Status -eq 'FAIL' })
-Write-Host ("`nSummary: {0} total checks, {1} FAIL" -f $checks.Count, $failed.Count)
+$failed = @($checks | Where-Object { $_.Status -eq 'FAIL' -or ($FailOnUiaMissing -and $_.Status -ne 'PASS') })
+Write-Host ("`nSummary: {0} total checks, {1} unresolved" -f $checks.Count, $failed.Count)
 if ($failed.Count -gt 0) {
     exit 1
 }

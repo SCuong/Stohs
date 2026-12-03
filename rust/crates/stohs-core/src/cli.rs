@@ -12,8 +12,15 @@ pub struct CliOptions {
     pub no_hotkeys: bool,
     pub auto_close: bool,
     pub uninstall: bool,
-    pub import_legacy_profile: bool,
+    pub profile_commands: Vec<ProfileCommand>,
     pub commands: Vec<CliCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfileCommand {
+    ImportLegacy,
+    ImportBackup(Option<String>),
+    ExportBackup(Option<String>),
 }
 
 /// Actionable commands routed either at startup or over the single-instance pipe.
@@ -75,7 +82,13 @@ impl CliOptions {
                 "nohotkeys" => opts.no_hotkeys = true,
                 "autoclose" => opts.auto_close = true,
                 "uninstall" => opts.uninstall = true,
-                "importlegacyprofile" => opts.import_legacy_profile = true,
+                "importlegacyprofile" => opts.profile_commands.push(ProfileCommand::ImportLegacy),
+                "importbackup" => opts
+                    .profile_commands
+                    .push(ProfileCommand::ImportBackup(take_value(&items, &mut i))),
+                "exportbackup" => opts
+                    .profile_commands
+                    .push(ProfileCommand::ExportBackup(take_value(&items, &mut i))),
                 "exitstohs" => opts.commands.push(CliCommand::ExitStohs),
                 "task" | "workflow" => {
                     let next = take_value(&items, &mut i);

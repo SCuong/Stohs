@@ -420,7 +420,7 @@ fn hotkey_records_keep_unknown_data_through_reorder_and_rebind() {
 #[test]
 fn explicit_profile_import_preserves_original_history_and_custom_paths() {
     use stohs_core::history::{HistoryItem, HistoryStore};
-    use stohs_core::profile_import::import_closed_profile;
+    use stohs_core::profile_import::{export_closed_profile, import_backup, import_closed_profile};
 
     let tmp = TempDir::new().unwrap();
     let legacy = tmp.path().join("C# Ảnh");
@@ -450,6 +450,17 @@ fn explicit_profile_import_preserves_original_history_and_custom_paths() {
     assert_eq!(imported.list_recent(20).unwrap(), vec![item]);
     assert_eq!(imported.list_recent(20).unwrap()[0].id, id);
     assert!(import_closed_profile(&legacy, &target).is_err());
+    drop(imported);
+
+    let archive = tmp.path().join("Stohs backup.sxb");
+    let restored = tmp.path().join("Rust restore");
+    export_closed_profile(&target, &archive).unwrap();
+    let archive_bytes = std::fs::read(&archive).unwrap();
+    assert!(export_closed_profile(&target, &archive).is_err());
+    assert_eq!(std::fs::read(&archive).unwrap(), archive_bytes);
+    import_backup(&archive, &restored).unwrap();
+    let restored = HistoryStore::open(&restored.join("History.db")).unwrap();
+    assert_eq!(restored.list_recent(20).unwrap()[0].id, id);
 }
 
 #[cfg(feature = "sqlite")]
