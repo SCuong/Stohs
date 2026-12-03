@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::{
     FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_STRICTFILETYPES, FileSaveDialog, IFileSaveDialog,
     IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
-use windows::core::{HRESULT, PCWSTR};
+use windows::core::{HRESULT, PCWSTR, w};
 
 use crate::raii::ComStaGuard;
 use crate::single_instance::to_wide;
@@ -62,6 +62,7 @@ pub fn choose_save_path(
                 dialog.SetFileTypes(&filters)?;
                 dialog.SetDefaultExtension(PCWSTR(extension.as_ptr()))?;
             }
+            dialog.SetTitle(w!("Save image"))?;
             dialog.SetFileName(PCWSTR(file_name.as_ptr()))?;
             if let Some(folder) = suggested.parent().filter(|path| path.is_dir()) {
                 let wide: Vec<_> = folder.as_os_str().encode_wide().chain([0]).collect();

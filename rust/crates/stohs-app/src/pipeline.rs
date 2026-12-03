@@ -85,25 +85,8 @@ pub fn execute_capture_job(
 
     match job {
         HotkeyType::ScreenColorPicker => return run_screen_color_picker(env),
-        HotkeyType::ScreenRecorderGIF => return start_gif_recording(&effective, env),
-        HotkeyType::ScreenRecorder => {
-            let title = stohs_ui::hotkey_type_label(job).to_string();
-            if let Some(logger) = env.logger {
-                logger.write_line_immediate(&format!("{title}: backend unavailable"));
-            }
-            let mut settings = effective.general_settings.clone();
-            settings.show_toast_notification_after_task_completed = true;
-            let _ = env.toast.show(
-                ToastPayload {
-                    title,
-                    subtitle: "This feature is unavailable in this build.".to_string(),
-                    thumbnail: None,
-                    dark_theme: env.config.theme_options.use_dark_theme,
-                    settings,
-                },
-                |_| {},
-            );
-            return PipelineOutcome::default();
+        HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF => {
+            return start_recording(job, &effective, env);
         }
         HotkeyType::PinToScreenFromClipboard => {
             if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(env.controller_hwnd)
@@ -160,8 +143,14 @@ pub fn execute_capture_job(
     final_outcome
 }
 
-fn start_gif_recording(effective: &TaskSettings, env: &mut PipelineEnv<'_>) -> PipelineOutcome {
+fn start_recording(
+    job: HotkeyType,
+    effective: &TaskSettings,
+    env: &mut PipelineEnv<'_>,
+) -> PipelineOutcome {
     let capture = &effective.capture_settings;
+    let mp4 = job == HotkeyType::ScreenRecorder;
+    let extension = if mp4 { "mp4" } else { "gif" };
     let mut options = capture.region_capture_options.clone();
     options.multi_region_mode = false;
     let selection = env.overlay.run_capture(
@@ -174,7 +163,19 @@ fn start_gif_recording(effective: &TaskSettings, env: &mut PipelineEnv<'_>) -> P
     );
     let mut outcome = PipelineOutcome::default();
     match selection {
-        Ok((OverlayCaptureOutput::RegionCaptured { image, bounds }, _)) => {
+        Ok((OverlayCaptureOutput::RegionCaptured { image, mut bounds }, _)) => {
+            if mp4 {
+                bounds.width &= !1;
+                bounds.height &= !1;
+                if !bounds.is_valid() {
+                    show_action_error(
+                        env.controller_hwnd,
+                        "Stohs — Could not start recording",
+                        "Choose a larger region for MP4.",
+                    );
+                    return outcome;
+                }
+            }
             let started = (|| -> Result<_, Box<dyn std::error::Error>> {
                 let mut ctx = make_name_ctx(&image, env.config);
                 let name =
@@ -184,11 +185,11 @@ fn start_gif_recording(effective: &TaskSettings, env: &mut PipelineEnv<'_>) -> P
                     &root,
                     &env.config.save_image_sub_folder_pattern,
                     &name,
-                    "gif",
+                    extension,
                     FileExistAction::Overwrite,
                     &mut ctx,
                 )?;
-                crate::recording::ActiveRecording::start_gif(
+                crate::recording::ActiveRecording::start(
                     bounds,
                     capture.clone(),
                     target,
@@ -205,7 +206,7 @@ fn start_gif_recording(effective: &TaskSettings, env: &mut PipelineEnv<'_>) -> P
                 }
                 Err(err) => show_action_error(
                     env.controller_hwnd,
-                    "Stohs — Could not start GIF recording",
+                    "Stohs — Could not start recording",
                     &err.to_string(),
                 ),
             }

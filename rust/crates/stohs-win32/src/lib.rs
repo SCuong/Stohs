@@ -9,6 +9,8 @@ pub mod overlay_state;
 pub mod window_hit_test;
 
 #[cfg(windows)]
+pub mod audio_capture;
+#[cfg(windows)]
 pub mod autostart;
 #[cfg(windows)]
 pub mod capture;
@@ -22,6 +24,8 @@ pub mod dpi;
 pub mod file_dialog;
 #[cfg(windows)]
 pub mod hotkeys;
+#[cfg(windows)]
+pub mod mp4;
 #[cfg(windows)]
 pub mod overlay;
 #[cfg(windows)]

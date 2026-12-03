@@ -128,6 +128,7 @@ impl EguiAppUi for MainEguiHost {
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let startup_t0 = Instant::now();
+    let _com = stohs_win32::raii::ComStaGuard::init();
     init_per_monitor_v2_dpi();
 
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
@@ -433,7 +434,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(Some(path)) => {
                             if let Some(ref logger) = file_logger {
                                 logger.write_line_immediate(&format!(
-                                    "GIF recording saved: {}x{}, {} frames",
+                                    "Recording saved: {}x{}, {} frames",
                                     dimensions.0, dimensions.1, dimensions.2
                                 ));
                             }
@@ -476,13 +477,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(None) => {}
                         Err(err) => show_action_error(
                             ctrl_hwnd,
-                            "Stohs — Could not save GIF",
+                            "Stohs — Could not save recording",
                             &err.to_string(),
                         ),
                     }
                 }
                 Ok(None) => {}
-                Err(err) => show_action_error(ctrl_hwnd, "Stohs — GIF recording interrupted", &err),
+                Err(err) => show_action_error(ctrl_hwnd, "Stohs — Recording interrupted", &err),
             }
             main_win.request_repaint();
         }

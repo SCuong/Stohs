@@ -408,6 +408,55 @@ pub fn show_task_settings(
                             )
                             .text("Screenshot delay (s)"),
                         );
+
+                        ui.separator();
+                        ui.heading("Screen recording");
+                        let capture = &mut task.capture_settings;
+                        ui.checkbox(
+                            &mut capture.screen_record_show_bar,
+                            "Show recording controls",
+                        );
+                        ui.checkbox(&mut capture.screen_record_show_cursor, "Include the cursor");
+                        ui.checkbox(&mut capture.screen_record_system_audio, "System audio");
+                        ui.checkbox(&mut capture.screen_record_microphone, "Microphone");
+                        ui.add(
+                            egui::Slider::new(&mut capture.screen_record_fps, 1..=60)
+                                .text("MP4 frames per second"),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut capture.gif_fps, 1..=50)
+                                .text("GIF frames per second"),
+                        );
+                        ui.checkbox(
+                            &mut capture.screen_record_start_delay_enabled,
+                            "Start after a countdown",
+                        );
+                        if capture.screen_record_start_delay_enabled {
+                            ui.add(
+                                egui::Slider::new(
+                                    &mut capture.screen_record_start_delay,
+                                    0.0..=30.0,
+                                )
+                                .text("Countdown (seconds)"),
+                            );
+                        }
+                        ui.checkbox(
+                            &mut capture.screen_record_fixed_duration,
+                            "Stop after a fixed duration",
+                        );
+                        if capture.screen_record_fixed_duration {
+                            ui.add(
+                                egui::Slider::new(
+                                    &mut capture.screen_record_duration,
+                                    0.1..=3600.0,
+                                )
+                                .text("Duration (seconds)"),
+                            );
+                        }
+                        ui.checkbox(
+                            &mut capture.screen_record_ask_confirmation_on_abort,
+                            "Confirm before discarding a recording",
+                        );
                     }
                     TaskSettingsTab::RegionCapture => {
                         let rc = &mut task.capture_settings.region_capture_options;

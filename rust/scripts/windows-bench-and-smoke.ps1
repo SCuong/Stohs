@@ -888,8 +888,11 @@ function Test-EditorSaveAs {
             if (-not $opened) { Start-Sleep -Milliseconds 100 }
         }
         if (-not $opened) { throw 'Save As could not be invoked through UI Automation' }
-        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save As' -TimeoutMs 8000
-        if (-not $dialog) { throw 'Save As did not open a file dialog' }
+        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save image' -TimeoutMs 8000
+        if (-not $dialog) {
+            Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-save-as-unresolved.txt')
+            throw 'Save As did not open a file dialog'
+        }
         [StohsVerifyNative]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle) | Out-Null
         [StohsVerifyNative]::SendEscape()
         Start-Sleep -Milliseconds 400
@@ -900,7 +903,7 @@ function Test-EditorSaveAs {
         Add-Check 'EditorSaveAsCancel' $status "EditorAndSourcePreserved=$cancelled"
 
         if (-not (Invoke-UiaByName $editor 'Save as...')) { throw 'The editor could not reopen Save As' }
-        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save As' -TimeoutMs 8000
+        $dialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Save image' -TimeoutMs 8000
         if (-not $dialog) { throw 'The destination dialog did not return for the save attempt' }
         $editType = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -1007,6 +1010,11 @@ function Test-CaptureViewport([bool]$Animate) {
                 }
             } else {
                 $detail = 'Scrolling did not write the stitched image to the clipboard'
+                $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Scrolling capture interrupted' -TimeoutMs 1200
+                if ($errorWindow) {
+                    Dump-UiaDescendants $errorWindow (Join-Path $OutDir 'scrolling-error.txt')
+                    $detail += ' (Windows error captured in scrolling-error.txt)'
+                }
             }
         }
     } finally {
