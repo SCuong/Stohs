@@ -19,6 +19,10 @@ on:
         description: 'Measure repeated C# and Rust launches on the same interactive Windows runner'
         type: boolean
         default: false
+      csharp_visual:
+        description: 'Capture comparable C# baseline UI evidence with the existing desktop smoke'
+        type: boolean
+        default: false
 
 jobs:
   ubuntu-checks:
@@ -160,7 +164,7 @@ jobs:
           $base = '9249760a104d9d5f926e233318df148964d8e8aa'
           git fetch --no-tags --depth=1 origin $base
           if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the audited C# source tree' }
-          git diff --exit-code --name-only $base HEAD -- Stohs/ ':(glob)Stohs.*/**' Stohs.sln Directory.Build.props Directory.Packages.props
+          git diff --exit-code --name-only $base HEAD -- Stohs/ ':(glob)Stohs.*/**' Stohs.sln Directory.Build.props Directory.Packages.props tests/simplified-ui-smoke.ps1
           if ($LASTEXITCODE -ne 0) { throw 'C# source differs from the audited baseline' }
           dotnet build Stohs.sln -c Release -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { throw 'The C# rollback baseline did not build' }
@@ -239,6 +243,24 @@ jobs:
           } finally {
             Pop-Location
           }
+
+      - name: Capture the audited C# UI baseline
+        if: always() && github.ref == 'refs/heads/codex/stohs-migration-recovery' && inputs.csharp_visual && env.STOHS_TEST_CSHARP != ''
+        shell: pwsh
+        run: |
+          $evidence = (New-Item -ItemType Directory -Force 'artifacts/tests/rust-windows-verify/csharp-visual').FullName
+          $fixture = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'csharp-visual')).FullName
+          $baseline = Split-Path -Parent $env:STOHS_TEST_CSHARP
+          Get-ChildItem -LiteralPath $baseline | Where-Object Name -ne 'Stohs' | Copy-Item -Destination $fixture -Recurse
+          $exe = Join-Path $fixture 'Stohs.exe'
+          New-Item -ItemType File -Force -Path (Join-Path $fixture 'Portable') | Out-Null
+          [ordered]@{
+            CSharpCommit = '9249760a104d9d5f926e233318df148964d8e8aa'
+            CSharpExeSha256 = (Get-FileHash -LiteralPath $exe).Hash
+            RustCommit = $env:GITHUB_SHA
+            WindowsImage = $env:ImageVersion
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'visual-identity.json')
+          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File tests/simplified-ui-smoke.ps1 -Exe $exe -OutDir $evidence -NoReuseFallback
 
       - name: Upload verification artifacts
         if: always()
