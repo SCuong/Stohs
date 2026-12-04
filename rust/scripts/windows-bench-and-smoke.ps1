@@ -1653,7 +1653,10 @@ function Test-AutostartOwnership {
         $exe = Join-Path $stage 'Stohs.exe'
         Copy-Item -LiteralPath $stagedExe -Destination $exe
         New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
-        $oldTarget = Join-Path $WorkRoot 'CSharp app/Stohs.exe'
+        # WScript uses a legacy path setter; keep its fake target separate from the Unicode package.
+        $foreign = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP "Legacy Stohs fixture $PID")
+        $oldTarget = Join-Path $foreign.FullName 'Stohs.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $oldTarget
         $oldCommand = ('"' + $oldTarget + '" -silent')
         $run.SetValue('Stohs', $oldCommand)
         $fixtureCreated = $true
@@ -2010,6 +2013,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-AutostartOwnership
     } catch {
         Add-Check 'AutostartOwnership' 'FAIL' $_.Exception.Message
+        $_.ScriptStackTrace | Set-Content -LiteralPath (Join-Path $OutDir 'autostart-fixture-error.txt')
     }
     try {
         Test-LoggingPrivacy

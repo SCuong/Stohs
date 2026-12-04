@@ -1027,7 +1027,7 @@ fn run_modal_editor(
         suppress_auto_copy,
     )));
     if beautify {
-        shared.borrow_mut().open_beautify();
+        shared.borrow_mut().session.enable_initial_beautify();
     }
     let win = EguiD3D11Window::create(
         HostWindowOptions {

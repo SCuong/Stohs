@@ -89,6 +89,7 @@ pub struct EditorSession {
     pub selected_id: Option<u64>,
     pub crop: Option<PixelRect>,
     pub beautify: BeautifyConfig,
+    initial_beautify: BeautifyConfig,
     pub is_task_mode: bool,
     pub auto_copy_image_to_clipboard: bool,
     pub suppress_auto_copy_to_clipboard: bool,
@@ -108,6 +109,7 @@ impl EditorSession {
             selected_id: None,
             crop: None,
             beautify: BeautifyConfig::default(),
+            initial_beautify: BeautifyConfig::default(),
             is_task_mode: false,
             auto_copy_image_to_clipboard: false,
             suppress_auto_copy_to_clipboard: false,
@@ -129,6 +131,7 @@ impl EditorSession {
         self.selected_id = None;
         self.crop = None;
         self.beautify = BeautifyConfig::default();
+        self.initial_beautify = BeautifyConfig::default();
         self.history.clear();
         self.next_id = 1;
         self.next_step_number = 1;
@@ -138,7 +141,14 @@ impl EditorSession {
         !self.annotations.is_empty()
             || self.crop.is_some()
             || self.base_size != (self.base_image.width, self.base_image.height)
-            || self.beautify.enabled
+            || ((self.beautify.enabled || self.initial_beautify.enabled)
+                && self.beautify != self.initial_beautify)
+    }
+
+    /// Show the initial task preview without counting it as a user's edit.
+    pub fn enable_initial_beautify(&mut self) {
+        self.beautify.enabled = true;
+        self.initial_beautify = self.beautify.clone();
     }
 
     /// Strictly respects `after-capture-copy-regression.md`:

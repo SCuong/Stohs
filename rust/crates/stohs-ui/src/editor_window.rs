@@ -128,10 +128,6 @@ impl EditorView {
         self.status_note = Some(message);
     }
 
-    pub fn open_beautify(&mut self) {
-        self.session.beautify.enabled = true;
-    }
-
     pub fn set_tool(&mut self, tool: EditorTool) {
         self.session.active_tool = tool;
         if tool == EditorTool::Image {
