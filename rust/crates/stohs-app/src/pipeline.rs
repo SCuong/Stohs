@@ -84,6 +84,17 @@ pub fn execute_capture_job(
 
     match job {
         HotkeyType::ScreenColorPicker => return run_screen_color_picker(env),
+        HotkeyType::ImageEditor => {
+            open_standalone_editor(
+                EditorSource::Empty,
+                env.controller_hwnd,
+                crate::app::resolved_dark_theme(&env.config.theme_options),
+                env.paths,
+                env.config,
+                &effective,
+            );
+            return PipelineOutcome::default();
+        }
         HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF => {
             return start_recording(job, &effective, env);
         }
@@ -802,7 +813,8 @@ pub fn open_standalone_editor(
     controller_hwnd: HWND,
     dark_theme: bool,
     paths: &AppPaths,
-    config: &mut ApplicationConfig,
+    config: &ApplicationConfig,
+    task: &TaskSettings,
 ) {
     let selected = match source {
         EditorSource::File(path) => decode_image_file(path).map_err(|err| err.to_string()),
@@ -821,8 +833,7 @@ pub fn open_standalone_editor(
         }
     };
 
-    let task = config.default_task_settings.clone();
-    let root = effective_screenshots_root(paths, config, &task);
+    let root = effective_screenshots_root(paths, config, task);
     let mut ctx = make_name_ctx(&base, config);
     let name = format_file_name(&task.upload_settings.name_format_pattern, &mut ctx);
     let default_extension = match task.image_settings.image_format {

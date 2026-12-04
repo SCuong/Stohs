@@ -713,7 +713,11 @@ fn handle_cli_command(
             // SAFETY: Ends message loop wait cleanly.
             unsafe { PostQuitMessage(0) };
         }
-        CliCommand::ActivateMainWindow => {
+        CliCommand::ActivateMainWindow
+        | CliCommand::TriggerJob {
+            job: HotkeyType::OpenMainWindow,
+            ..
+        } => {
             refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
             main_win.show_and_focus();
         }
@@ -735,7 +739,7 @@ fn handle_cli_command(
             );
         }
         CliCommand::OpenImageEditor { file_path } => {
-            let (dark, mut cfg) = {
+            let (dark, cfg) = {
                 let st = bridge.borrow();
                 (st.dark_theme, st.view.config.clone())
             };
@@ -746,9 +750,9 @@ fn handle_cli_command(
                 ctrl_hwnd,
                 dark,
                 paths,
-                &mut cfg,
+                &cfg,
+                &cfg.default_task_settings,
             );
-            bridge.borrow_mut().view.config = cfg;
         }
         CliCommand::RunTask { .. } | CliCommand::RunWorkflow { .. } => {
             // Workflows & legacy custom task uploaders are deprecated in simplified Stohs.
@@ -1096,12 +1100,18 @@ fn handle_ui_command(
                 UiCommand::OpenImageEditorClipboard => EditorSource::Clipboard,
                 _ => EditorSource::Empty,
             };
-            let (dark, mut cfg) = {
+            let (dark, cfg) = {
                 let st = bridge.borrow();
                 (st.dark_theme, st.view.config.clone())
             };
-            open_standalone_editor(source, ctrl_hwnd, dark, paths, &mut cfg);
-            bridge.borrow_mut().view.config = cfg;
+            open_standalone_editor(
+                source,
+                ctrl_hwnd,
+                dark,
+                paths,
+                &cfg,
+                &cfg.default_task_settings,
+            );
         }
         UiCommand::PinFromClipboard => {
             if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(ctrl_hwnd) {

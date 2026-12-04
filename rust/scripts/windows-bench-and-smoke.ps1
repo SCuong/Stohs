@@ -104,6 +104,19 @@ public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string windowClass, string title);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("shell32.dll")] private static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER id, out RECT rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NOTIFYICONIDENTIFIER { public uint Size; public IntPtr Window; public uint Id; public Guid Guid; }
+
+    public static bool FindTrayIcon(IntPtr controller, out RECT bounds) {
+        var id = new NOTIFYICONIDENTIFIER {
+            Size = (uint)Marshal.SizeOf(typeof(NOTIFYICONIDENTIFIER)), Window = controller, Id = 1
+        };
+        return Shell_NotifyIconGetRect(ref id, out bounds) >= 0;
+    }
 
     public const uint PW_RENDERFULLCONTENT = 2;
     public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
@@ -1793,6 +1806,50 @@ function Test-GlobalHotkeyBinding {
     }
 }
 
+function Test-ImageEditorHotkey {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'EditorHotkey')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    '{"Hotkeys":[{"HotkeyInfo":{"Hotkey":"F8, Control, Alt"},"TaskSettings":{"Job":"ImageEditor"}}]}' |
+        Set-Content -LiteralPath (Join-Path $profile 'HotkeysConfig.json') -Encoding Ascii
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -PassThru
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        if (-not $main) { throw 'The editor shortcut fixture did not launch' }
+        [StohsVerifyNative]::SetForegroundWindow([IntPtr]$main.Current.NativeWindowHandle) | Out-Null
+        [StohsVerifyNative]::SendShortcut(0x77, $true, $false, $true)
+        $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 5000
+        if (-not $editor) { throw 'The registered image editor shortcut did not open the editor' }
+        $image = Read-EditorClipboardImage $editor
+        try {
+            $pass = $image.Width -eq 800 -and $image.Height -eq 500
+            Add-Check 'ImageEditorGlobalHotkey' $(if ($pass) { 'PASS' } else { 'FAIL' }) "Shortcut=Ctrl+Alt+F8, CopiedCanvas=$($image.Width)x$($image.Height)"
+        } finally { $image.Dispose() }
+        [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
+        [StohsVerifyNative]::PostMessage($mainHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        for ($attempt = 0; $attempt -lt 30 -and [StohsVerifyNative]::IsWindowVisible($mainHandle); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        if ([StohsVerifyNative]::IsWindowVisible($mainHandle)) { throw 'The main window did not hide before the IPC activation check' }
+        $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-OpenMainWindow' -PassThru
+        $null = $request.WaitForExit(3000)
+        for ($attempt = 0; $attempt -lt 30 -and -not [StohsVerifyNative]::IsWindowVisible($mainHandle); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $shown = [StohsVerifyNative]::IsWindowVisible($mainHandle)
+        Add-Check 'CliOpenMainWindow' $(if ($shown) { 'PASS' } else { 'FAIL' }) "SameWindowRestoredByIpc=$shown"
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(5000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-AutostartOwnership {
     $startup = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup, [Environment+SpecialFolderOption]::DoNotVerify)
     if (-not $startup) { throw 'The runner has no Startup folder' }
@@ -1924,6 +1981,91 @@ function Test-LoggingPrivacy {
             }
         } finally {
             if (-not $process.HasExited) { $process.Kill() }
+        }
+    }
+}
+
+function Test-TrayExplorerRecovery {
+    $taskbar = [StohsVerifyNative]::FindWindow('Shell_TrayWnd', $null)
+    if ($taskbar -eq [IntPtr]::Zero) {
+        Add-Check 'TrayExplorerRecovery' 'BLOCKED' 'The runner has no interactive Explorer taskbar'
+        return
+    }
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'TrayFixture')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    '{"ShowTray":true,"TrayLeftClickAction":"OpenMainWindow","TrayLeftDoubleClickAction":"OpenMainWindow"}' |
+        Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        if (-not $main) { throw 'Tray fixture main window did not open' }
+        $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
+        $ctrl = [StohsVerifyNative]::FindWindow($null, 'StohsController')
+        [uint32]$controllerPid = 0
+        $null = [StohsVerifyNative]::GetWindowThreadProcessId($ctrl, [ref]$controllerPid)
+        if ($controllerPid -ne $process.Id) { throw 'The hidden tray controller did not belong to the fixture' }
+        $bounds = New-Object StohsVerifyNative+RECT
+        $registered = [StohsVerifyNative]::FindTrayIcon($ctrl, [ref]$bounds)
+        Add-Check 'TrayRegistersWithExplorer' $(if ($registered) { 'PASS' } else { 'FAIL' }) "ShellFoundIcon=$registered"
+        if (-not $registered) { return }
+        [uint32]$shellPid = 0
+        $null = [StohsVerifyNative]::GetWindowThreadProcessId($taskbar, [ref]$shellPid)
+        $shell = Get-Process -Id $shellPid
+        if ($shell.Path -ne (Join-Path $env:windir 'explorer.exe') -or $shell.SessionId -ne $process.SessionId) {
+            Add-Check 'TrayExplorerRecovery' 'BLOCKED' 'The taskbar owner is outside the disposable interactive session'
+            return
+        }
+        [StohsVerifyNative]::PostMessage($mainHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        for ($attempt = 0; $attempt -lt 30 -and [StohsVerifyNative]::IsWindowVisible($mainHandle); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $hidden = -not [StohsVerifyNative]::IsWindowVisible($mainHandle) -and -not $process.HasExited
+        Add-Check 'TrayHideOnClose' $(if ($hidden) { 'PASS' } else { 'FAIL' }) "HiddenAndAlive=$hidden"
+        if (-not $hidden) { return }
+
+        $shell.Kill()
+        if (-not $shell.WaitForExit(8000)) { throw 'The disposable Explorer did not stop' }
+        Start-Sleep -Milliseconds 1200
+        if ([StohsVerifyNative]::FindWindow('Shell_TrayWnd', $null) -eq [IntPtr]::Zero) {
+            Start-Process -FilePath (Join-Path $env:windir 'explorer.exe')
+        }
+        [uint32]$restoredPid = 0
+        $restored = $false
+        for ($attempt = 0; $attempt -lt 120 -and -not $restored; $attempt++) {
+            $taskbar = [StohsVerifyNative]::FindWindow('Shell_TrayWnd', $null)
+            if ($taskbar -ne [IntPtr]::Zero) {
+                $null = [StohsVerifyNative]::GetWindowThreadProcessId($taskbar, [ref]$restoredPid)
+                $restored = $restoredPid -ne $shellPid -and [StohsVerifyNative]::FindTrayIcon($ctrl, [ref]$bounds)
+            }
+            if (-not $restored) { Start-Sleep -Milliseconds 100 }
+        }
+        $status = if ($restored) { 'PASS' } elseif ($restoredPid -eq 0 -or $restoredPid -eq $shellPid) { 'BLOCKED' } else { 'FAIL' }
+        Add-Check 'TrayExplorerRecovery' $status "ExplorerBefore=$shellPid, ExplorerAfter=$restoredPid, RestoredIcon=$restored, AppPid=$($process.Id)"
+        if (-not $restored) { return }
+
+        $x = [int](($bounds.Left + $bounds.Right) / 2)
+        $y = [int](($bounds.Top + $bounds.Bottom) / 2)
+        $taskbarUI = [System.Windows.Automation.AutomationElement]::FromHandle($taskbar)
+        $item = [System.Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x, $y))
+        if ($item.Current.Name -ne 'Stohs' -or $item.Current.ProcessId -ne $restoredPid) {
+            Dump-UiaDescendants $taskbarUI (Join-Path $OutDir 'tray-explorer-taskbar.txt')
+            Add-Check 'TrayReopenWindow' 'BLOCKED' 'Explorer registered the icon but the exact Stohs target was not visible to automation'
+            return
+        }
+        if (-not [StohsVerifyNative]::ClickOwned($taskbar, $x, $y)) { throw 'The registered icon was not owned by the taskbar at its bounds' }
+        for ($attempt = 0; $attempt -lt 30 -and -not [StohsVerifyNative]::IsWindowVisible($mainHandle); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $reopened = [StohsVerifyNative]::IsWindowVisible($mainHandle) -and -not $process.HasExited
+        Add-Check 'TrayReopenWindow' $(if ($reopened) { 'PASS' } else { 'FAIL' }) "SameMainWindowReopened=$reopened"
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill() }
         }
     }
 }
@@ -2192,6 +2334,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Add-Check 'GlobalHotkeyBinding' 'FAIL' $_.Exception.Message
     }
     try {
+        Test-ImageEditorHotkey
+    } catch {
+        Add-Check 'ImageEditorGlobalHotkey' 'FAIL' $_.Exception.Message
+    }
+    try {
         Test-AutostartOwnership
     } catch {
         Add-Check 'AutostartOwnership' 'FAIL' $_.Exception.Message
@@ -2208,6 +2355,12 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         } catch {
             Add-Check $viewportTest 'FAIL' $_.Exception.Message
         }
+    }
+    try {
+        Test-TrayExplorerRecovery
+    } catch {
+        Add-Check 'TrayExplorerRecovery' 'FAIL' $_.Exception.Message
+        $_.ScriptStackTrace | Set-Content -LiteralPath (Join-Path $OutDir 'tray-explorer-error.txt')
     }
 }
 
