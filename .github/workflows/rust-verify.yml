@@ -201,16 +201,41 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'The source package did not build with an empty Cargo home' }
             $rebuilt = Get-Item 'target/release/Stohs.exe'
             $hash = (Get-FileHash -LiteralPath $rebuilt.FullName).Hash
+            $check = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'source-launch')).FullName
+            Copy-Item -LiteralPath $rebuilt.FullName -Destination $check
+            New-Item -ItemType File -Path (Join-Path $check 'Portable') | Out-Null
+            $checkExe = Join-Path $check 'Stohs.exe'
+            $application = Start-Process -FilePath $checkExe -WorkingDirectory $check -ArgumentList '-NoHotkeys' -PassThru
+            $opened = $false
+            $cleanExit = $false
+            try {
+              for ($attempt = 0; $attempt -lt 120 -and -not $application.HasExited -and -not $opened; $attempt++) {
+                $application.Refresh()
+                $opened = $application.MainWindowHandle -ne [IntPtr]::Zero -and $application.MainWindowTitle -like 'Stohs 22.*'
+                if (-not $opened) { Start-Sleep -Milliseconds 100 }
+              }
+            } finally {
+              if (-not $application.HasExited) {
+                $request = Start-Process -FilePath $checkExe -WorkingDirectory $check -ArgumentList '-ExitStohs' -PassThru
+                $null = $request.WaitForExit(4000)
+                $cleanExit = $application.WaitForExit(6000) -and $application.ExitCode -eq 0
+                if (-not $application.HasExited) { $application.Kill() }
+              }
+            }
             [ordered]@{
               Commit = $identity.Commit
               SourceArchiveSha256 = $identity.SourceArchiveSha256
               StagedExeSha256 = $identity.ExeSha256
+              StagedExeBytes = $identity.ExeBytes
               RebuiltExeSha256 = $hash
               RebuiltExeBytes = $rebuilt.Length
               ByteIdentical = $hash -eq $identity.ExeSha256
               Rust = (rustc --version --verbose) -join [Environment]::NewLine
               OfflineBuild = 'PASS'
+              RebuiltExecutableWindowOpened = $opened
+              RebuiltExecutableExitedCleanly = $cleanExit
             } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'source-rebuild.json')
+            if (-not ($opened -and $cleanExit)) { throw 'The rebuilt executable failed the portable launch or clean exit check' }
           } finally {
             Pop-Location
           }
