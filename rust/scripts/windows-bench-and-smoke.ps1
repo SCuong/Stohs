@@ -832,6 +832,83 @@ function Test-ProfileRoundTrip {
     }
 }
 
+function Test-LegacySqliteWal {
+    $python = Get-Command python.exe -ErrorAction SilentlyContinue
+    if (-not $python) {
+        Add-Check 'LegacySqliteWal' 'BLOCKED' 'The independent SQLite fixture tool is unavailable'
+        return
+    }
+    $stage = Join-Path $WorkRoot 'LegacySqliteWal'
+    $legacy = New-Item -ItemType Directory -Path (Join-Path $stage 'Stohs') -Force
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    $source = Join-Path $legacy.FullName 'History.db'
+    $live = Join-Path $stage 'writer.db'
+    @'
+from pathlib import Path
+from shutil import copyfile
+import sqlite3
+import sys
+
+live, source = map(Path, sys.argv[1:])
+db = sqlite3.connect(live)
+assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+db.execute("PRAGMA wal_autocheckpoint=0")
+db.execute("""CREATE TABLE History (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT, FileName TEXT, FilePath TEXT,
+    DateTime TEXT, Type TEXT, Host TEXT, URL TEXT, ThumbnailURL TEXT,
+    DeletionURL TEXT, ShortenedURL TEXT, Tags TEXT
+)""")
+db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+db.execute("INSERT INTO History (Id, FileName, FilePath, DateTime, Type, Tags) VALUES (?,?,?,?,?,?)",
+    (42, "anh-\u1ec7.png", "C:/fixture/anh-\u1ec7.png", "2024-11-03T01:30:00-04:00", "Image", '{"Favorite":null}'))
+db.commit()
+copyfile(live, source)
+copyfile(str(live) + "-wal", str(source) + "-wal")
+db.close()
+baseline = sqlite3.connect(source.resolve().as_uri() + "?immutable=1", uri=True)
+assert baseline.execute("SELECT count(*) FROM History").fetchone() == (0,)
+baseline.close()
+'@ | & $python.Source - $live $source
+    if ($LASTEXITCODE -ne 0) { throw 'The independent SQLite writer could not create a WAL-only record' }
+    $before = (Get-FileHash -LiteralPath $source).Hash
+    $walBefore = (Get-FileHash -LiteralPath "$source-wal").Hash
+    $target = Join-Path $stage 'Stohs-Rust'
+    $writer = [IO.File]::Open($source, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+    try {
+        $import = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ImportLegacyProfile' -PassThru
+        $exited = $import.WaitForExit(8000)
+        if (-not $exited) { $import.Kill() }
+        $rejected = $exited -and $import.ExitCode -ne 0 -and -not (Test-Path -LiteralPath $target)
+        Add-Check 'LegacySqliteActiveWriterRejected' $(if ($rejected) { 'PASS' } else { 'FAIL' }) "ImportRejectedWithoutTarget=$rejected"
+        if (-not $rejected) { return }
+    } finally { $writer.Dispose() }
+
+    $import = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ImportLegacyProfile' -PassThru
+    if (-not $import.WaitForExit(10000)) { $import.Kill(); throw 'The WAL fixture import did not complete' }
+    $database = Join-Path $target 'History.db'
+    if ($import.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $database)) { throw "WAL import exited with $($import.ExitCode)" }
+    @'
+from pathlib import Path
+import json
+import sqlite3
+import sys
+
+db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True)
+assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+rows = db.execute("SELECT Id, FileName, FilePath, DateTime, Type, Tags FROM History").fetchall()
+expected = (42, "anh-\u1ec7.png", "C:/fixture/anh-\u1ec7.png", "2024-11-03T01:30:00-04:00", "Image", '{"Favorite":null}')
+assert rows == [expected], rows
+assert db.execute("SELECT seq FROM sqlite_sequence WHERE name='History'").fetchone() == (42,)
+print(json.dumps({"Rows": rows, "Sequence": 42, "Integrity": "ok"}))
+'@ | & $python.Source - $database | Set-Content -LiteralPath (Join-Path $OutDir 'legacy-wal-verdict.json') -Encoding Ascii
+    $verified = $LASTEXITCODE -eq 0
+    $untouched = (Get-FileHash -LiteralPath $source).Hash -eq $before -and
+        (Get-FileHash -LiteralPath "$source-wal").Hash -eq $walBefore
+    Add-Check 'LegacySqliteWal' $(if ($verified -and $untouched) { 'PASS' } else { 'FAIL' }) "WalOnlyRowAndSequence=$verified, SourceDbAndWalUnchanged=$untouched"
+}
+
 function Test-ImportedHistorySearch([string]$RestoreExe, [string]$RestoreRoot) {
     $process = Start-Process -FilePath $RestoreExe -ArgumentList '-NoHotkeys' -WorkingDirectory $RestoreRoot -PassThru
     $status = 'BLOCKED'
@@ -1817,6 +1894,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-ProfileRoundTrip
     } catch {
         Add-Check 'ProfileVerification' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-LegacySqliteWal
+    } catch {
+        Add-Check 'LegacySqliteWal' 'FAIL' $_.Exception.Message
     }
     try {
         Test-EditorSource

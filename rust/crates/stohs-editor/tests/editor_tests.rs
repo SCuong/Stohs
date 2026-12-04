@@ -280,6 +280,25 @@ fn arrows_freehand_steps_spotlight_magnify_cutout_and_beautify_render_cleanly() 
     assert_eq!((rendered.width, rendered.height), (200, 150));
 }
 
+#[test]
+fn beautify_rounds_the_foreground_even_without_a_shadow() {
+    let mut session = EditorSession::new(solid_image(32, 32, 255, 0, 0));
+    session.set_beautify(BeautifyConfig {
+        enabled: true,
+        padding: 4,
+        corner_radius: 12.0,
+        shadow_alpha: 0,
+        bg_color_start: ColorRgba::new(0, 0, 0, 0),
+        bg_color_end: ColorRgba::new(0, 0, 0, 0),
+        ..Default::default()
+    });
+    let image = render_flattened(&session).unwrap();
+    assert_eq!((image.width, image.height), (40, 40));
+    let pixel = |x: usize, y: usize| &image.pixels[(y * 40 + x) * 4..(y * 40 + x) * 4 + 4];
+    assert_eq!(pixel(4, 4)[3], 0);
+    assert_eq!(pixel(20, 20), [255, 0, 0, 255]);
+}
+
 proptest! {
     #[test]
     fn prop_inverted_and_out_of_bounds_shapes_never_panic(
