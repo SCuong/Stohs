@@ -198,6 +198,29 @@ public static class StohsVerifyNative {
         finally { keybd_event(0x11, 0, 2, UIntPtr.Zero); }
     }
 
+    [DllImport("winmm.dll")] public static extern uint waveOutGetNumDevs();
+
+    public static void WriteLoopbackTone(string path) {
+        const int rate = 48000, seconds = 2, bytes = rate * seconds * 2;
+        using (var output = new System.IO.BinaryWriter(System.IO.File.Create(path))) {
+            output.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+            output.Write(36 + bytes);
+            output.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+            output.Write(16);
+            output.Write((short)1);
+            output.Write((short)1);
+            output.Write(rate);
+            output.Write(rate * 2);
+            output.Write((short)2);
+            output.Write((short)16);
+            output.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+            output.Write(bytes);
+            for (int i = 0; i < seconds * rate; i++) {
+                output.Write((short)(8192.0 * Math.Sin(2.0 * Math.PI * 937.0 * i / rate)));
+            }
+        }
+    }
+
     public static void SendEscape() {
         keybd_event(VK_ESCAPE, 0, 0, UIntPtr.Zero);
         System.Threading.Thread.Sleep(30);
@@ -2467,7 +2490,13 @@ function Test-TrayExplorerRecovery {
     }
 }
 
-function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')][string]$Name) {
+function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')][string]$Name) {
+    $loopback = $Name -eq 'Mp4LoopbackAudio'
+    $missingAudio = $Name -eq 'Mp4MissingAudioDevice'
+    if ($loopback -and [StohsVerifyNative]::waveOutGetNumDevs() -eq 0) {
+        Add-Check $Name 'BLOCKED' 'The Windows desktop exposes no playback device for a synthetic loopback signal'
+        return
+    }
     $recording = $Name -ne 'ScrollingCapture'
     $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
     $switch = switch ($kind) {
@@ -2478,6 +2507,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
     }
     $fixture = [StohsVerifyViewport]::Launch($recording)
     $process = $null
+    $sound = $null
     $status = 'FAIL'
     $detail = 'The fixture did not produce an output'
     try {
@@ -2489,7 +2519,8 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
         if ($recording) {
             $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
             @{DefaultTaskSettings=@{CaptureSettings=@{
-                ScreenRecordSystemAudio=$false
+                ScreenRecordSystemAudio=($loopback -or $missingAudio)
+                ScreenRecordSystemAudioDeviceId=$(if ($missingAudio) { 'stohs-test-nonexistent-audio-endpoint' } else { '' })
                 ScreenRecordMicrophone=$false
                 ScreenRecordShowBar=$true
                 ScreenRecordAskConfirmationOnAbort=$true
@@ -2511,13 +2542,28 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
         [StohsVerifyNative]::SetForegroundWindow([IntPtr]$region.Current.NativeWindowHandle) | Out-Null
         [StohsVerifyNative]::DragRegion($x1, $y1, $x2, $y2)
         if ($recording) {
+            $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
+            if ($missingAudio) {
+                $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Recording interrupted' -TimeoutMs 8000
+                if (-not $errorWindow) { throw 'Unavailable audio device did not produce a recording error' }
+                $errorEvidence = Join-Path $OutDir 'mp4-missing-audio-endpoint.txt'
+                Dump-UiaDescendants $errorWindow $errorEvidence
+                $reported = [bool](Select-String -LiteralPath $errorEvidence -SimpleMatch 'open system audio')
+                $remaining = @(Get-ChildItem -LiteralPath $outFolder -File -Force -Recurse -ErrorAction SilentlyContinue).Count
+                $passed = $reported -and $remaining -eq 0 -and -not $process.HasExited -and
+                    $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
+                $status = if ($passed) { 'PASS' } else { 'FAIL' }
+                $detail = "AudioErrorReported=$reported, RemainingFiles=$remaining, ApplicationAlive=$(-not $process.HasExited)"
+                [StohsVerifyNative]::SetForegroundWindow([IntPtr]$errorWindow.Current.NativeWindowHandle) | Out-Null
+                [StohsVerifyNative]::SendEscape()
+                return
+            }
             $controls = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring "$kind recording" -TimeoutMs 8000
             if (-not $controls) {
                 $detail = "The $kind recording controls did not open"
                 return
             }
             $controlHwnd = [IntPtr]$controls.Current.NativeWindowHandle
-            $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
             if ($Name -ne 'GifCountdownAbort') {
                 $ready = [System.Windows.Automation.PropertyCondition]::new(
                     [System.Windows.Automation.AutomationElement]::NameProperty, 'Stop recording')
@@ -2582,10 +2628,18 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                 if (-not (Click-OwnedUiaControl $controls 'Resume')) { throw 'MP4 resume unavailable after pause' }
                 Start-Sleep -Milliseconds 550
             } else {
+                if ($loopback) {
+                    $wav = Join-Path $stage 'synthetic-loopback-tone.wav'
+                    [StohsVerifyNative]::WriteLoopbackTone($wav)
+                    $sound = [System.Media.SoundPlayer]::new($wav)
+                    $sound.Load()
+                    $sound.PlayLooping()
+                }
                 Start-Sleep -Milliseconds 1250
             }
             $stop = Start-Process -FilePath $viewportExe -ArgumentList '-StopScreenRecording' -WorkingDirectory $stage -PassThru
             $null = $stop.WaitForExit(3500)
+            if ($sound) { $sound.Stop() }
             $file = $null
             $extension = $kind.ToLowerInvariant()
             for ($attempt = 0; $attempt -lt 70 -and -not $file; $attempt++) {
@@ -2599,7 +2653,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                 if ($errorWindow) { Dump-UiaDescendants $errorWindow (Join-Path $OutDir "$extension-recording-error.txt") }
                 return
             }
-            $evidenceName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-resume' } else { "$extension-recording" }
+            $evidenceName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-resume' } elseif ($loopback) { 'mp4-loopback-audio' } else { "$extension-recording" }
             Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $OutDir "$evidenceName-fixture.$extension")
             if ($Name -eq 'GifRecording') {
                 $decoded = [System.Drawing.Image]::FromFile($file.FullName)
@@ -2619,20 +2673,40 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                     $detail = "Decoder exit code: $LASTEXITCODE"
                     return
                 }
-                $jsonName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-decoded.json' } else { 'mp4-decoded.json' }
+                $jsonName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-decoded.json' } elseif ($loopback) { 'mp4-loopback-decoded.json' } else { 'mp4-decoded.json' }
                 $probed | Set-Content -LiteralPath (Join-Path $OutDir $jsonName) -Encoding UTF8
                 $media = $probed | Out-String | ConvertFrom-Json
                 $streams = $media.streams
                 $video = $streams | Where-Object { $_.codec_type -eq 'video' } | Select-Object -First 1
-                $audio = $streams | Where-Object { $_.codec_type -eq 'audio' }
+                $audio = $streams | Where-Object { $_.codec_type -eq 'audio' } | Select-Object -First 1
                 $width = ($x2 - $x1 + 1) -band -2
                 $height = ($y2 - $y1 + 1) -band -2
                 $passed = $video.codec_name -eq 'h264' -and [int]$video.nb_read_frames -gt 3 -and
-                    $video.width -eq $width -and $video.height -eq $height -and -not $audio
+                    $video.width -eq $width -and $video.height -eq $height
+                $signalFrames = 0
+                if ($loopback -and $audio) {
+                    Push-Location -LiteralPath $OutDir
+                    try {
+                        $levels = & $env:STOHS_TEST_FFPROBE -v error -f lavfi -i "amovie=$evidenceName-fixture.mp4,astats=metadata=1:reset=1" -show_entries 'frame_tags=lavfi.astats.Overall.RMS_level' -of json
+                        if ($LASTEXITCODE -ne 0) { throw 'The independent decoder could not measure loopback audio amplitude' }
+                        $levels | Set-Content -LiteralPath 'mp4-loopback-rms.json' -Encoding UTF8
+                        $signalFrames = @((($levels | Out-String | ConvertFrom-Json).frames) | Where-Object {
+                            $rms = $_.tags.'lavfi.astats.Overall.RMS_level'
+                            $rms -match '^-?[0-9]+(?:\.[0-9]+)?$' -and
+                                [double]::Parse($rms, [Globalization.CultureInfo]::InvariantCulture) -gt -55
+                        }).Count
+                    } finally {
+                        Pop-Location
+                    }
+                }
+                $audioMatches = if ($loopback) {
+                    $audio.codec_name -eq 'aac' -and $audio.sample_rate -eq '48000' -and $audio.channels -eq 2 -and $signalFrames -ge 10
+                } else { -not $audio }
+                $passed = $passed -and $audioMatches
                 $duration = [double]::Parse($media.format.duration, [Globalization.CultureInfo]::InvariantCulture)
                 if ($Name -eq 'Mp4PauseResume') { $passed = $passed -and $duration -ge 0.5 -and $duration -lt 3.0 }
                 $status = if ($passed) { 'PASS' } else { 'FAIL' }
-                $detail = "Codec=$($video.codec_name), DecodedFrames=$($video.nb_read_frames), Size=$($video.width)x$($video.height), Duration=$duration, AudioPresent=$([bool]$audio)"
+                $detail = "Codec=$($video.codec_name), DecodedFrames=$($video.nb_read_frames), Size=$($video.width)x$($video.height), Duration=$duration, AudioPresent=$([bool]$audio), SignalFrames=$signalFrames"
             }
         } else {
             for ($attempt = 0; $attempt -lt 160 -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber(); $attempt++) {
@@ -2661,6 +2735,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
     } catch {
         $detail = $_.Exception.Message
     } finally {
+        if ($sound) { $sound.Stop(); $sound.Dispose() }
         if ($process -and -not $process.HasExited) {
             $exit = Start-Process -FilePath $viewportExe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
             $null = $exit.WaitForExit(3000)
@@ -2866,7 +2941,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     } catch {
         Add-Check 'GalleryCombine' 'FAIL' $_.Exception.Message
     }
-    foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
+    foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')) {
         try {
             Test-CaptureViewport $viewportTest
         } catch {
