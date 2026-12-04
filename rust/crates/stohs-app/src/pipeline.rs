@@ -91,7 +91,7 @@ pub fn execute_capture_job(
                 crate::app::resolved_dark_theme(&env.config.theme_options),
                 env.paths,
                 env.config,
-                &effective,
+                Some(&effective),
             );
             return PipelineOutcome::default();
         }
@@ -103,7 +103,7 @@ pub fn execute_capture_job(
                     crate::app::resolved_dark_theme(&env.config.theme_options),
                     env.paths,
                     env.config,
-                    &effective,
+                    Some(&effective),
                 ),
                 Ok(None) => {}
                 Err(error) => show_image_open_error(env.controller_hwnd, &error.to_string()),
@@ -843,8 +843,8 @@ pub fn open_standalone_editor(
     controller_hwnd: HWND,
     dark_theme: bool,
     paths: &AppPaths,
-    config: &ApplicationConfig,
-    task: &TaskSettings,
+    config: &mut ApplicationConfig,
+    task_override: Option<&TaskSettings>,
 ) {
     let selected = match source {
         EditorSource::File(path) | EditorSource::PhotoFile(path) => {
@@ -865,8 +865,9 @@ pub fn open_standalone_editor(
         }
     };
 
-    let root = effective_screenshots_root(paths, config, task);
     let mut ctx = make_name_ctx(&base, config);
+    let task = task_override.unwrap_or(&config.default_task_settings);
+    let root = effective_screenshots_root(paths, config, task);
     let name = format_file_name(&task.upload_settings.name_format_pattern, &mut ctx);
     let default_extension = match task.image_settings.image_format {
         ImageFormat::Jpeg => "jpg",

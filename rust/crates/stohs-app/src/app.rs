@@ -725,7 +725,7 @@ fn handle_cli_command(
             job: HotkeyType::PhotoEditor,
             file_path: Some(path),
         } => {
-            let (dark, cfg) = {
+            let (dark, mut cfg) = {
                 let st = bridge.borrow();
                 (st.dark_theme, st.view.config.clone())
             };
@@ -734,9 +734,10 @@ fn handle_cli_command(
                 ctrl_hwnd,
                 dark,
                 paths,
-                &cfg,
-                &cfg.default_task_settings,
+                &mut cfg,
+                None,
             );
+            bridge.borrow_mut().view.config = cfg;
         }
         CliCommand::TriggerJob { job, .. } => {
             run_default_job(
@@ -756,7 +757,7 @@ fn handle_cli_command(
             );
         }
         CliCommand::OpenImageEditor { file_path } => {
-            let (dark, cfg) = {
+            let (dark, mut cfg) = {
                 let st = bridge.borrow();
                 (st.dark_theme, st.view.config.clone())
             };
@@ -767,9 +768,10 @@ fn handle_cli_command(
                 ctrl_hwnd,
                 dark,
                 paths,
-                &cfg,
-                &cfg.default_task_settings,
+                &mut cfg,
+                None,
             );
+            bridge.borrow_mut().view.config = cfg;
         }
         CliCommand::RunTask { .. } | CliCommand::RunWorkflow { .. } => {
             // Workflows & legacy custom task uploaders are deprecated in simplified Stohs.
@@ -1117,18 +1119,12 @@ fn handle_ui_command(
                 UiCommand::OpenImageEditorClipboard => EditorSource::Clipboard,
                 _ => EditorSource::Empty,
             };
-            let (dark, cfg) = {
+            let (dark, mut cfg) = {
                 let st = bridge.borrow();
                 (st.dark_theme, st.view.config.clone())
             };
-            open_standalone_editor(
-                source,
-                ctrl_hwnd,
-                dark,
-                paths,
-                &cfg,
-                &cfg.default_task_settings,
-            );
+            open_standalone_editor(source, ctrl_hwnd, dark, paths, &mut cfg, None);
+            bridge.borrow_mut().view.config = cfg;
         }
         UiCommand::PinFromClipboard => {
             if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(ctrl_hwnd) {
