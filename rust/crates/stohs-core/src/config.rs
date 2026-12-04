@@ -980,6 +980,11 @@ pub struct TaskSettingsImage {
     #[serde(deserialize_with = "deserialize_null_default")]
     pub thumbnail_name: String,
     pub thumbnail_check_size: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub image_effect_presets: Vec<serde_json::Value>,
+    pub selected_image_effect_preset: i32,
+    pub use_random_image_effect: bool,
+    pub image_effect_only_region_capture: bool,
 }
 
 impl Default for TaskSettingsImage {
@@ -1000,6 +1005,10 @@ impl Default for TaskSettingsImage {
             thumbnail_height: 0,
             thumbnail_name: "-thumbnail".to_string(),
             thumbnail_check_size: false,
+            image_effect_presets: Vec::new(),
+            selected_image_effect_preset: 0,
+            use_random_image_effect: false,
+            image_effect_only_region_capture: false,
         }
     }
 }

@@ -5,6 +5,7 @@ pub mod config;
 pub mod error;
 pub mod history;
 pub mod i18n;
+pub mod image_effects;
 pub mod image_io;
 pub mod logging;
 pub mod name_parser;

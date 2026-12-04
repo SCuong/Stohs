@@ -114,7 +114,8 @@ pub fn execute_capture_job(
     };
 
     for (_rect, image) in regions_and_images.drain(..) {
-        let one = process_captured_image(image, &effective, env);
+        let one =
+            process_captured_image(image, job == HotkeyType::RectangleRegion, &effective, env);
         if one.card.is_some() {
             final_outcome.card = one.card;
         }
@@ -139,7 +140,7 @@ pub fn process_supplied_image(image: RgbaImage, env: &mut PipelineEnv<'_>) -> Pi
     let effective = env
         .task_settings
         .resolve_safe(&env.config.default_task_settings);
-    let result = process_captured_image(image, &effective, env);
+    let result = process_captured_image(image, false, &effective, env);
     show_capture_toast(&result, env);
     result
 }
@@ -393,6 +394,7 @@ fn acquire_image_for_job(
 
 fn process_captured_image(
     mut image: RgbaImage,
+    region_capture: bool,
     effective: &TaskSettings,
     env: &mut PipelineEnv<'_>,
 ) -> PipelineOutcome {
@@ -452,6 +454,23 @@ fn process_captured_image(
             Some(beautified) => image = beautified,
             None => return outcome,
         }
+    }
+
+    let effects = &effective.image_settings;
+    if jobs.contains(AfterCaptureTasks::ADD_IMAGE_EFFECTS)
+        && (region_capture || !effects.image_effect_only_region_capture)
+        && let Some(index) = stohs_core::image_effects::selected_preset(effects)
+        && let Err(error) = stohs_core::image_effects::apply_preset(
+            &mut image,
+            &effects.image_effect_presets[index],
+        )
+    {
+        show_action_error(
+            env.controller_hwnd,
+            "Stohs — Could not apply image effects",
+            &error.to_string(),
+        );
+        return outcome;
     }
 
     // 3. Optional Image Editor task mode (honoring `suppress_auto_copy_to_clipboard`)

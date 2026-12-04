@@ -1343,6 +1343,64 @@ function Test-EditorInsertImage {
     }
 }
 
+function Test-LegacyEffectPreset {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'LegacyEffectPreset')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    @'
+{"DefaultTaskSettings":{
+  "AfterCaptureJob":"AddImageEffects, CopyImageToClipboard",
+  "ImageSettings":{
+    "SelectedImageEffectPreset":1,
+    "ImageEffectOnlyRegionCapture":true,
+    "ImageEffectPresets":[
+      {"Name":"Unselected","Effects":[]},
+      {"Name":"Inverse and vertical flip","Effects":[
+        {"$type":"Stohs.ImageEffectsLib.Inverse, Stohs.ImageEffectsLib"},
+        {"$type":"Stohs.ImageEffectsLib.Flip, Stohs.ImageEffectsLib","Vertically":true}
+      ]}
+    ]
+  }
+}}
+'@ | Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys','-silent' -PassThru
+    $fixture = [StohsVerifyViewport]::Launch($false)
+    try {
+        [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
+        if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) { throw 'Effect fixture did not get focus' }
+        $before = Set-SentinelClipboard 23 17
+        $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-RectangleRegion' -PassThru
+        $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
+        if (-not $overlay) { throw 'Effect fixture capture did not open' }
+        $null = $request.WaitForExit(3000)
+        $r = $fixture.Viewport
+        [StohsVerifyNative]::DragRegion(($r.Left + 22), ($r.Top + 3), ($r.Left + 82), ($r.Top + 63))
+        for ($attempt = 0; $attempt -lt 40 -and [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before; $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $result = [System.Windows.Forms.Clipboard]::GetImage()
+        try {
+            $new = $result -and $result.Width -eq 61 -and $result.Height -eq 61
+            if (-not $new) { throw 'The effect fixture did not produce a new 61x61 image' }
+            $top = $result.GetPixel(30, 0)
+            $bottom = $result.GetPixel(30, 60)
+            $matched = $top.ToArgb() -eq [Drawing.Color]::FromArgb(104, 56, 122).ToArgb() -and
+                $bottom.ToArgb() -eq [Drawing.Color]::FromArgb(226, 218, 204).ToArgb()
+            Add-Check 'LegacyEffectPresetCapture' $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Top=$top, Bottom=$bottom"
+            $result.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { if ($result) { $result.Dispose() } }
+    } finally {
+        $fixture.CloseFixture()
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(3000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-AfterCaptureBeautify {
     $config = Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json'
     $savedConfig = [IO.File]::ReadAllBytes($config)
@@ -2088,6 +2146,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-AfterCaptureBeautify
     } catch {
         Add-Check 'AfterCaptureBeautify' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-LegacyEffectPreset
+    } catch {
+        Add-Check 'LegacyEffectPresetCapture' 'FAIL' $_.Exception.Message
     }
     try {
         Test-LocalizedNavigation
