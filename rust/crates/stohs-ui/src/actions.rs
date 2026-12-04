@@ -49,9 +49,7 @@ pub enum UiCommand {
     ToggleHotkeys,
     ResetHotkeys,
     ReRegisterHotkeys,
-    UpdateTheme {
-        dark: bool,
-    },
+    UpdateTheme,
     RefreshHistory,
     ExitApp,
 }

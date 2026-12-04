@@ -10,7 +10,8 @@ use std::time::Instant;
 use chrono::Local;
 use stohs_core::cli::{CliCommand, CliOptions};
 use stohs_core::config::{
-    AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig, SupportedLanguage,
+    AfterCaptureTasks, ApplicationConfig, ApplicationThemeOptions, HotkeyType, HotkeysConfig,
+    SupportedLanguage,
 };
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
@@ -37,12 +38,14 @@ use stohs_win32::uia::UiaCacheManager;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+    RegGetValueW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
     GetWindowLongPtrW, IsWindow, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassW, SetWindowLongPtrW, TranslateMessage, WM_APP, WM_HOTKEY, WNDCLASSW, WaitMessage,
+    RegisterClassW, SetWindowLongPtrW, TranslateMessage, WM_APP, WM_HOTKEY, WM_SETTINGCHANGE,
+    WM_THEMECHANGED, WNDCLASSW, WaitMessage,
 };
 use windows::core::PCWSTR;
 
@@ -77,10 +80,12 @@ struct ControllerState {
     pending_hotkeys: VecDeque<usize>,
     pending_tray: VecDeque<TrayClick>,
     pending_taskbar_recreate: bool,
+    pending_theme_change: bool,
 }
 
 struct SharedUiBridge {
     view: MainWindowView,
+    dark_theme: bool,
     pending_ui_cmds: Vec<UiCommand>,
     recording: Option<crate::recording::ActiveRecording>,
     exit_requested: bool,
@@ -94,13 +99,7 @@ struct MainEguiHost {
 
 impl EguiAppUi for MainEguiHost {
     fn render(&mut self, ui: &mut egui::Ui) {
-        let dark = self
-            .bridge
-            .borrow()
-            .view
-            .config
-            .theme_options
-            .use_dark_theme;
+        let dark = self.bridge.borrow().dark_theme;
         if dark != self.last_dark {
             apply_stohs_theme(ui.ctx(), dark);
             self.last_dark = dark;
@@ -315,6 +314,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         pending_hotkeys: VecDeque::new(),
         pending_tray: VecDeque::new(),
         pending_taskbar_recreate: false,
+        pending_theme_change: false,
     });
     // SAFETY: Attaches `ControllerState` exclusively to `ctrl_hwnd` on GUI thread.
     unsafe {
@@ -343,13 +343,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let initial_dark = app_cfg.theme_options.use_dark_theme;
+    let initial_dark = resolved_dark_theme(&app_cfg.theme_options);
     let initial_hide_to_tray = app_cfg.show_tray;
     let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
     initial_view.system_language = windows_ui_language();
 
     let bridge = Rc::new(RefCell::new(SharedUiBridge {
         view: initial_view,
+        dark_theme: initial_dark,
         pending_ui_cmds: Vec::new(),
         recording: None,
         exit_requested: false,
@@ -533,7 +534,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         // Drain controller events (`WM_HOTKEY`, tray clicks, TaskbarCreated)
-        let (hk_wparams, tray_events, taskbar_recreated) = drain_controller_events(ctrl_hwnd);
+        let (hk_wparams, tray_events, taskbar_recreated, theme_changed) =
+            drain_controller_events(ctrl_hwnd);
+        if theme_changed {
+            refresh_theme(bridge.as_ref(), &main_win);
+        }
         if taskbar_recreated {
             tray.on_taskbar_created();
         }
@@ -689,10 +694,7 @@ fn handle_cli_command(
         CliCommand::OpenImageEditor { file_path } => {
             let (dark, mut cfg) = {
                 let st = bridge.borrow();
-                (
-                    st.view.config.theme_options.use_dark_theme,
-                    st.view.config.clone(),
-                )
+                (st.dark_theme, st.view.config.clone())
             };
             open_standalone_editor(
                 file_path.as_deref().map_or(EditorSource::Empty, |path| {
@@ -1014,10 +1016,7 @@ fn handle_ui_command(
             };
             let (dark, mut cfg) = {
                 let st = bridge.borrow();
-                (
-                    st.view.config.theme_options.use_dark_theme,
-                    st.view.config.clone(),
-                )
+                (st.dark_theme, st.view.config.clone())
             };
             open_standalone_editor(source, ctrl_hwnd, dark, paths, &mut cfg);
             bridge.borrow_mut().view.config = cfg;
@@ -1088,9 +1087,7 @@ fn handle_ui_command(
         UiCommand::SetAutostart(enabled) if !paths.sandbox => {
             let _ = set_autostart(enabled, exe_path);
         }
-        UiCommand::UpdateTheme { dark } => {
-            main_win.set_dark_theme(dark);
-        }
+        UiCommand::UpdateTheme => refresh_theme(bridge.as_ref(), main_win),
         UiCommand::ToggleHotkeys | UiCommand::ReRegisterHotkeys | UiCommand::ResetHotkeys
             if !paths.sandbox =>
         {
@@ -1472,6 +1469,43 @@ fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, 
     st.view.monitors_menu = mons;
 }
 
+fn refresh_theme(bridge: &RefCell<SharedUiBridge>, main_window: &EguiD3D11Window) {
+    let dark = {
+        let mut shared = bridge.borrow_mut();
+        let dark = resolved_dark_theme(&shared.view.config.theme_options);
+        if dark == shared.dark_theme {
+            return;
+        }
+        shared.dark_theme = dark;
+        dark
+    };
+    main_window.set_dark_theme(dark);
+    main_window.request_repaint();
+}
+
+pub(crate) fn resolved_dark_theme(options: &ApplicationThemeOptions) -> bool {
+    use windows::core::w;
+
+    if !options.use_system_theme {
+        return options.resolve_dark(None);
+    }
+    let mut light = 1_u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: Query the user's OS color preference into a writable DWORD.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut light as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    options.resolve_dark(status.is_ok().then_some(light == 0))
+}
+
 fn windows_ui_language() -> SupportedLanguage {
     use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 
@@ -1518,18 +1552,19 @@ fn create_controller_window() -> Result<HWND, Box<dyn std::error::Error>> {
     Ok(hwnd)
 }
 
-fn drain_controller_events(hwnd: HWND) -> (Vec<usize>, Vec<TrayClick>, bool) {
+fn drain_controller_events(hwnd: HWND) -> (Vec<usize>, Vec<TrayClick>, bool, bool) {
     // SAFETY: Single GUI thread owns `ControllerState` inside `GWLP_USERDATA`.
     let sp = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ControllerState;
     if sp.is_null() {
-        return (Vec::new(), Vec::new(), false);
+        return (Vec::new(), Vec::new(), false, false);
     }
     // SAFETY: Exclusive GUI-thread access to controller queues.
     let st = unsafe { &mut *sp };
     let hk = st.pending_hotkeys.drain(..).collect();
     let tr = st.pending_tray.drain(..).collect();
     let tb = std::mem::take(&mut st.pending_taskbar_recreate);
-    (hk, tr, tb)
+    let theme = std::mem::take(&mut st.pending_theme_change);
+    (hk, tr, tb, theme)
 }
 
 unsafe extern "system" fn ctrl_wnd_proc(
@@ -1552,6 +1587,9 @@ unsafe extern "system" fn ctrl_wnd_proc(
         }
         // SAFETY: Single GUI thread owns `sp`.
         let st = unsafe { &mut *sp };
+        if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED) {
+            st.pending_theme_change = true;
+        }
         if msg == WM_HOTKEY {
             st.pending_hotkeys.push_back(wparam.0);
             return LRESULT(0);

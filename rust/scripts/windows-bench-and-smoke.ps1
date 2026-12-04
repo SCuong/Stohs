@@ -1260,6 +1260,51 @@ function Test-LocalizedNavigation {
     }
 }
 
+function Test-ThemeCompatibility {
+    $system = Get-ItemPropertyValue -LiteralPath 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue
+    $cases = @(
+        @{ Name='LegacyLight'; Fallback='StohsLight'; Follow=$false; Dark=$false },
+        @{ Name='LegacyDark'; Fallback='StohsDark'; Follow=$false; Dark=$true }
+    )
+    if ($null -ne $system) {
+        $cases += @{Name='System'; Fallback=$(if ($system -eq 0) { 'Light' } else { 'Dark' }); Follow=$true; Dark=($system -eq 0)}
+    } else {
+        Add-Check 'ThemeSystem' 'BLOCKED' 'The Windows runner has no explicit app theme preference'
+    }
+    foreach ($case in $cases) {
+        $stage = Join-Path $WorkRoot "Theme-$($case.Name)"
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $exe = Join-Path $stage 'Stohs.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $exe
+        New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+        $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
+        @{Language='English'; ShowStartScreen=$false; ThemeOptions=@{Theme=$case.Fallback; UseSystemTheme=$case.Follow}} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+        $process = Start-Process -FilePath $exe -ArgumentList '-NoHotkeys' -WorkingDirectory $stage -PassThru
+        try {
+            $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
+            if (-not $main) { throw "No main window for $($case.Name)" }
+            Start-Sleep -Milliseconds 400
+            $imagePath = Join-Path $OutDir "theme-$($case.Name).png"
+            $hwnd = [IntPtr]$main.Current.NativeWindowHandle
+            if (-not [StohsVerifyNative]::SaveWindowPng($hwnd, $imagePath)) { throw 'Could not capture the window theme' }
+            $bitmap = [Drawing.Bitmap]::new($imagePath)
+            try {
+                $pixel = $bitmap.GetPixel([int]($bitmap.Width * 0.78), [int]($bitmap.Height * 0.84))
+                $expected = if ($case.Dark) { 24 } else { 243 }
+                $match = [Math]::Abs([int]$pixel.R - $expected) -lt 12
+                Add-Check "Theme$($case.Name)" $(if ($match) { 'PASS' } else { 'FAIL' }) "CanvasSample=$pixel, ExpectedDark=$($case.Dark)"
+            } finally { $bitmap.Dispose() }
+        } finally {
+            if (-not $process.HasExited) {
+                $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+                $null = $stop.WaitForExit(3000)
+                if (-not $process.WaitForExit(3000)) { $process.Kill() }
+            }
+        }
+    }
+}
+
 function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')][string]$Name) {
     $recording = $Name -ne 'ScrollingCapture'
     $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
@@ -1473,6 +1518,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-LocalizedNavigation
     } catch {
         Add-Check 'LocalizedNavigation' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-ThemeCompatibility
+    } catch {
+        Add-Check 'ThemeCompatibility' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {

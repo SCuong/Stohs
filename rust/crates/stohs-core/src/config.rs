@@ -1477,13 +1477,39 @@ fn hotkey_json(entry: &HotkeySettings) -> CoreResult<Value> {
 #[serde(rename_all = "PascalCase", default)]
 pub struct ApplicationThemeOptions {
     pub use_dark_theme: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    pub use_system_theme: bool,
 }
 
 impl Default for ApplicationThemeOptions {
     fn default() -> Self {
         Self {
             use_dark_theme: true,
+            theme: None,
+            use_system_theme: false,
         }
+    }
+}
+
+impl ApplicationThemeOptions {
+    pub fn resolve_dark(&self, system_dark: Option<bool>) -> bool {
+        if self.use_system_theme
+            && let Some(dark) = system_dark
+        {
+            return dark;
+        }
+        self.theme
+            .as_deref()
+            .filter(|theme| !theme.trim().is_empty())
+            .map_or(self.use_dark_theme, |theme| {
+                !theme.to_ascii_lowercase().contains("light")
+            })
+    }
+
+    pub fn set_dark(&mut self, dark: bool) {
+        self.use_dark_theme = dark;
+        self.theme = Some(if dark { "Dark" } else { "Light" }.into());
     }
 }
 

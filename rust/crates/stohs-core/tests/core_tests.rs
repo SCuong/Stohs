@@ -1508,3 +1508,19 @@ fn retained_languages_roundtrip_and_use_the_original_catalog() {
         "Capture"
     );
 }
+
+#[test]
+fn legacy_theme_and_system_choice_resolve_without_overwriting_the_explicit_theme() {
+    use stohs_core::config::ApplicationThemeOptions;
+    let legacy_rust: ApplicationThemeOptions =
+        serde_json::from_str(r#"{"UseDarkTheme":false}"#).unwrap();
+    assert!(!legacy_rust.resolve_dark(None));
+    let mut legacy_csharp: ApplicationThemeOptions =
+        serde_json::from_str(r#"{"Theme":"StohsLight","UseSystemTheme":true}"#).unwrap();
+    assert!(legacy_csharp.resolve_dark(Some(true)));
+    assert!(!legacy_csharp.resolve_dark(Some(false)));
+    assert!(!legacy_csharp.resolve_dark(None));
+    assert_eq!(legacy_csharp.theme.as_deref(), Some("StohsLight"));
+    legacy_csharp.set_dark(true);
+    assert_eq!(legacy_csharp.theme.as_deref(), Some("Dark"));
+}

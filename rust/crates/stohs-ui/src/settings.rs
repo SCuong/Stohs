@@ -75,10 +75,26 @@ pub fn show_application_settings(
             .auto_shrink([false, false])
             .show(ui, |ui| match tab {
                 AppSettingsTab::General => {
-                    let mut dark = config.theme_options.use_dark_theme;
-                    if ui.checkbox(&mut dark, "Use dark theme").changed() {
-                        config.theme_options.use_dark_theme = dark;
-                        commands.push(UiCommand::UpdateTheme { dark });
+                    if ui
+                        .checkbox(
+                            &mut config.theme_options.use_system_theme,
+                            "Use system theme",
+                        )
+                        .changed()
+                    {
+                        commands.push(UiCommand::UpdateTheme);
+                        commands.push(UiCommand::SaveConfigs);
+                    }
+                    let mut dark = config.theme_options.resolve_dark(None);
+                    if ui
+                        .add_enabled(
+                            !config.theme_options.use_system_theme,
+                            egui::Checkbox::new(&mut dark, "Use dark theme"),
+                        )
+                        .changed()
+                    {
+                        config.theme_options.set_dark(dark);
+                        commands.push(UiCommand::UpdateTheme);
                         commands.push(UiCommand::SaveConfigs);
                     }
 

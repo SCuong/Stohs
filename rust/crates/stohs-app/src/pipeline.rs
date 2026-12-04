@@ -208,7 +208,7 @@ fn start_recording(
                     target,
                     env.controller_hwnd,
                     crate::app::WM_APP_MAIN_UI_WAKE,
-                    env.config.theme_options.use_dark_theme,
+                    crate::app::resolved_dark_theme(&env.config.theme_options),
                     effective.image_settings.file_exist_action,
                 )
             })();
@@ -253,7 +253,7 @@ fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
                 rgb[0], rgb[1], rgb[2], point.x, point.y
             ),
             thumbnail: None,
-            dark_theme: env.config.theme_options.use_dark_theme,
+            dark_theme: crate::app::resolved_dark_theme(&env.config.theme_options),
             settings: env.config.default_task_settings.general_settings.clone(),
         };
         let _ = env.toast.show(payload, |_| {});
@@ -415,7 +415,7 @@ fn process_captured_image(
             saved_name.clone(),
             image.clone(),
             env.is_default_task,
-            env.config.theme_options.use_dark_theme,
+            crate::app::resolved_dark_theme(&env.config.theme_options),
         ) {
             Some(ac_out) if ac_out.accepted => {
                 jobs = ac_out.selected_tasks.without_upload_tasks();
@@ -465,7 +465,7 @@ fn process_captured_image(
                 suppress_auto_copy,
             },
             env.controller_hwnd,
-            env.config.theme_options.use_dark_theme,
+            crate::app::resolved_dark_theme(&env.config.theme_options),
             &effective.tools_settings.image_editor_options,
         ) {
             Some(edited) => image = edited,
@@ -586,7 +586,7 @@ fn process_captured_image(
             title: title.to_string(),
             subtitle: sub,
             thumbnail: thumb_small,
-            dark_theme: env.config.theme_options.use_dark_theme,
+            dark_theme: crate::app::resolved_dark_theme(&env.config.theme_options),
             settings: notification,
         });
     }
