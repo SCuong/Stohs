@@ -920,6 +920,12 @@ impl MainWindowView {
                                 ui.make_persistent_id(("card_click", card_id)),
                                 Sense::click_and_drag(),
                             );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, &card.file_name)
+                            });
+                            ui.ctx().accesskit_node_builder(resp.id, |node| {
+                                node.set_author_id(format!("recent-capture-{card_id}"));
+                            });
                             if let Some(path) = file_path {
                                 resp.dnd_set_drag_payload(path.clone());
                             }

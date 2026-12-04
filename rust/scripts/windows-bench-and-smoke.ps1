@@ -2049,6 +2049,102 @@ function Test-LoggingPrivacy {
     }
 }
 
+function Test-GalleryCombine {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'GalleryCombine')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    '{"ShowStartScreen":false,"DefaultTaskSettings":{"AfterCaptureJob":"SaveImageToFile, CopyImageToClipboard","CaptureSettings":{"ShowCursor":false}}}' |
+        Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+    $fixture = [StohsVerifyViewport]::Launch($false)
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        if (-not $main) { throw 'The gallery fixture main window did not appear' }
+        $r = $fixture.Viewport
+        $folder = Join-Path $profile 'Screenshots'
+        $captures = @(@{X=30;Y=2;W=71;H=35}, @{X=150;Y=50;W=59;H=53})
+        $originals = @{}
+        for ($i = 0; $i -lt $captures.Count; $i++) {
+            $region = $captures[$i]
+            [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
+            if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) { throw 'Gallery capture fixture did not get focus' }
+            $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-RectangleRegion' -PassThru
+            $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
+            if (-not $overlay) { throw 'Gallery capture overlay did not open' }
+            $null = $request.WaitForExit(3000)
+            $x = $r.Left + $region.X
+            $y = $r.Top + $region.Y
+            [StohsVerifyNative]::DragRegion($x, $y, ($x + $region.W - 1), ($y + $region.H - 1))
+            $new = $null
+            for ($attempt = 0; $attempt -lt 40 -and -not $new; $attempt++) {
+                $new = Get-ChildItem -LiteralPath $folder -Filter '*.png' -File -Recurse -ErrorAction SilentlyContinue |
+                    Where-Object { -not $originals.ContainsKey($_.FullName) } | Select-Object -First 1
+                if (-not $new) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $new) { throw 'The gallery fixture did not save its source image' }
+            $originals[$new.FullName] = (Get-FileHash -LiteralPath $new.FullName).Hash
+        }
+        $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
+        [StohsVerifyNative]::SetForegroundWindow($mainHandle) | Out-Null
+        if ([StohsVerifyNative]::GetForegroundWindow() -ne $mainHandle) { throw 'The gallery did not regain fixture focus' }
+        $tree = [System.Windows.Automation.TreeScope]::Descendants
+        $firstId = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'recent-capture-1')
+        $secondId = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'recent-capture-2')
+        foreach ($horizontal in @($true, $false)) {
+            $first = $null; $second = $null
+            for ($attempt = 0; $attempt -lt 30 -and -not ($first -and $second); $attempt++) {
+                $first = $main.FindFirst($tree, $firstId)
+                $second = $main.FindFirst($tree, $secondId)
+                if (-not ($first -and $second)) { Start-Sleep -Milliseconds 100 }
+            }
+            $direction = if ($horizontal) { 'Horizontal' } else { 'Vertical' }
+            if (-not ($first -and $second)) {
+                Dump-UiaDescendants $main (Join-Path $OutDir 'gallery-cards.txt')
+                throw 'The two captured gallery cards are unavailable'
+            }
+            $from = $first.Current.BoundingRectangle
+            $to = $second.Current.BoundingRectangle
+            $fx = [int]($from.Left + $from.Width * 0.5)
+            $fy = [int]($from.Top + $from.Height * 0.45)
+            $tx = [int]($to.Left + $to.Width * $(if ($horizontal) { 0.75 } else { 0.25 }))
+            $ty = [int]($to.Top + $to.Height * 0.45)
+            $before = [StohsVerifyNative]::GetClipboardSequenceNumber()
+            [StohsVerifyNative]::DragRegion($fx, $fy, $tx, $ty)
+            for ($attempt = 0; $attempt -lt 35 -and [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before; $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ([StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before) { throw "Gallery $direction drag did not produce a new image" }
+            $joined = [System.Windows.Forms.Clipboard]::GetImage()
+            if (-not $joined) { throw 'The combined image was unavailable' }
+            try {
+                $validSize = if ($horizontal) { $joined.Width -eq 130 -and $joined.Height -eq 53 } else { $joined.Width -eq 71 -and $joined.Height -eq 88 }
+                $pixels = $false
+                if ($validSize) {
+                    $origin = $joined.GetPixel(1, 1)
+                    $other = if ($horizontal) { $joined.GetPixel(74, 1) } else { $joined.GetPixel(1, 38) }
+                    $pixels = $origin.ToArgb() -eq [Drawing.Color]::FromArgb(29, 37, 51).ToArgb() -and
+                        $other.ToArgb() -eq [Drawing.Color]::FromArgb(151, 199, 133).ToArgb()
+                }
+                Add-Check "GalleryCombine$direction" $(if ($validSize -and $pixels) { 'PASS' } else { 'FAIL' }) "Size=$($joined.Width)x$($joined.Height), OrderedSourcePixels=$pixels"
+                $joined.Save((Join-Path $OutDir "gallery-combine-$direction.png"), [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $joined.Dispose() }
+        }
+        $matches = @(foreach ($path in $originals.Keys) { if ((Get-FileHash -LiteralPath $path).Hash -eq $originals[$path]) { $path } }).Count
+        Add-Check 'GalleryCombineKeepsInputs' $(if ($matches -eq 2) { 'PASS' } else { 'FAIL' }) "UnchangedSources=$matches/2"
+    } finally {
+        $fixture.CloseFixture()
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-TrayExplorerRecovery {
     $taskbar = [StohsVerifyNative]::FindWindow('Shell_TrayWnd', $null)
     if ($taskbar -eq [IntPtr]::Zero) {
@@ -2417,6 +2513,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-LoggingPrivacy
     } catch {
         Add-Check 'LoggingPrivacy' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-GalleryCombine
+    } catch {
+        Add-Check 'GalleryCombine' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {
