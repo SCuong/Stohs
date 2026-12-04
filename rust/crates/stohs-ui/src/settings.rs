@@ -5,6 +5,7 @@ use stohs_core::config::{
     ApplicationConfig, BmpBitDepth, ContentAlignment, FileExistAction, HotkeyType, ImageFormat,
     PngBitDepth, SupportedLanguage, TaskSettings, ToastClickAction,
 };
+use stohs_core::i18n::{LANGUAGES, configured_language, translate};
 use stohs_core::name_parser::{NameContext, format_file_name};
 
 use crate::actions::UiCommand;
@@ -34,16 +35,25 @@ pub enum TaskSettingsTab {
 pub fn show_application_settings(
     ui: &mut Ui,
     config: &mut ApplicationConfig,
+    system_language: SupportedLanguage,
     tab: &mut AppSettingsTab,
     autostart_enabled: &mut bool,
     commands: &mut Vec<UiCommand>,
 ) -> bool {
     let tokens = ThemeTokens::for_ui(ui);
     let mut close = false;
+    let language = configured_language(config.language, system_language);
 
     section_card_frame(ui).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.heading("Application settings");
+            ui.heading(
+                translate(
+                    language,
+                    "MainMenuBuilder_ApplicationSettings",
+                    "Application settings",
+                )
+                .trim_end_matches(['.', '…']),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if primary_button(ui, "Done").clicked() {
                     commands.push(UiCommand::SaveConfigs);
@@ -72,25 +82,31 @@ pub fn show_application_settings(
                         commands.push(UiCommand::SaveConfigs);
                     }
 
-                    ComboBox::from_label("Language")
-                        .selected_text(format!("{:?}", config.language))
+                    let previous = config.language;
+                    let display = LANGUAGES
+                        .iter()
+                        .find(|(language, _, _)| *language == previous)
+                        .map_or("Automatic", |(_, _, name)| *name);
+                    ComboBox::from_id_salt("stohs_display_language")
+                        .selected_text(display)
                         .show_ui(ui, |ui| {
                             ui.selectable_value(
                                 &mut config.language,
                                 SupportedLanguage::Automatic,
                                 "Automatic",
                             );
-                            ui.selectable_value(
-                                &mut config.language,
-                                SupportedLanguage::English,
-                                "English",
-                            );
-                            ui.selectable_value(
-                                &mut config.language,
-                                SupportedLanguage::Vietnamese,
-                                "Vietnamese",
-                            );
+                            for &(language, _, name) in LANGUAGES {
+                                ui.selectable_value(&mut config.language, language, name);
+                            }
                         });
+                    ui.label(translate(
+                        language,
+                        "ApplicationSettingsWindow_LanguageLabel",
+                        "Language",
+                    ));
+                    if config.language != previous {
+                        commands.push(UiCommand::SaveConfigs);
+                    }
 
                     if ui
                         .checkbox(autostart_enabled, "Run Stohs when Windows starts")

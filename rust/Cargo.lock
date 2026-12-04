@@ -1616,6 +1616,7 @@ dependencies = [
  "jpeg-encoder",
  "png",
  "proptest",
+ "roxmltree",
  "rusqlite",
  "serde",
  "serde_json",

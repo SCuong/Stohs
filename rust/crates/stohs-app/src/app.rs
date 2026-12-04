@@ -9,7 +9,9 @@ use std::time::Instant;
 
 use chrono::Local;
 use stohs_core::cli::{CliCommand, CliOptions};
-use stohs_core::config::{AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig};
+use stohs_core::config::{
+    AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig, SupportedLanguage,
+};
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
 use stohs_core::image_io::{RgbaImage, decode_image_file};
@@ -343,7 +345,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let initial_dark = app_cfg.theme_options.use_dark_theme;
     let initial_hide_to_tray = app_cfg.show_tray;
-    let initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
+    let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
+    initial_view.system_language = windows_ui_language();
 
     let bridge = Rc::new(RefCell::new(SharedUiBridge {
         view: initial_view,
@@ -1467,6 +1470,17 @@ fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, 
     let mut st = bridge.borrow_mut();
     st.view.windows_menu = wins;
     st.view.monitors_menu = mons;
+}
+
+fn windows_ui_language() -> SupportedLanguage {
+    use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+
+    let mut name = [0_u16; 85];
+    // SAFETY: Reads the user's Windows UI language into a writable UTF-16 buffer.
+    let count =
+        unsafe { LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), Some(&mut name), 0) };
+    let length = count.saturating_sub(1).max(0) as usize;
+    stohs_core::i18n::system_language(&String::from_utf16_lossy(&name[..length]))
 }
 
 fn create_controller_window() -> Result<HWND, Box<dyn std::error::Error>> {

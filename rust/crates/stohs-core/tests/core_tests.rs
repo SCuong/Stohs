@@ -14,6 +14,7 @@ use stohs_core::config::{
 };
 use stohs_core::history::{HistoryItem, HistoryStore};
 use stohs_core::i18n::Locale;
+use stohs_core::i18n::{configured_language, system_language, translate};
 use stohs_core::image_io::{
     MAX_IMAGE_DIM, PixelRect, RgbaImage, decode_png, encode_bmp, encode_jpeg, encode_png,
     encode_with_settings, generate_thumbnail,
@@ -1475,4 +1476,35 @@ fn combines_captures_in_both_directions_without_modifying_sources() {
     assert_eq!(&vertical.pixels[20..24], &[255, 0, 0, 255]);
     assert_eq!(&first.pixels[..4], &[255, 0, 0, 255]);
     assert_eq!(&second.pixels[..4], &[0, 255, 0, 128]);
+}
+
+#[test]
+fn retained_languages_roundtrip_and_use_the_original_catalog() {
+    assert_eq!(
+        serde_json::from_str::<SupportedLanguage>(r#""German""#).unwrap(),
+        SupportedLanguage::German
+    );
+    assert_eq!(system_language("es-MX"), SupportedLanguage::MexicanSpanish);
+    assert_eq!(system_language("de-AT"), SupportedLanguage::German);
+    assert_eq!(
+        system_language("zh-HK"),
+        SupportedLanguage::TraditionalChinese
+    );
+    let language = configured_language(SupportedLanguage::Automatic, system_language("vi-VN"));
+    assert_eq!(
+        translate(language, "MainMenuBuilder_Capture", "Capture"),
+        "Chụp"
+    );
+    assert_eq!(
+        translate(
+            SupportedLanguage::German,
+            "MainMenuBuilder_Capture",
+            "Capture"
+        ),
+        "Aufnahme"
+    );
+    assert_eq!(
+        translate(SupportedLanguage::French, "Missing label", "Capture"),
+        "Capture"
+    );
 }

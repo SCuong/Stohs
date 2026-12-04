@@ -26,5 +26,8 @@ zip = { version = "9.9", optional = true, default-features = false, features = [
 tempfile.workspace = true
 thiserror.workspace = true
 
+[build-dependencies]
+roxmltree = "0.21"
+
 [dev-dependencies]
 proptest.workspace = true

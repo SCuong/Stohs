@@ -1,0 +1,61 @@
+//! Use the existing, licensed application translations for labels shared with C#.
+use std::env;
+use std::fmt::Write as _;
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = env::var("CARGO_MANIFEST_DIR")?;
+    let resources = PathBuf::from(manifest).join("../../../Stohs/Localization");
+    let output = PathBuf::from(env::var("OUT_DIR")?).join("stohs_translations.rs");
+    println!("cargo:rerun-if-changed={}", resources.display());
+    let mut paths = fs::read_dir(&resources)?.collect::<io::Result<Vec<_>>>()?;
+    paths.sort_unstable_by_key(|entry| entry.file_name());
+
+    let mut catalog = String::from("static TRANSLATIONS: &[(&str, &[(&str, &str)])] = &[\n");
+    for entry in paths {
+        let name = entry.file_name();
+        let Some(locale) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("Strings."))
+            .and_then(|name| name.strip_suffix(".resx"))
+        else {
+            continue;
+        };
+        let xml = fs::read_to_string(entry.path())?;
+        let doc = roxmltree::Document::parse(&xml)?;
+        writeln!(catalog, "    ({locale:?}, &[")?;
+        let mut strings = doc
+            .root_element()
+            .children()
+            .filter(|node| node.has_tag_name("data"))
+            .filter_map(|node| {
+                let name = node.attribute("name")?;
+                let value = node
+                    .children()
+                    .find(|child| child.has_tag_name("value"))?
+                    .text()?;
+                (used_key(name) && !value.trim().is_empty()).then_some((name, value))
+            })
+            .collect::<Vec<_>>();
+        strings.sort_unstable_by_key(|&(name, _)| name);
+        for (name, value) in strings {
+            writeln!(catalog, "        ({name:?}, {value:?}),")?;
+        }
+        writeln!(catalog, "    ]),")?;
+    }
+    catalog.push_str("];\n");
+    fs::write(output, catalog)?;
+    Ok(())
+}
+
+fn used_key(key: &str) -> bool {
+    key.starts_with("MainMenuBuilder_")
+        || matches!(
+            key,
+            "ApplicationSettingsWindow_LanguageLabel"
+                | "MainWindow_StohsHotkeys"
+                | "TaskSettingsWindow_ScreenshotDelaySeconds"
+        )
+}

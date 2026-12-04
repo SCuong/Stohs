@@ -6,8 +6,11 @@ use std::sync::Arc;
 use egui::{
     Color32, CornerRadius, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui,
 };
-use stohs_core::config::{AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig};
+use stohs_core::config::{
+    AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig, SupportedLanguage,
+};
 use stohs_core::history::HistoryItem;
+use stohs_core::i18n::{configured_language, translate};
 
 use crate::about::show_about_panel;
 use crate::actions::{
@@ -33,6 +36,7 @@ enum NavFlyout {
 /// Pure stateful view model & renderer for the Stohs Main Window.
 pub struct MainWindowView {
     pub config: ApplicationConfig,
+    pub system_language: SupportedLanguage,
     pub hotkeys: HotkeysConfig,
     pub autostart_enabled: bool,
     pub recording_active: bool,
@@ -56,6 +60,7 @@ impl MainWindowView {
     pub fn new(config: ApplicationConfig, hotkeys: HotkeysConfig, autostart_enabled: bool) -> Self {
         Self {
             config,
+            system_language: SupportedLanguage::English,
             hotkeys,
             autostart_enabled,
             recording_active: false,
@@ -100,6 +105,8 @@ impl MainWindowView {
     }
 
     pub fn render(&mut self, ui: &mut Ui) {
+        let language = configured_language(self.config.language, self.system_language);
+        let label = |key, english| translate(language, key, english).trim_end_matches(['.', '…']);
         let tokens = ThemeTokens::for_ui(ui);
 
         // 1. Simplified 9-item left navigation (`MainMenuBuilder.BuildNavigation`)
@@ -134,7 +141,8 @@ impl MainWindowView {
                     if nav_button(
                         ui,
                         UiIcon::Capture,
-                        "Capture",
+                        "MainMenuBuilder_Capture",
+                        label("MainMenuBuilder_Capture", "Capture"),
                         self.flyout == NavFlyout::Capture,
                     )
                     .clicked()
@@ -151,7 +159,8 @@ impl MainWindowView {
                     if nav_button(
                         ui,
                         UiIcon::AfterCapture,
-                        "After capture tasks",
+                        "MainMenuBuilder_AfterCaptureTasks",
+                        label("MainMenuBuilder_AfterCaptureTasks", "After capture tasks"),
                         self.flyout == NavFlyout::AfterCapture,
                     )
                     .clicked()
@@ -164,8 +173,14 @@ impl MainWindowView {
                         };
                     }
                     // 3. Tools
-                    if nav_button(ui, UiIcon::Tools, "Tools", self.flyout == NavFlyout::Tools)
-                        .clicked()
+                    if nav_button(
+                        ui,
+                        UiIcon::Tools,
+                        "MainMenuBuilder_Tools",
+                        label("MainMenuBuilder_Tools", "Tools"),
+                        self.flyout == NavFlyout::Tools,
+                    )
+                    .clicked()
                     {
                         self.flyout = if self.flyout == NavFlyout::Tools {
                             NavFlyout::None
@@ -178,7 +193,8 @@ impl MainWindowView {
                     if nav_button(
                         ui,
                         UiIcon::History,
-                        "History",
+                        "MainMenuBuilder_History",
+                        label("MainMenuBuilder_History", "History"),
                         self.active_dialog == MainWindowDialog::History,
                     )
                     .clicked()
@@ -188,7 +204,15 @@ impl MainWindowView {
                         self.commands.push(UiCommand::RefreshHistory);
                     }
                     // 5. Screenshots folder
-                    if nav_button(ui, UiIcon::Folder, "Screenshots folder", false).clicked() {
+                    if nav_button(
+                        ui,
+                        UiIcon::Folder,
+                        "MainMenuBuilder_ScreenshotsFolder",
+                        label("MainMenuBuilder_ScreenshotsFolder", "Screenshots folder"),
+                        false,
+                    )
+                    .clicked()
+                    {
                         self.flyout = NavFlyout::None;
                         self.commands.push(UiCommand::OpenScreenshotsFolder);
                     }
@@ -199,7 +223,11 @@ impl MainWindowView {
                     if nav_button(
                         ui,
                         UiIcon::AppSettings,
-                        "Application settings",
+                        "MainMenuBuilder_ApplicationSettings",
+                        label(
+                            "MainMenuBuilder_ApplicationSettings",
+                            "Application settings",
+                        ),
                         self.active_dialog == MainWindowDialog::ApplicationSettings,
                     )
                     .clicked()
@@ -211,7 +239,8 @@ impl MainWindowView {
                     if nav_button(
                         ui,
                         UiIcon::TaskSettings,
-                        "Task settings",
+                        "MainMenuBuilder_TaskSettings",
+                        label("MainMenuBuilder_TaskSettings", "Task settings"),
                         self.active_dialog == MainWindowDialog::TaskSettings,
                     )
                     .clicked()
@@ -223,7 +252,8 @@ impl MainWindowView {
                     if nav_button(
                         ui,
                         UiIcon::Hotkeys,
-                        "Hotkey settings",
+                        "MainMenuBuilder_HotkeySettings",
+                        label("MainMenuBuilder_HotkeySettings", "Hotkey settings"),
                         self.active_dialog == MainWindowDialog::HotkeySettings,
                     )
                     .clicked()
@@ -238,7 +268,8 @@ impl MainWindowView {
                     if nav_button(
                         ui,
                         UiIcon::About,
-                        "About",
+                        "MainMenuBuilder_About",
+                        label("MainMenuBuilder_About", "About"),
                         self.active_dialog == MainWindowDialog::About,
                     )
                     .clicked()
@@ -274,6 +305,7 @@ impl MainWindowView {
                     if show_application_settings(
                         ui,
                         &mut self.config,
+                        self.system_language,
                         &mut self.app_settings_tab,
                         &mut self.autostart_enabled,
                         &mut self.commands,
@@ -354,11 +386,11 @@ impl MainWindowView {
             if self.flyout != NavFlyout::Capture {
                 section_card_frame(ui).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Capture").strong());
+                        ui.label(RichText::new(label("MainMenuBuilder_Capture", "Capture")).strong());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let cursor_on =
                                 &mut self.config.default_task_settings.capture_settings.show_cursor;
-                            if ui.checkbox(cursor_on, "Cursor").changed() {
+                            if ui.checkbox(cursor_on, label("MainMenuBuilder_ShowCursor", "Cursor")).changed() {
                                 self.commands.push(UiCommand::SaveConfigs);
                             }
                         });
@@ -369,7 +401,7 @@ impl MainWindowView {
                         if icon_button(
                             ui,
                             UiIcon::Region,
-                            "Region",
+                            label("MainMenuBuilder_Region", "Region"),
                             None,
                             30.0,
                             tokens.accent,
@@ -381,16 +413,16 @@ impl MainWindowView {
                         {
                             self.commands.push(UiCommand::CaptureRegion);
                         }
-                        if secondary_capture_button(ui, UiIcon::Window, "Window").clicked() {
+                        if secondary_capture_button(ui, UiIcon::Window, label("MainMenuBuilder_Window", "Window")).clicked() {
                             self.flyout = NavFlyout::Capture;
                             self.commands.push(UiCommand::RefreshCaptureTargets);
                         }
-                        if secondary_capture_button(ui, UiIcon::Monitor, "Monitor").clicked() {
+                        if secondary_capture_button(ui, UiIcon::Monitor, label("MainMenuBuilder_Monitor", "Monitor")).clicked() {
                             self.commands.push(UiCommand::CaptureMonitor {
                                 monitor_index: None,
                             });
                         }
-                        if secondary_capture_button(ui, UiIcon::Record, "Screen recording")
+                        if secondary_capture_button(ui, UiIcon::Record, label("MainMenuBuilder_ScreenRecording", "Screen recording"))
                             .clicked()
                         {
                             self.commands.push(UiCommand::StartScreenRecording);
@@ -409,7 +441,7 @@ impl MainWindowView {
                 // Empty state: Stohs hotkeys panel listing only allowed active shortcuts
                 section_card_frame(ui).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    ui.heading("Stohs hotkeys");
+                    ui.heading(label("MainWindow_StohsHotkeys", "Stohs hotkeys"));
                     ui.add_space(4.0);
                     ui.colored_label(
                         tokens.text_secondary,
@@ -449,9 +481,18 @@ impl MainWindowView {
     }
 
     fn render_capture_flyout(&mut self, ui: &mut Ui) {
+        let language = configured_language(self.config.language, self.system_language);
+        let label = |key, english| translate(language, key, english);
+
         section_card_frame(ui).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Capture menu").strong());
+                ui.label(
+                    RichText::new(
+                        label("MainMenuBuilder_Capture", "Capture menu")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("Close").clicked() {
                         self.flyout = NavFlyout::None;
@@ -460,50 +501,82 @@ impl MainWindowView {
             });
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                if primary_button(ui, "Region capture").clicked() {
+                if primary_button(
+                    ui,
+                    label("MainMenuBuilder_Region", "Region capture").trim_end_matches(['.', '…']),
+                )
+                .clicked()
+                {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::CaptureRegion);
                 }
-                ui.menu_button("Window list", |ui| {
-                    if self.windows_menu.is_empty() {
-                        ui.label("No windows available");
-                    }
-                    for w in &self.windows_menu {
-                        if ui.button(&w.title).clicked() {
-                            ui.close();
-                            self.flyout = NavFlyout::None;
-                            self.commands
-                                .push(UiCommand::CaptureWindow { hwnd: w.hwnd });
+                ui.menu_button(
+                    label("MainMenuBuilder_Window", "Window list").trim_end_matches(['.', '…']),
+                    |ui| {
+                        if self.windows_menu.is_empty() {
+                            ui.label("No windows available");
                         }
-                    }
-                });
-                ui.menu_button("Monitor list", |ui| {
-                    if ui.button("Monitor at cursor").clicked() {
-                        ui.close();
-                        self.flyout = NavFlyout::None;
-                        self.commands.push(UiCommand::CaptureMonitor {
-                            monitor_index: None,
-                        });
-                    }
-                    for m in &self.monitors_menu {
-                        if ui.button(&m.label).clicked() {
+                        for w in &self.windows_menu {
+                            if ui.button(&w.title).clicked() {
+                                ui.close();
+                                self.flyout = NavFlyout::None;
+                                self.commands
+                                    .push(UiCommand::CaptureWindow { hwnd: w.hwnd });
+                            }
+                        }
+                    },
+                );
+                ui.menu_button(
+                    label("MainMenuBuilder_Monitor", "Monitor list").trim_end_matches(['.', '…']),
+                    |ui| {
+                        if ui.button("Monitor at cursor").clicked() {
                             ui.close();
                             self.flyout = NavFlyout::None;
                             self.commands.push(UiCommand::CaptureMonitor {
-                                monitor_index: Some(m.index),
+                                monitor_index: None,
                             });
                         }
-                    }
-                });
-                if ui.button("Screen recording...").clicked() {
+                        for m in &self.monitors_menu {
+                            if ui.button(&m.label).clicked() {
+                                ui.close();
+                                self.flyout = NavFlyout::None;
+                                self.commands.push(UiCommand::CaptureMonitor {
+                                    monitor_index: Some(m.index),
+                                });
+                            }
+                        }
+                    },
+                );
+                if ui
+                    .button(
+                        label("MainMenuBuilder_ScreenRecording", "Screen recording...")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .clicked()
+                {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::StartScreenRecording);
                 }
-                if ui.button("Screen recording (GIF)...").clicked() {
+                if ui
+                    .button(
+                        label(
+                            "MainMenuBuilder_ScreenRecordingGif",
+                            "Screen recording (GIF)...",
+                        )
+                        .trim_end_matches(['.', '…']),
+                    )
+                    .clicked()
+                {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::StartScreenRecordingGif);
                 }
-                if ui.button("Scrolling capture").clicked() {
+                if ui
+                    .button(
+                        label("MainMenuBuilder_ScrollingCapture", "Scrolling capture")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .clicked()
+                {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::ScrollingCapture);
                 }
@@ -517,14 +590,17 @@ impl MainWindowView {
                             .default_task_settings
                             .capture_settings
                             .show_cursor,
-                        "Show cursor",
+                        label("MainMenuBuilder_ShowCursor", "Show cursor"),
                     )
                     .changed()
                 {
                     self.commands.push(UiCommand::SaveConfigs);
                 }
                 ui.separator();
-                let delay_lbl = ui.label("Screenshot delay (s):");
+                let delay_lbl = ui.label(label(
+                    "TaskSettingsWindow_ScreenshotDelaySeconds",
+                    "Screenshot delay (s):",
+                ));
                 if ui
                     .add(
                         egui::DragValue::new(
@@ -547,9 +623,18 @@ impl MainWindowView {
     }
 
     fn render_after_capture_flyout(&mut self, ui: &mut Ui) {
+        let language = configured_language(self.config.language, self.system_language);
+        let label = |key, english| translate(language, key, english);
+
         section_card_frame(ui).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("After capture tasks").strong());
+                ui.label(
+                    RichText::new(
+                        label("MainMenuBuilder_AfterCaptureTasks", "After capture tasks")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("Close").clicked() {
                         self.flyout = NavFlyout::None;
@@ -578,9 +663,17 @@ impl MainWindowView {
     }
 
     fn render_tools_flyout(&mut self, ui: &mut Ui) {
+        let language = configured_language(self.config.language, self.system_language);
+        let label = |key, english| translate(language, key, english);
+
         section_card_frame(ui).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Tools").strong());
+                ui.label(
+                    RichText::new(
+                        label("MainMenuBuilder_Tools", "Tools").trim_end_matches(['.', '…']),
+                    )
+                    .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("Close").clicked() {
                         self.flyout = NavFlyout::None;
@@ -589,7 +682,13 @@ impl MainWindowView {
             });
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Image editor").clicked() {
+                if ui
+                    .button(
+                        label("MainMenuBuilder_ImageEditor", "Image editor")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .clicked()
+                {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::OpenImageEditorEmpty);
                 }
@@ -597,11 +696,23 @@ impl MainWindowView {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::OpenImageEditorClipboard);
                 }
-                if ui.button("Screen color picker").clicked() {
+                if ui
+                    .button(
+                        label("MainMenuBuilder_ScreenColorPicker", "Screen color picker")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .clicked()
+                {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::OpenScreenColorPicker);
                 }
-                if ui.button("Color picker").clicked() {
+                if ui
+                    .button(
+                        label("MainMenuBuilder_ColorPicker", "Color picker")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .clicked()
+                {
                     self.flyout = NavFlyout::None;
                     self.active_dialog = MainWindowDialog::ColorPicker;
                 }
@@ -901,7 +1012,7 @@ impl MainWindowView {
     }
 }
 
-fn nav_button(ui: &mut Ui, icon: UiIcon, label: &str, selected: bool) -> egui::Response {
+fn nav_button(ui: &mut Ui, icon: UiIcon, id: &str, label: &str, selected: bool) -> egui::Response {
     let tokens = ThemeTokens::for_ui(ui);
     let fill = if selected {
         tokens.accent
@@ -913,17 +1024,25 @@ fn nav_button(ui: &mut Ui, icon: UiIcon, label: &str, selected: bool) -> egui::R
     } else {
         tokens.text_primary
     };
-    icon_button(
-        ui,
-        icon,
-        label,
-        Some(ui.available_width()),
-        32.0,
-        fill,
-        text_col,
-        Stroke::NONE,
-        false,
-    )
+    let response = ui
+        .push_id(id, |ui| {
+            icon_button(
+                ui,
+                icon,
+                label,
+                Some(ui.available_width()),
+                32.0,
+                fill,
+                text_col,
+                Stroke::NONE,
+                false,
+            )
+        })
+        .inner;
+    let _ = ui
+        .ctx()
+        .accesskit_node_builder(response.id, |node| node.set_author_id(id));
+    response
 }
 
 fn secondary_capture_button(ui: &mut Ui, icon: UiIcon, label: &str) -> egui::Response {

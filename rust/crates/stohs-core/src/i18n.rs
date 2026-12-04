@@ -2,6 +2,85 @@
 
 use crate::config::SupportedLanguage;
 
+include!(concat!(env!("OUT_DIR"), "/stohs_translations.rs"));
+
+use SupportedLanguage as Lang;
+
+pub const LANGUAGES: &[(Lang, &str, &str)] = &[
+    (Lang::Arabic, "ar-YE", "العربية"),
+    (Lang::Czech, "cs-CZ", "Čeština"),
+    (Lang::Danish, "da-DK", "Dansk"),
+    (Lang::Dutch, "nl-NL", "Nederlands"),
+    (Lang::English, "en-US", "English"),
+    (Lang::French, "fr-FR", "Français"),
+    (Lang::German, "de-DE", "Deutsch"),
+    (Lang::Hebrew, "he-IL", "עברית"),
+    (Lang::Hindi, "hi-IN", "हिन्दी"),
+    (Lang::Hungarian, "hu-HU", "Magyar"),
+    (Lang::Indonesian, "id-ID", "Bahasa Indonesia"),
+    (Lang::Italian, "it-IT", "Italiano"),
+    (Lang::Japanese, "ja-JP", "日本語"),
+    (Lang::Korean, "ko-KR", "한국어"),
+    (Lang::MexicanSpanish, "es-MX", "Español (México)"),
+    (Lang::Persian, "fa-IR", "فارسی"),
+    (Lang::Polish, "pl-PL", "Polski"),
+    (Lang::Portuguese, "pt-PT", "Português"),
+    (Lang::PortugueseBrazil, "pt-BR", "Português (Brasil)"),
+    (Lang::Romanian, "ro-RO", "Română"),
+    (Lang::Russian, "ru-RU", "Русский"),
+    (Lang::SimplifiedChinese, "zh-CN", "简体中文"),
+    (Lang::Spanish, "es-ES", "Español"),
+    (Lang::Swedish, "sv-SE", "Svenska"),
+    (Lang::Thai, "th-TH", "ไทย"),
+    (Lang::TraditionalChinese, "zh-TW", "繁體中文"),
+    (Lang::Turkish, "tr-TR", "Türkçe"),
+    (Lang::Ukrainian, "uk-UA", "Українська"),
+    (Lang::Vietnamese, "vi-VN", "Tiếng Việt"),
+];
+
+pub fn system_language(locale: &str) -> Lang {
+    if let Some(&(language, _, _)) = LANGUAGES
+        .iter()
+        .find(|&(_, code, _)| code.eq_ignore_ascii_case(locale))
+    {
+        return language;
+    }
+    let neutral = locale.split('-').next().unwrap_or_default();
+    match neutral {
+        "es" => Lang::Spanish,
+        "zh" if locale == "zh-HK" || locale.starts_with("zh-Hant") => Lang::TraditionalChinese,
+        _ => LANGUAGES
+            .iter()
+            .find(|&(_, code, _)| code.split('-').next() == Some(neutral))
+            .map_or(Lang::English, |&(language, _, _)| language),
+    }
+}
+
+pub fn configured_language(setting: Lang, system: Lang) -> Lang {
+    if setting == Lang::Automatic {
+        system
+    } else {
+        setting
+    }
+}
+
+pub fn translate(language: Lang, resource: &str, english: &'static str) -> &'static str {
+    let Some(&(_, code, _)) = LANGUAGES.iter().find(|&&(value, _, _)| value == language) else {
+        return english;
+    };
+    let neutral = code.split('-').next().unwrap_or(code);
+    [code, neutral]
+        .into_iter()
+        .filter_map(|locale| TRANSLATIONS.iter().find(|&&(code, _)| code == locale))
+        .find_map(|&(_, strings)| {
+            strings
+                .binary_search_by_key(&resource, |&(key, _)| key)
+                .ok()
+                .map(|index| strings[index].1)
+        })
+        .unwrap_or(english)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Locale {
     English,

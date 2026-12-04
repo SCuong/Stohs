@@ -1219,6 +1219,47 @@ function Test-EditorCutOutAndClose {
     }
 }
 
+function Test-LocalizedNavigation {
+    $repo = Join-Path $PSScriptRoot '../..'
+    foreach ($case in @(@('Vietnamese','vi-VN'), @('German','de'))) {
+        $language = $case[0]
+        $resource = Join-Path $repo "Stohs/Localization/Strings.$($case[1]).resx"
+        [xml]$xml = [IO.File]::ReadAllText($resource)
+        $expected = $xml.root.data | Where-Object name -eq 'MainMenuBuilder_Capture' | Select-Object -ExpandProperty value
+        if (-not $expected) { throw "Missing C# Capture resource for $language" }
+        $stage = Join-Path $WorkRoot "Locale-$language"
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $exe = Join-Path $stage 'Stohs.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $exe
+        New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+        $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
+        @{Language=$language;ShowStartScreen=$false} | ConvertTo-Json |
+            Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+        $process = Start-Process -FilePath $exe -ArgumentList '-NoHotkeys' -WorkingDirectory $stage -PassThru
+        try {
+            $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
+            if (-not $main) { throw "No main window for $language" }
+            $id = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'MainMenuBuilder_Capture')
+            $capture = $null
+            for ($attempt = 0; $attempt -lt 40 -and -not $capture; $attempt++) {
+                $capture = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $id)
+                if (-not $capture) { Start-Sleep -Milliseconds 100 }
+            }
+            $match = $capture -and $capture.Current.Name -ceq $expected
+            Dump-UiaDescendants $main (Join-Path $OutDir "locale-$language.txt")
+            [StohsVerifyNative]::SaveWindowPng([IntPtr]$main.Current.NativeWindowHandle, (Join-Path $OutDir "locale-$language.png")) | Out-Null
+            Add-Check "LocalizedNavigation$language" $(if ($match) { 'PASS' } else { 'FAIL' }) "StableAutomationId=$([bool]$capture), MatchesCSharpLabel=$match"
+        } finally {
+            if (-not $process.HasExited) {
+                $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+                $null = $stop.WaitForExit(3000)
+                if (-not $process.WaitForExit(3000)) { $process.Kill() }
+            }
+        }
+    }
+}
+
 function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')][string]$Name) {
     $recording = $Name -ne 'ScrollingCapture'
     $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
@@ -1427,6 +1468,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-EditorInsertImage
     } catch {
         Add-Check 'EditorInsertVerification' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-LocalizedNavigation
+    } catch {
+        Add-Check 'LocalizedNavigation' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {
