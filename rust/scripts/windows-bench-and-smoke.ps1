@@ -1173,21 +1173,25 @@ function Test-EditorCutOutAndClose {
             $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 10000
             if (-not $editor) { throw 'No editor for the indexed fixture' }
             $hwnd = [IntPtr]$editor.Current.NativeWindowHandle
-            $condition = [System.Windows.Automation.PropertyCondition]::new(
-                [System.Windows.Automation.AutomationElement]::NameProperty, 'Image canvas')
-            $canvas = $null
-            for ($attempt = 0; $attempt -lt 30 -and -not $canvas; $attempt++) {
-                $canvas = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-                if (-not $canvas) { Start-Sleep -Milliseconds 100 }
-            }
-            if (-not $canvas) { throw 'Image canvas missing from UIA' }
-            $rect = $canvas.Current.BoundingRectangle
-            $cx = [int][Math]::Round($rect.Left + $rect.Width / 2)
-            $cy = [int][Math]::Round($rect.Top + $rect.Height / 2)
             [StohsVerifyNative]::SetForegroundWindow($hwnd) | Out-Null
             if ([StohsVerifyNative]::GetForegroundWindow() -ne $hwnd) { throw 'The editor did not acquire fixture focus' }
             [System.Windows.Forms.SendKeys]::SendWait('u')
-            Start-Sleep -Milliseconds 150
+            $condition = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Image canvas')
+            $previousRect = [Windows.Rect]::Empty
+            $stableReads = 0
+            for ($attempt = 0; $attempt -lt 30 -and $stableReads -lt 3; $attempt++) {
+                Start-Sleep -Milliseconds 125
+                $canvas = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+                if (-not $canvas) { continue }
+                $rect = $canvas.Current.BoundingRectangle
+                if (-not $rect.IsEmpty -and $rect -eq $previousRect) { $stableReads++ } else { $stableReads = 0 }
+                $previousRect = $rect
+            }
+            if ($stableReads -lt 3) { throw 'Image canvas did not settle after selecting Cut Out' }
+            $cx = [int][Math]::Round($rect.Left + $rect.Width / 2)
+            $cy = [int][Math]::Round($rect.Top + $rect.Height / 2)
+            Dump-UiaDescendants $editor (Join-Path $OutDir "editor-cut-canvas-$direction.txt")
             if ($columns) {
                 [StohsVerifyNative]::DragRegion(($cx - 10), ($cy - 2), ($cx + 10), ($cy + 2))
                 $expectedWidth = 108; $expectedHeight = 112
@@ -1200,7 +1204,7 @@ function Test-EditorCutOutAndClose {
                 $pixel = if ($columns) { $edited.GetPixel(56, 20) } else { $edited.GetPixel(20, 48) }
                 $matches = if ($columns) { $pixel.R -eq 76 -and $pixel.G -eq 20 } else { $pixel.R -eq 20 -and $pixel.G -eq 68 }
                 $passed = $edited.Width -eq $expectedWidth -and $edited.Height -eq $expectedHeight -and $matches -and $pixel.A -eq 255
-                Add-Check "EditorCutOut$direction" $(if ($passed) { 'PASS' } else { 'FAIL' }) "Output=$($edited.Width)x$($edited.Height), expected $expectedWidth x $expectedHeight, sample=$pixel"
+                Add-Check "EditorCutOut$direction" $(if ($passed) { 'PASS' } else { 'FAIL' }) "Output=$($edited.Width)x$($edited.Height), expected $expectedWidth x $expectedHeight, sample=$pixel, UIA center=$cx,$cy"
                 $edited.Save((Join-Path $OutDir "editor-cut-$direction.png"), [Drawing.Imaging.ImageFormat]::Png)
             } finally { $edited.Dispose() }
             if (-not (Invoke-UiaByName $editor 'Undo')) { throw 'Undo unavailable after cut' }
