@@ -79,6 +79,75 @@ const WINDOWS_RESERVED: [&str; 22] = [
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
+/// Expand legacy screen-pixel tokens, including negative virtual-screen coordinates.
+pub fn format_pixel_info(pattern: &str, [r, g, b]: [u8; 3], x: i32, y: i32) -> String {
+    let tokens = [
+        "r255", "g255", "b255", "rhex", "ghex", "bhex", "hex", "r1", "g1", "b1", "c100", "m100",
+        "y100", "k100", "name", "r", "g", "b", "x", "y", "n",
+    ];
+    let mut result = String::with_capacity(pattern.len());
+    let mut rest = pattern;
+    while let Some((plain, tail)) = rest.split_once('$') {
+        result.push_str(plain);
+        let Some((token, original)) = tokens.iter().find_map(|token| {
+            let original = tail.get(..token.len())?;
+            original
+                .eq_ignore_ascii_case(token)
+                .then_some((*token, original))
+        }) else {
+            result.push('$');
+            rest = tail;
+            continue;
+        };
+        rest = &tail[token.len()..];
+        let channel = match token.as_bytes()[0] {
+            b'r' => r,
+            b'g' => g,
+            _ => b,
+        };
+        let max = r.max(g).max(b);
+        let cmyk = |channel| {
+            if max == 0 {
+                "0".into()
+            } else {
+                ((f64::from(max - channel) * 10000.0 / f64::from(max)).round() / 100.0).to_string()
+            }
+        };
+        let value = match token {
+            "r" | "g" | "b" | "r255" | "g255" | "b255" => channel.to_string(),
+            "rhex" | "ghex" | "bhex" if matches!(original, "rHEX" | "gHEX" | "bHEX") => {
+                format!("{channel:02X}")
+            }
+            "rhex" | "ghex" | "bhex" => format!("{channel:02x}"),
+            "hex" if original == "HEX" => format!("{r:02X}{g:02X}{b:02X}"),
+            "hex" => format!("{r:02x}{g:02x}{b:02x}"),
+            "r1" | "g1" | "b1" => {
+                let mut precision = 3;
+                if let Some((digits, remaining)) =
+                    rest.strip_prefix('{').and_then(|args| args.split_once('}'))
+                {
+                    precision = digits.trim().parse::<i32>().unwrap_or(0).clamp(0, 15);
+                    rest = remaining;
+                }
+                let scale = 10_f64.powi(precision);
+                ((f64::from(channel) / 255.0 * scale).round() / scale).to_string()
+            }
+            "c100" => cmyk(r),
+            "m100" => cmyk(g),
+            "y100" => cmyk(b),
+            "k100" => ((f64::from(255 - max) * 10000.0 / 255.0).round() / 100.0).to_string(),
+            "x" => x.to_string(),
+            "y" => y.to_string(),
+            "n" => "\r\n".into(),
+            // shortcut: preserve $name until the legacy palette's name matching is ported.
+            _ => format!("${original}"),
+        };
+        result.push_str(&value);
+    }
+    result.push_str(rest);
+    result
+}
+
 /// Expand a filename pattern (single path segment, never allowing directory separators).
 pub fn format_file_name(pattern: &str, ctx: &mut NameContext) -> String {
     let expanded = expand_tokens(pattern, ctx);

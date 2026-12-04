@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use stohs_core::config::RegionCaptureOptions;
 use stohs_core::image_io::RgbaImage;
+use stohs_core::name_parser::format_pixel_info;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
@@ -76,13 +77,16 @@ const ANIM_INTERVAL_MS: u32 = 16;
 
 static OVERLAY_CLASS_REG: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OverlayMode {
     RegionCapture {
         multi_region: bool,
         quick_capture: bool,
     },
-    ColorPicker,
+    ColorPicker {
+        show_magnifier: bool,
+        info_text: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +102,7 @@ pub enum OverlayCaptureOutput {
     ColorPicked {
         rgb: [u8; 3],
         point: ScreenPoint,
+        control_pressed: bool,
     },
 }
 
@@ -144,6 +149,7 @@ struct ActiveSession {
     finished: bool,
     outcome: Option<RegionOutcome>,
     picked_color: Option<(ScreenPoint, [u8; 3])>,
+    color_control_pressed: Option<bool>,
 }
 
 struct OverlayWindowData {
@@ -233,7 +239,7 @@ impl RegionOverlayHost {
                 multi_region,
                 quick_capture,
             } => (multi_region, quick_capture),
-            OverlayMode::ColorPicker => (false, true),
+            OverlayMode::ColorPicker { .. } => (false, true),
         };
 
         let hit_engine = HitTestEngine::new(windows.clone());
@@ -268,8 +274,8 @@ impl RegionOverlayHost {
         hover_anim.set_target(initial_hover, 0.0, options.enable_animations);
 
         let mut mag_layout = MagnifierLayout::from_options(options);
-        if matches!(mode, OverlayMode::ColorPicker) {
-            mag_layout.visible = true;
+        if let OverlayMode::ColorPicker { show_magnifier, .. } = mode {
+            mag_layout.visible = show_magnifier;
         }
 
         let session = ActiveSession {
@@ -291,6 +297,7 @@ impl RegionOverlayHost {
             finished: false,
             outcome: None,
             picked_color: None,
+            color_control_pressed: None,
         };
 
         {
@@ -482,10 +489,16 @@ impl Drop for RegionOverlayHost {
 
 fn finalize_session_output(session: ActiveSession) -> OverlayCaptureOutput {
     match session.mode {
-        OverlayMode::ColorPicker => match session.picked_color {
-            Some((point, rgb)) => OverlayCaptureOutput::ColorPicked { rgb, point },
-            None => OverlayCaptureOutput::Cancelled,
-        },
+        OverlayMode::ColorPicker { .. } => {
+            match session.picked_color.zip(session.color_control_pressed) {
+                Some(((point, rgb), control_pressed)) => OverlayCaptureOutput::ColorPicked {
+                    rgb,
+                    point,
+                    control_pressed,
+                },
+                None => OverlayCaptureOutput::Cancelled,
+            }
+        }
         OverlayMode::RegionCapture { multi_region, .. } => match session.outcome {
             Some(RegionOutcome::Captured { regions }) if !regions.is_empty() => {
                 if multi_region || regions.len() > 1 {
@@ -808,13 +821,8 @@ unsafe extern "system" fn overlay_wnd_proc(
                 if let Some(session) = data.session.as_mut() {
                     let pt = client_lparam_to_screen(session.bounds, lparam);
                     session.cursor = pt;
-                    if matches!(session.mode, OverlayMode::ColorPicker) {
+                    if matches!(session.mode, OverlayMode::ColorPicker { .. }) {
                         session.picked_color = session.frame.pixel_rgb(pt).map(|rgb| (pt, rgb));
-                        session.finished = true;
-                        // SAFETY: Releases capture cleanly on immediate color pick.
-                        unsafe {
-                            let _ = ReleaseCapture();
-                        }
                         return LRESULT(0);
                     }
                     let hovered = session.state.hover_rect;
@@ -836,6 +844,13 @@ unsafe extern "system" fn overlay_wnd_proc(
                 // SAFETY: Completes drag or click-to-capture hovered window.
                 let data = unsafe { &mut *data_ptr };
                 if let Some(session) = data.session.as_mut() {
+                    if matches!(session.mode, OverlayMode::ColorPicker { .. }) {
+                        if session.picked_color.is_some() {
+                            session.color_control_pressed = Some(wparam.0 & 0x0008 != 0); // MK_CONTROL
+                            session.finished = true;
+                        }
+                        return LRESULT(0);
+                    }
                     let pt = client_lparam_to_screen(session.bounds, lparam);
                     session.cursor = pt;
                     if let Some(outcome) = session.state.on_pointer_up(pt) {
@@ -855,7 +870,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                 // SAFETY: Right-click clears active selection first, then cancels overlay.
                 let data = unsafe { &mut *data_ptr };
                 if let Some(session) = data.session.as_mut() {
-                    if matches!(session.mode, OverlayMode::ColorPicker) {
+                    if matches!(session.mode, OverlayMode::ColorPicker { .. }) {
                         session.finished = true;
                     } else if let Some(outcome) = session.state.on_right_click() {
                         session.outcome = Some(outcome);
@@ -1084,7 +1099,7 @@ fn paint_overlay(d2d: &D2DResources, session: &mut ActiveSession) {
         );
 
         // 2. 20% dim overlay around the active hole (4 zero-allocation strips).
-        if !matches!(session.mode, OverlayMode::ColorPicker) {
+        if !matches!(session.mode, OverlayMode::ColorPicker { .. }) {
             if let Some([hl, ht, hr, hb]) = primary_hole {
                 let top_strip = D2D_RECT_F {
                     left: 0.0,
@@ -1206,7 +1221,7 @@ fn paint_overlay(d2d: &D2DResources, session: &mut ActiveSession) {
         }
 
         // 6. ShareX v21 Magnifier (15x15 pixels zoomed around cursor + rgba(173,216,230,125) crosshair).
-        if session.mag_layout.visible {
+        if session.mag_layout.visible || matches!(session.mode, OverlayMode::ColorPicker { .. }) {
             draw_magnifier(d2d, session);
         }
 
@@ -1242,20 +1257,83 @@ fn draw_magnifier(d2d: &D2DResources, session: &ActiveSession) {
         .map(|m| m.bounds)
         .unwrap_or(session.bounds);
 
-    let cell_count = session.mag_layout.pixel_count;
-    let zoom_px = session.mag_layout.pixel_size;
     let mag_dim = session.mag_layout.box_size();
-    let info_size = if session.options.show_info || matches!(session.mode, OverlayMode::ColorPicker)
-    {
-        Some((mag_dim.max(180), 42))
-    } else {
-        None
+    let info_size = match &session.mode {
+        OverlayMode::ColorPicker { info_text, .. } if info_text.is_empty() => None,
+        OverlayMode::ColorPicker { .. } => Some((mag_dim.max(180), 42)),
+        _ => session.options.show_info.then_some((mag_dim.max(180), 42)),
     };
 
     let (mag_rect, info_rect) = session
         .mag_layout
         .place(session.cursor, active_mon, info_size);
 
+    if session.mag_layout.visible {
+        draw_magnifier_pixels(d2d, session, mag_rect);
+    }
+
+    let ox = session.bounds.x as f32;
+    let oy = session.bounds.y as f32;
+    if let Some(mut irc) = info_rect {
+        if !session.mag_layout.visible {
+            irc.y = mag_rect.y.clamp(
+                active_mon.y,
+                active_mon
+                    .bottom()
+                    .saturating_sub(irc.height)
+                    .max(active_mon.y),
+            );
+        }
+        // SAFETY: Caller has active `BeginDraw()` frame open.
+        unsafe {
+            let box_rc = D2D_RECT_F {
+                left: irc.x as f32 - ox,
+                top: irc.y as f32 - oy,
+                right: irc.right() as f32 - ox,
+                bottom: irc.bottom() as f32 - oy,
+            };
+            d2d.rt.FillRectangle(&box_rc, &d2d.badge_bg_brush);
+            d2d.rt.DrawRectangle(&box_rc, &d2d.white_brush, 1.0, None);
+
+            let [r, g, b] = session.frame.pixel_rgb(session.cursor).unwrap_or([0, 0, 0]);
+            let txt = if let OverlayMode::ColorPicker { info_text, .. } = &session.mode {
+                format_pixel_info(info_text, [r, g, b], session.cursor.x, session.cursor.y)
+            } else {
+                format!(
+                    "X: {} Y: {}\nRGB: {}, {}, {} (#{:02X}{:02X}{:02X})",
+                    session.cursor.x - session.bounds.x,
+                    session.cursor.y - session.bounds.y,
+                    r,
+                    g,
+                    b,
+                    r,
+                    g,
+                    b
+                )
+            };
+            let wide: Vec<u16> = txt.encode_utf16().collect();
+            let pad_rc = D2D_RECT_F {
+                left: box_rc.left + 8.0,
+                top: box_rc.top + 5.0,
+                right: box_rc.right - 6.0,
+                bottom: box_rc.bottom - 4.0,
+            };
+            d2d.rt.DrawText(
+                &wide,
+                &d2d.mono_format,
+                &pad_rc,
+                &d2d.white_brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+    }
+}
+
+fn draw_magnifier_pixels(d2d: &D2DResources, session: &ActiveSession, mag_rect: ScreenRect) {
+    let cell_count = session.mag_layout.pixel_count;
+    let zoom_px = session.mag_layout.pixel_size;
+    let mag_dim = mag_rect.width;
     let ox = session.bounds.x as f32;
     let oy = session.bounds.y as f32;
     let ml = mag_rect.x as f32 - ox;
@@ -1384,45 +1462,6 @@ fn draw_magnifier(d2d: &D2DResources, session: &ActiveSession) {
             d2d.rt.DrawEllipse(&border, &d2d.white_brush, 1.5, None);
         } else {
             d2d.rt.DrawRectangle(&d_rect, &d2d.white_brush, 1.5, None);
-        }
-
-        if let Some(irc) = info_rect {
-            let box_rc = D2D_RECT_F {
-                left: irc.x as f32 - ox,
-                top: irc.y as f32 - oy,
-                right: irc.right() as f32 - ox,
-                bottom: irc.bottom() as f32 - oy,
-            };
-            d2d.rt.FillRectangle(&box_rc, &d2d.badge_bg_brush);
-            d2d.rt.DrawRectangle(&box_rc, &d2d.white_brush, 1.0, None);
-
-            let [r, g, b] = session.frame.pixel_rgb(session.cursor).unwrap_or([0, 0, 0]);
-            let txt = format!(
-                "X: {} Y: {}\nRGB: {}, {}, {} (#{:02X}{:02X}{:02X})",
-                session.cursor.x - session.bounds.x,
-                session.cursor.y - session.bounds.y,
-                r,
-                g,
-                b,
-                r,
-                g,
-                b
-            );
-            let wide: Vec<u16> = txt.encode_utf16().collect();
-            let pad_rc = D2D_RECT_F {
-                left: box_rc.left + 8.0,
-                top: box_rc.top + 5.0,
-                right: box_rc.right - 6.0,
-                bottom: box_rc.bottom - 4.0,
-            };
-            d2d.rt.DrawText(
-                &wide,
-                &d2d.mono_format,
-                &pad_rc,
-                &d2d.white_brush,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                DWRITE_MEASURING_MODE_NATURAL,
-            );
         }
     }
 }

@@ -18,7 +18,8 @@ use stohs_core::image_io::{
     write_bytes_atomic, write_new_bytes_atomic,
 };
 use stohs_core::name_parser::{
-    NameContext, format_file_name, resolve_output_path_for_stem, sanitize_file_component,
+    NameContext, format_file_name, format_pixel_info, resolve_output_path_for_stem,
+    sanitize_file_component,
 };
 use stohs_core::paths::AppPaths;
 use stohs_core::{CoreError, CoreResult};
@@ -260,28 +261,69 @@ fn start_recording(
 }
 
 fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
-    let opts = env
+    let effective = env
         .task_settings
-        .resolve_safe(&env.config.default_task_settings)
-        .capture_settings
-        .region_capture_options;
-    if let Ok((OverlayCaptureOutput::ColorPicked { rgb, point }, _)) =
-        env.overlay
-            .run_capture(&opts, OverlayMode::ColorPicker, env.uia)
-    {
-        let hex = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
-        let _ = set_clipboard_text(env.controller_hwnd, &hex);
-        let payload = ToastPayload {
-            title: format!("Copied color {hex}"),
-            subtitle: format!(
-                "RGB: {}, {}, {} at ({}, {})",
-                rgb[0], rgb[1], rgb[2], point.x, point.y
-            ),
-            thumbnail: None,
-            dark_theme: crate::app::resolved_dark_theme(&env.config.theme_options),
-            settings: env.config.default_task_settings.general_settings.clone(),
-        };
-        let _ = env.toast.show(payload, |_| {});
+        .resolve_safe(&env.config.default_task_settings);
+    let picker = effective.tools_settings.screen_color_picker_options;
+    let mode = OverlayMode::ColorPicker {
+        show_magnifier: picker.show_magnifier,
+        info_text: picker.info_text,
+    };
+    let selected = env.overlay.run_capture(
+        &effective.capture_settings.region_capture_options,
+        mode,
+        env.uia,
+    );
+    let (rgb, point, control_pressed) = match selected {
+        Ok((
+            OverlayCaptureOutput::ColorPicked {
+                rgb,
+                point,
+                control_pressed,
+            },
+            _,
+        )) => (rgb, point, control_pressed),
+        Ok(_) => return PipelineOutcome::default(),
+        Err(err) => {
+            show_action_error(
+                env.controller_hwnd,
+                "Stohs — Screen color picker",
+                &err.to_string(),
+            );
+            return PipelineOutcome::default();
+        }
+    };
+    let template = if control_pressed {
+        &picker.format_ctrl
+    } else {
+        &picker.format
+    };
+    if template.is_empty() {
+        return PipelineOutcome::default();
+    }
+    let text = format_pixel_info(template, rgb, point.x, point.y);
+    match set_clipboard_text(env.controller_hwnd, &text) {
+        Ok(()) => {
+            play_capture_sound(effective.general_settings.play_sound_after_action, None);
+            if effective
+                .general_settings
+                .show_toast_notification_after_task_completed
+            {
+                let payload = ToastPayload {
+                    title: "Copied color".into(),
+                    subtitle: text,
+                    thumbnail: None,
+                    dark_theme: crate::app::resolved_dark_theme(&env.config.theme_options),
+                    settings: effective.general_settings,
+                };
+                let _ = env.toast.show(payload, |_| {});
+            }
+        }
+        Err(err) => show_action_error(
+            env.controller_hwnd,
+            "Stohs — Clipboard copy failed",
+            &err.to_string(),
+        ),
     }
     PipelineOutcome::default()
 }

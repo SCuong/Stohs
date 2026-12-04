@@ -1540,3 +1540,28 @@ fn legacy_theme_and_system_choice_resolve_without_overwriting_the_explicit_theme
     legacy_csharp.set_dark(true);
     assert_eq!(legacy_csharp.theme.as_deref(), Some("Dark"));
 }
+#[test]
+fn screen_color_picker_formats_legacy_numeric_tokens() {
+    use stohs_core::config::ScreenColorPickerOptions;
+    use stohs_core::name_parser::format_pixel_info;
+    let defaults = ScreenColorPickerOptions::default();
+    let rgb = [29, 37, 51];
+    assert_eq!(format_pixel_info(&defaults.format, rgb, -12, 0), "1D2533");
+    assert_eq!(
+        format_pixel_info(&defaults.format_ctrl, rgb, -12, 0),
+        "29, 37, 51"
+    );
+    assert_eq!(
+        format_pixel_info(
+            "màu #$hex / $rHEX $ghex $b1{2} $X:$y$n$c100/$m100/$y100/$k100",
+            rgb,
+            -12,
+            0
+        ),
+        "màu #1d2533 / 1D 25 0.2 -12:0\r\n43.14/27.45/0/80"
+    );
+    assert_eq!(
+        format_pixel_info("$c100 $k100 $name $☀", [0; 3], 0, 0),
+        "0 100 $name $☀"
+    );
+}

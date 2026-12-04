@@ -1144,6 +1144,31 @@ impl Default for TaskSettingsUpload {
 pub struct TaskSettingsTools {
     #[serde(deserialize_with = "deserialize_null_default")]
     pub image_editor_options: ImageEditorOptions,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub screen_color_picker_options: ScreenColorPickerOptions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct ScreenColorPickerOptions {
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub format: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub format_ctrl: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub info_text: String,
+    pub show_magnifier: bool,
+}
+
+impl Default for ScreenColorPickerOptions {
+    fn default() -> Self {
+        Self {
+            format: "$HEX".into(),
+            format_ctrl: "$r255, $g255, $b255".into(),
+            info_text: "#$HEX".into(),
+            show_magnifier: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

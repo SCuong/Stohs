@@ -30,6 +30,7 @@ pub enum TaskSettingsTab {
     Capture,
     RegionCapture,
     ImageEditor,
+    ScreenColorPicker,
 }
 
 /// Render Application Settings panel (`ApplicationConfig`).
@@ -337,6 +338,14 @@ pub fn show_task_settings(
                 tab,
                 TaskSettingsTab::ImageEditor,
                 label("TaskSettingsWindow_ImageEditor", "Image editor"),
+            );
+            ui.selectable_value(
+                tab,
+                TaskSettingsTab::ScreenColorPicker,
+                label(
+                    "TaskSettingsWindow_ScreenColorPicker",
+                    "Screen color picker",
+                ),
             );
         });
         ui.separator();
@@ -682,6 +691,33 @@ pub fn show_task_settings(
                         ui.checkbox(
                             &mut editor.auto_copy_image_to_clipboard,
                             "Copy image after an edit",
+                        );
+                    }
+                    TaskSettingsTab::ScreenColorPicker => {
+                        let picker = &mut task.tools_settings.screen_color_picker_options;
+                        for (caption, format) in [
+                            (
+                                label("TaskSettingsWindow_Format", "Format"),
+                                &mut picker.format,
+                            ),
+                            (
+                                label(
+                                    "TaskSettingsWindow_FormatCtrlPlusClick",
+                                    "Format (Ctrl + click)",
+                                ),
+                                &mut picker.format_ctrl,
+                            ),
+                            (
+                                label("TaskSettingsWindow_InfoText", "Info text"),
+                                &mut picker.info_text,
+                            ),
+                        ] {
+                            let heading = ui.label(caption);
+                            ui.text_edit_singleline(format).labelled_by(heading.id);
+                        }
+                        ui.checkbox(
+                            &mut picker.show_magnifier,
+                            label("TaskSettingsWindow_ShowMagnifier", "Show magnifier"),
                         );
                     }
                     TaskSettingsTab::RegionCapture => {

@@ -192,6 +192,12 @@ public static class StohsVerifyNative {
         return true;
     }
 
+    public static bool CtrlClickOwned(IntPtr hwnd, int x, int y) {
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        try { return ClickOwned(hwnd, x, y); }
+        finally { keybd_event(0x11, 0, 2, UIntPtr.Zero); }
+    }
+
     public static void SendEscape() {
         keybd_event(VK_ESCAPE, 0, 0, UIntPtr.Zero);
         System.Threading.Thread.Sleep(30);
@@ -2146,7 +2152,7 @@ function Test-LoggingPrivacy {
     }
 }
 
-function Test-ClipboardPinAndColor {
+function Test-ClipboardPin {
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'ClipboardTools')).FullName
     $exe = Join-Path $stage 'Stohs.exe'
     Copy-Item -LiteralPath $stagedExe -Destination $exe
@@ -2212,24 +2218,6 @@ function Test-ClipboardPinAndColor {
         }
         $closed = -not [StohsVerifyNative]::IsWindowVisible($handle) -and -not $process.HasExited
         Add-Check 'PinEscapeClosesOnlyPin' $(if ($closed) { 'PASS' } else { 'FAIL' }) "PinClosedAndApplicationAlive=$closed"
-        if (-not $closed) { return }
-
-        [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
-        if (-not (Wait-ViewportBackground $fixture)) { throw 'The color picker fixture was not visible' }
-        $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ScreenColorPicker' -PassThru
-        $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 8000
-        if (-not $overlay) { throw 'The screen color picker did not open' }
-        $null = $request.WaitForExit(3000)
-        $x = $fixture.Viewport.Left + 25
-        $y = $fixture.Viewport.Top + 5
-        $oh = [IntPtr]$overlay.Current.NativeWindowHandle
-        if (-not [StohsVerifyNative]::ClickOwned($oh, $x, $y)) { throw 'The screen picker did not own the fixture point' }
-        $color = ''
-        for ($attempt = 0; $attempt -lt 35 -and -not $color; $attempt++) {
-            $color = [System.Windows.Forms.Clipboard]::GetText()
-            if (-not $color) { Start-Sleep -Milliseconds 100 }
-        }
-        Add-Check 'ScreenColorPickerCopiesHex' $(if ($color -ceq '#1D2533') { 'PASS' } else { 'FAIL' }) "Clipboard=$color, Expected=#1D2533"
     } finally {
         if ($fixture) { $fixture.CloseFixture() }
         if (-not $process.HasExited) {
@@ -2237,6 +2225,62 @@ function Test-ClipboardPinAndColor {
             $null = $stop.WaitForExit(4000)
             if (-not $process.WaitForExit(6000)) { $process.Kill() }
         }
+    }
+}
+
+function Test-ScreenColorPicker {
+    $fixture = [StohsVerifyViewport]::Launch($false)
+    $x = $fixture.Viewport.Left + 25
+    $y = $fixture.Viewport.Top + 5
+    $cases = @(
+        @{ Name = 'ScreenColorPickerDefaultHex'; Ctrl = $false; Expected = '1D2533' },
+        @{ Name = 'ScreenColorPickerDefaultCtrlRgb'; Ctrl = $true; Expected = '29, 37, 51' },
+        @{ Name = 'ScreenColorPickerLegacyFormat'; Ctrl = $false; Expected = "rgb=1d2533 @ ${x},${y}"; Legacy = '{"Format":"rgb=$hex @ $x,$y","InfoText":"$r255","ShowMagnifier":false}' },
+        @{ Name = 'ScreenColorPickerEmptyFormat'; Ctrl = $false; Expected = 'clipboard sentinel'; Legacy = '{"Format":""}' }
+    )
+    try {
+        foreach ($case in $cases) {
+            $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot $case.Name)).FullName
+            $exe = Join-Path $stage 'Stohs.exe'
+            Copy-Item -LiteralPath $stagedExe -Destination $exe
+            New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+            $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+            $config = '{"DefaultTaskSettings":{"GeneralSettings":{"PlaySoundAfterAction":false,"ShowToastNotificationAfterTaskCompleted":false}'
+            if ($case.ContainsKey('Legacy')) { $config += ',"ToolsSettings":{"ScreenColorPickerOptions":' + $case.Legacy + '}' }
+            ($config + '}}') | Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
+            $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+            try {
+                $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+                if (-not $main) { throw 'Picker main window did not open' }
+                [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
+                if (-not (Wait-ViewportBackground $fixture)) { throw 'Picker fixture was not visible' }
+                [System.Windows.Forms.Clipboard]::SetText('clipboard sentinel')
+                $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ScreenColorPicker' -PassThru
+                $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 8000
+                if (-not $overlay) { throw 'Screen color picker did not open' }
+                $null = $request.WaitForExit(3000)
+                $oh = [IntPtr]$overlay.Current.NativeWindowHandle
+                $clicked = if ($case.Ctrl) { [StohsVerifyNative]::CtrlClickOwned($oh, $x, $y) } else { [StohsVerifyNative]::ClickOwned($oh, $x, $y) }
+                if (-not $clicked) { throw 'Picker did not own the fixture point' }
+                for ($attempt = 0; $attempt -lt 30 -and [StohsVerifyNative]::IsWindowVisible($oh); $attempt++) {
+                    Start-Sleep -Milliseconds 100
+                }
+                Start-Sleep -Milliseconds 250
+                $color = [System.Windows.Forms.Clipboard]::GetText()
+                $match = $color -ceq $case.Expected -and -not [StohsVerifyNative]::IsWindowVisible($oh)
+                Add-Check $case.Name $(if ($match) { 'PASS' } else { 'FAIL' }) "Clipboard=$color; Expected=$($case.Expected)"
+            } catch {
+                Add-Check $case.Name 'FAIL' $_.Exception.Message
+            } finally {
+                if (-not $process.HasExited) {
+                    $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+                    $null = $stop.WaitForExit(4000)
+                    if (-not $process.WaitForExit(6000)) { $process.Kill() }
+                }
+            }
+        }
+    } finally {
+        $fixture.CloseFixture()
     }
 }
 
@@ -2804,9 +2848,14 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Add-Check 'LoggingPrivacy' 'FAIL' $_.Exception.Message
     }
     try {
-        Test-ClipboardPinAndColor
+        Test-ClipboardPin
     } catch {
-        Add-Check 'ClipboardPinAndColor' 'FAIL' $_.Exception.Message
+        Add-Check 'ClipboardPin' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-ScreenColorPicker
+    } catch {
+        Add-Check 'ScreenColorPicker' 'FAIL' $_.Exception.Message
     }
     try {
         Test-GalleryCombine
