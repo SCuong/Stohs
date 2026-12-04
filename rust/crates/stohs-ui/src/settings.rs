@@ -701,11 +701,11 @@ pub fn show_task_settings(
                                 ),
                                 label(
                                     "TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice",
-                                    "Default playback device",
+                                    "Default output device",
                                 ),
                                 label(
                                     "TaskSettingsWindow_NativeRecorderUnavailableSystemAudioDevice",
-                                    "Unavailable playback device",
+                                    "Unavailable output device",
                                 ),
                                 recording_devices
                                     .map_or(&[][..], |endpoints| endpoints.playback.as_slice()),

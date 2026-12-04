@@ -3107,9 +3107,19 @@ function Test-RecordingDeviceSettings($Process, [string]$Exe, [string]$Stage, [s
     $config = Join-Path $Profile 'ApplicationConfig.json'
     $before = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
     $retained = $before.DefaultTaskSettings.CaptureSettings.ScreenRecordSystemAudioDeviceId -eq 'stohs-test-nonexistent-audio-endpoint'
+    $byName = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'System audio device')
+    $byType = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
+    $condition = [System.Windows.Automation.AndCondition]::new($byName, $byType)
     $opened = $false
     for ($attempt = 0; $attempt -lt 22 -and -not $opened; $attempt++) {
-        $opened = Click-OwnedUiaControl $main 'System audio device:'
+        $device = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($device -and $device.Current.IsEnabled) {
+            $deviceRect = $device.Current.BoundingRectangle
+            $opened = [StohsVerifyNative]::ClickOwned($hwnd, [int]($deviceRect.X + $deviceRect.Width / 2),
+                [int]($deviceRect.Y + $deviceRect.Height / 2))
+        }
         if (-not $opened) { Start-Sleep -Milliseconds 100 }
     }
     Dump-UiaDescendants $main (Join-Path $OutDir 'recording-audio-settings.txt')

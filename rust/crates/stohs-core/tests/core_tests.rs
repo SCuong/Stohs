@@ -1502,12 +1502,12 @@ fn legacy_combiner_options_apply_spacing_alignment_and_wrapping() {
         r#"{"Alignment":1,"Space":2,"WrapAfter":2,"AutoFillBackground":false}"#,
     )
     .unwrap();
-    let first = RgbaImage::from_rgba(2, 1, vec![255, 0, 0, 255].repeat(2)).unwrap();
-    let second = RgbaImage::from_rgba(1, 3, vec![0, 255, 0, 128].repeat(3)).unwrap();
+    let first = RgbaImage::from_rgba(2, 1, [255, 0, 0, 255].repeat(2)).unwrap();
+    let second = RgbaImage::from_rgba(1, 3, [0, 255, 0, 128].repeat(3)).unwrap();
     let third = RgbaImage::from_rgba(1, 1, vec![0, 0, 255, 255]).unwrap();
     let combined = RgbaImage::combine_images(&[&first, &second, &third], true, &options).unwrap();
     assert_eq!((combined.width, combined.height), (5, 6));
-    let pixel = |x, y| &combined.pixels[(y * 5 + x) * 4..(y * 5 + x) * 4 + 4];
+    let pixel = |x: usize, y: usize| &combined.pixels[(y * 5 + x) * 4..(y * 5 + x) * 4 + 4];
     assert_eq!(pixel(0, 0), [0, 0, 0, 0]);
     assert_eq!(pixel(0, 1), [255, 0, 0, 255]);
     assert_eq!(pixel(3, 1), [0, 0, 0, 0]);
