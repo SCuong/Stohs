@@ -122,32 +122,41 @@ impl MainWindowView {
         let language = configured_language(self.config.language, self.system_language);
         let label = |key, english| translate(language, key, english).trim_end_matches(['.', '…']);
         let tokens = ThemeTokens::for_ui(ui);
+        let compact = ui.available_width() < 620.0;
 
         // 1. Simplified 9-item left navigation (`MainMenuBuilder.BuildNavigation`)
         egui::Panel::left("stohs_main_nav")
-            .default_size(214.0)
+            .exact_size(if compact { 60.0 } else { 214.0 })
             .resizable(false)
             .show(ui, |ui| {
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let (logo_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::hover());
-                    if ui.is_rect_visible(logo_rect) {
-                        draw_stohs_brand_mark(ui.painter(), logo_rect);
-                    }
-                    ui.heading("Stohs");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let hk_label = if self.config.disable_hotkeys {
-                            "Hotkeys off"
-                        } else {
-                            "Hotkeys on"
-                        };
-                        if ui.small_button(hk_label).clicked() {
-                            self.config.disable_hotkeys = !self.config.disable_hotkeys;
-                            self.commands.push(UiCommand::ToggleHotkeys);
+                let hk_label = if self.config.disable_hotkeys {
+                    "Hotkeys off"
+                } else {
+                    "Hotkeys on"
+                };
+                let toggle_hotkeys = if compact {
+                    nav_button(ui, UiIcon::Hotkeys, "stohs_hotkey_toggle", hk_label, false)
+                        .clicked()
+                } else {
+                    ui.horizontal(|ui| {
+                        let (logo_rect, _) =
+                            ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::hover());
+                        if ui.is_rect_visible(logo_rect) {
+                            draw_stohs_brand_mark(ui.painter(), logo_rect);
                         }
-                    });
-                });
+                        ui.heading("Stohs");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.small_button(hk_label).clicked()
+                        })
+                        .inner
+                    })
+                    .inner
+                };
+                if toggle_hotkeys {
+                    self.config.disable_hotkeys = !self.config.disable_hotkeys;
+                    self.commands.push(UiCommand::ToggleHotkeys);
+                }
                 ui.separator();
 
                 ScrollArea::vertical().show(ui, |ui| {
@@ -333,7 +342,7 @@ impl MainWindowView {
                     if show_task_settings(
                         ui,
                         &mut self.config.default_task_settings,
-                        configured_language(self.config.language, self.system_language),
+                        language,
                         &mut self.task_settings_tab,
                         &mut self.commands,
                     ) {
@@ -923,7 +932,7 @@ impl MainWindowView {
                             resp.widget_info(|| {
                                 egui::WidgetInfo::labeled(egui::Role::Button, true, &card.file_name)
                             });
-                            ui.ctx().accesskit_node_builder(resp.id, |node| {
+                            let _ = ui.ctx().accesskit_node_builder(resp.id, |node| {
                                 node.set_author_id(format!("recent-capture-{card_id}"));
                             });
                             if let Some(path) = file_path {
@@ -1056,21 +1065,26 @@ fn nav_button(ui: &mut Ui, icon: UiIcon, id: &str, label: &str, selected: bool) 
     } else {
         tokens.text_primary
     };
-    let response = ui
+    let compact = ui.available_width() < 70.0;
+    let mut response = ui
         .push_id(id, |ui| {
             icon_button(
                 ui,
                 icon,
-                label,
+                if compact { "" } else { label },
                 Some(ui.available_width()),
-                32.0,
+                if compact { 44.0 } else { 32.0 },
                 fill,
                 text_col,
                 Stroke::NONE,
-                false,
+                compact,
             )
         })
         .inner;
+    if compact {
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        response = response.on_hover_text(label);
+    }
     let _ = ui
         .ctx()
         .accesskit_node_builder(response.id, |node| node.set_author_id(id));

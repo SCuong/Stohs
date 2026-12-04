@@ -274,7 +274,13 @@ pub fn icon_button(
         .layout_no_wrap(label.to_string(), font_id, text_color);
 
     let icon_sz = 15.0;
-    let gap = if center_content { 6.5 } else { 9.0 };
+    let gap = if label.is_empty() {
+        0.0
+    } else if center_content {
+        6.5
+    } else {
+        9.0
+    };
     let pad_x = if center_content { 10.0 } else { 11.0 };
     let content_w = icon_sz + gap + galley.size().x;
     let desired_w = min_width.unwrap_or(content_w + pad_x * 2.0);

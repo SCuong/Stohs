@@ -1750,9 +1750,14 @@ function Test-MainWindowPlacement {
         MainFormPosition='180, 120'; MainFormSize='700, 520' }
     $settings | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding Ascii
     $savedSize = $null
-    foreach ($phase in @('Legacy','Restart','OffScreen')) {
+    foreach ($phase in @('Legacy','Restart','OffScreen','Narrow')) {
         if ($phase -eq 'OffScreen') {
             $settings.MainFormPosition = '-50000, -50000'
+            $settings | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding Ascii
+        }
+        if ($phase -eq 'Narrow') {
+            $settings.MainFormPosition = '90, 75'
+            $settings.MainFormSize = '375, 520'
             $settings | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding Ascii
         }
         $process = Start-Process -FilePath $exe -ArgumentList '-NoHotkeys' -WorkingDirectory $stage -PassThru
@@ -1776,6 +1781,7 @@ function Test-MainWindowPlacement {
                     $outer.Left -ge $work.Left -and $outer.Top -ge $work.Top -and
                         $outer.Right -le $work.Right -and $outer.Bottom -le $work.Bottom
                 }
+                'Narrow' { $width -eq 375 -and $height -eq 520 }
             }
             Add-Check "MainWindowPlacement$phase" $(if ($matches) { 'PASS' } else { 'FAIL' }) "Origin=$($outer.Left),$($outer.Top), Client=$width x $height DIP, DPI=$dpi, SavedSize=$savedSize"
             if ($phase -eq 'Legacy') {
@@ -1784,6 +1790,33 @@ function Test-MainWindowPlacement {
                 if (-not [StohsVerifyNative]::GetClientRect($hwnd,[ref]$client)) { throw 'Moved client bounds unavailable' }
                 $savedSize = "$([Math]::Round($client.Right * 96 / $dpi)), $([Math]::Round($client.Bottom * 96 / $dpi))"
                 [StohsVerifyNative]::SaveWindowPng($hwnd, (Join-Path $OutDir 'placement-700x520.png')) | Out-Null
+            }
+            if ($phase -eq 'Narrow' -and $matches) {
+                $opened = $false
+                for ($attempt = 0; $attempt -lt 35 -and -not $opened; $attempt++) {
+                    $opened = Click-OwnedUiaControl $main 'Application settings'
+                    if (-not $opened) { Start-Sleep -Milliseconds 100 }
+                }
+                $nav = [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'MainMenuBuilder_ApplicationSettings')
+                $combo = [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
+                $node = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nav)
+                $language = $null
+                for ($attempt = 0; $attempt -lt 30 -and -not $language; $attempt++) {
+                    if ($opened) { $language = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $combo) }
+                    if (-not $language) { Start-Sleep -Milliseconds 100 }
+                }
+                $inside = $false
+                if ($node -and $language) {
+                    $navBounds = $node.Current.BoundingRectangle
+                    $comboBounds = $language.Current.BoundingRectangle
+                    $inside = $navBounds.Height * 96 / $dpi -ge 44 -and
+                        $comboBounds.Left -ge $navBounds.Right -and $comboBounds.Right -lt $outer.Right
+                }
+                Add-Check 'NarrowSettingsLayout' $(if ($inside) { 'PASS' } else { 'FAIL' }) "SettingsOpened=$opened, TargetAndFieldInside375Dip=$inside"
+                Dump-UiaDescendants $main (Join-Path $OutDir 'narrow-settings.txt')
+                [StohsVerifyNative]::SaveWindowPng($hwnd, (Join-Path $OutDir 'narrow-settings.png')) | Out-Null
             }
         } finally {
             if (-not $process.HasExited) {
