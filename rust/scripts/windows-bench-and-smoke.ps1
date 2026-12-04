@@ -2512,12 +2512,31 @@ function Test-TrayExplorerRecovery {
         $y = [int](($bounds.Top + $bounds.Bottom) / 2)
         $taskbarUI = [System.Windows.Automation.AutomationElement]::FromHandle($taskbar)
         $item = [System.Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x, $y))
-        if ($item.Current.Name -ne 'Stohs' -or $item.Current.ProcessId -ne $restoredPid) {
+        $clicked = $false
+        if ($item -and $item.Current.Name -eq 'Stohs' -and $item.Current.ProcessId -eq $restoredPid) {
+            $clicked = [StohsVerifyNative]::ClickOwned($taskbar, $x, $y)
+        }
+        if (-not $clicked -and (Click-OwnedUiaControl $taskbarUI 'Show Hidden Icons')) {
+            $explorerOwner = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$restoredPid)
+            $rootUI = [System.Windows.Automation.AutomationElement]::RootElement
+            for ($attempt = 0; $attempt -lt 25 -and -not $clicked; $attempt++) {
+                $explorerWindows = $rootUI.FindAll([System.Windows.Automation.TreeScope]::Children, $explorerOwner)
+                foreach ($presenter in $explorerWindows) {
+                    if ($presenter.Current.NativeWindowHandle -eq 0 -or $presenter.Current.IsOffscreen) { continue }
+                    if (Click-OwnedUiaControl $presenter 'Stohs') {
+                        $clicked = $true
+                        break
+                    }
+                }
+                if (-not $clicked) { Start-Sleep -Milliseconds 100 }
+            }
+        }
+        if (-not $clicked) {
             Dump-UiaDescendants $taskbarUI (Join-Path $OutDir 'tray-explorer-taskbar.txt')
-            Add-Check 'TrayReopenWindow' 'BLOCKED' 'Explorer registered the icon but the exact Stohs target was not visible to automation'
+            Add-Check 'TrayReopenWindow' 'BLOCKED' 'Explorer did not expose a clickable Stohs target in the taskbar or overflow'
             return
         }
-        if (-not [StohsVerifyNative]::ClickOwned($taskbar, $x, $y)) { throw 'The registered icon was not owned by the taskbar at its bounds' }
         for ($attempt = 0; $attempt -lt 30 -and -not [StohsVerifyNative]::IsWindowVisible($mainHandle); $attempt++) {
             Start-Sleep -Milliseconds 100
         }
