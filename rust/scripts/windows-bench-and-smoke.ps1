@@ -878,11 +878,12 @@ function Find-EditorOwnedDialog($Editor, [int]$OwnerPid, [string]$Title) {
     $window = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
         [System.Windows.Automation.ControlType]::Window)
-    $title = [System.Windows.Automation.PropertyCondition]::new(
+    $titleCondition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Title)
     $owner = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $OwnerPid)
-    $condition = [System.Windows.Automation.AndCondition]::new($window, $title, $owner)
+    $conditions = [System.Windows.Automation.Condition[]]@($window, $titleCondition, $owner)
+    $condition = [System.Windows.Automation.AndCondition]::new($conditions)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.ElapsedMilliseconds -lt 8000) {
         $dialog = $Editor.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)

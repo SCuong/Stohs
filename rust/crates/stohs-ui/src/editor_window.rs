@@ -747,13 +747,17 @@ impl EditorView {
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(pos) = resp.interact_pointer_pos()
         {
-            let cp = to_canvas(pos);
+            let start = ui
+                .input(|input| input.pointer.press_origin())
+                .unwrap_or(pos);
+            let cp = to_canvas(start);
             if self.session.active_tool == EditorTool::Select {
                 if let Some(h) = self.session.hit_test_resize_handle(cp, 8.0 / self.zoom) {
                     self.active_resize = Some(h);
                 } else if self.session.select_at(cp, 6.0 / self.zoom).is_some() {
                     self.moving_selected = true;
                 }
+                self.drag_current_canvas = Some(cp);
             } else if self.session.active_tool == EditorTool::Step {
                 let n = self.session.allocate_step_number();
                 self.session.add_annotation(
@@ -768,9 +772,9 @@ impl EditorView {
                 self.mark_dirty();
             } else {
                 self.drag_start_canvas = Some(cp);
-                self.drag_current_canvas = Some(cp);
+                self.drag_current_canvas = Some(to_canvas(pos));
                 if self.session.active_tool == EditorTool::Freehand {
-                    self.freehand_pts = vec![cp];
+                    self.freehand_pts = vec![cp, to_canvas(pos)];
                 }
             }
         } else if resp.dragged_by(egui::PointerButton::Primary)
@@ -805,10 +809,14 @@ impl EditorView {
         } else if resp.drag_stopped_by(egui::PointerButton::Primary) {
             self.active_resize = None;
             self.moving_selected = false;
-            if let (Some(a), Some(b)) = (
-                self.drag_start_canvas.take(),
-                self.drag_current_canvas.take(),
-            ) {
+            let end = resp
+                .interact_pointer_pos()
+                .map(to_canvas)
+                .or(self.drag_current_canvas.take());
+            if let (Some(a), Some(b)) = (self.drag_start_canvas.take(), end) {
+                if self.session.active_tool == EditorTool::Freehand {
+                    self.freehand_pts.push(b);
+                }
                 self.commit_drawn_tool(a, b);
             }
             self.freehand_pts.clear();
