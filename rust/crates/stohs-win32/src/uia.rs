@@ -13,7 +13,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use crate::overlay_state::{ScreenPoint, ScreenRect};
-use crate::raii::ComStaGuard;
+use crate::raii::ComGuard;
 use crate::window_hit_test::UiaControlEntry;
 
 const MAX_DEPTH: i32 = 64;
@@ -76,7 +76,7 @@ impl UiaCacheManager {
         let _ = std::thread::Builder::new()
             .name(format!("stohs-uia-{hwnd}"))
             .spawn(move || {
-                let _com = ComStaGuard::init();
+                let _com = ComGuard::sta();
                 let started = Instant::now();
                 let result =
                     build_control_list(hwnd, client_or_win_rect, started, &shared, generation);
@@ -106,7 +106,7 @@ impl UiaCacheManager {
         pt: ScreenPoint,
         clip_rect: ScreenRect,
     ) -> Option<ScreenRect> {
-        let _com = ComStaGuard::init();
+        let _com = ComGuard::sta();
         // SAFETY: Standard STA COM activation of `CUIAutomation`.
         let uia: IUIAutomation =
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok()?;

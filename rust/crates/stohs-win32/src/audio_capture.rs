@@ -22,7 +22,7 @@ pub const PCM_RATE: usize = 48_000;
 pub const PCM_CHANNELS: usize = 2;
 
 pub fn available_endpoints(playback: bool) -> Win32Result<Vec<(String, String)>> {
-    let _com = crate::raii::ComStaGuard::init();
+    let _com = crate::raii::ComGuard::sta();
     let enumerate = || -> windows::core::Result<_> {
         // SAFETY: The endpoint interfaces and allocations stay on this initialized thread.
         unsafe {

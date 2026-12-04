@@ -20,7 +20,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{Interface, PCWSTR, w};
 
-use crate::raii::ComStaGuard;
+use crate::raii::ComGuard;
 use crate::single_instance::{to_wide, wide_as_le_bytes};
 use crate::{Win32Error, Win32Result};
 
@@ -265,7 +265,7 @@ fn startup_link() -> Win32Result<Option<PathBuf>> {
 }
 
 fn read_shortcut_target(path: &Path) -> Win32Result<PathBuf> {
-    let _com = ComStaGuard::init();
+    let _com = ComGuard::sta();
     let filename: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut target = vec![0_u16; 32768];
     // SAFETY: Read existing link metadata from the local Startup folder. No target is opened or resolved.

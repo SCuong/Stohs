@@ -144,7 +144,7 @@ impl EguiAppUi for MainEguiHost {
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let startup_t0 = Instant::now();
-    let _com = stohs_win32::raii::ComStaGuard::init();
+    let _com = stohs_win32::raii::ComGuard::sta();
     init_per_monitor_v2_dpi();
 
     let raw_args: Vec<String> = std::env::args().skip(1).collect();

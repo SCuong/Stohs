@@ -4,7 +4,9 @@ use std::ptr::NonNull;
 
 use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::Graphics::Gdi::{DeleteDC, DeleteObject, HDC, HGDIOBJ, ReleaseDC};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::System::DataExchange::CloseClipboard;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
@@ -200,22 +202,28 @@ impl Drop for OwnedHGlobal {
     }
 }
 
-/// RAII STA COM initializer for the calling thread.
-pub struct ComStaGuard {
+/// Balances COM initialization on the calling thread.
+pub struct ComGuard {
     initialized: bool,
 }
 
-impl ComStaGuard {
-    pub fn init() -> Self {
+impl ComGuard {
+    pub fn sta() -> Self {
         // SAFETY: Standard per-thread STA COM initialization; balances with `CoUninitialize`.
         let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         Self {
             initialized: hr.is_ok(),
         }
     }
+
+    pub fn mta() -> windows::core::Result<Self> {
+        // SAFETY: The guard balances successful initialization on this worker thread.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
+        Ok(Self { initialized: true })
+    }
 }
 
-impl Drop for ComStaGuard {
+impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.initialized {
             // SAFETY: Balances the matching `CoInitializeEx` call on the same thread.

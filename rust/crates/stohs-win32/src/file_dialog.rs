@@ -14,12 +14,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{HRESULT, PCWSTR, w};
 
-use crate::raii::ComStaGuard;
+use crate::raii::ComGuard;
 use crate::single_instance::to_wide;
 use crate::{Win32Error, Win32Result};
 
 pub fn choose_open_image(owner: HWND) -> Win32Result<Option<PathBuf>> {
-    let _com = ComStaGuard::init();
+    let _com = ComGuard::sta();
     let filters = [COMDLG_FILTERSPEC {
         pszName: w!("Images"),
         pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"),
@@ -52,7 +52,7 @@ pub fn choose_save_path(
     suggested: &Path,
     extensions: &[&str],
 ) -> Win32Result<Option<PathBuf>> {
-    let _com = ComStaGuard::init();
+    let _com = ComGuard::sta();
     let patterns: Vec<_> = extensions
         .iter()
         .map(|ext| to_wide(&format!("*.{ext}")))

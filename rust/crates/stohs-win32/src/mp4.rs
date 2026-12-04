@@ -17,7 +17,7 @@ use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLi
 use windows::core::{GUID, PCWSTR, w};
 
 use crate::audio_capture::{PCM_CHANNELS, PCM_RATE};
-use crate::raii::ComStaGuard;
+use crate::raii::ComGuard;
 use crate::{Win32Error, Win32Result};
 use windows::Win32::Media::MediaFoundation::{
     MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT,
@@ -26,7 +26,7 @@ use windows::Win32::Media::MediaFoundation::{
 };
 
 struct MediaSession {
-    _com: ComStaGuard,
+    _com: ComGuard,
     _platform: SystemMediaLibrary,
     _read_write: SystemMediaLibrary,
 }
@@ -59,9 +59,10 @@ impl Drop for SystemMediaLibrary {
 
 impl MediaSession {
     fn startup() -> Win32Result<Self> {
+        // Media Foundation work queues use MTA and the recording worker does not pump STA messages.
+        let com = ComGuard::mta().map_err(|err| media_error("initialize recording COM", err))?;
         let platform = SystemMediaLibrary::load(w!("mfplat.dll"))?;
         let read_write = SystemMediaLibrary::load(w!("mfreadwrite.dll"))?;
-        let com = ComStaGuard::init();
         // SAFETY: Initialize the media platform on the same worker thread that owns the writer.
         unsafe {
             MFStartup(MF_VERSION, MFSTARTUP_FULL)
