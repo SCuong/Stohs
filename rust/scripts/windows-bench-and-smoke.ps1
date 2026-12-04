@@ -21,6 +21,7 @@ param(
     [string]$Exe = '',
     [string]$WorkRoot = '',
     [string]$OutDir = '',
+    [switch]$UseExtractedPackage,
     [switch]$FailOnUiaMissing
 )
 
@@ -47,8 +48,18 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 
 $stagedExe = Join-Path $WorkRoot 'Stohs.exe'
-Copy-Item -Path $Exe -Destination $stagedExe -Force
-New-Item -ItemType File -Force -Path (Join-Path $WorkRoot 'Portable') | Out-Null
+if ($UseExtractedPackage) {
+    $stagedExe = (Resolve-Path -LiteralPath $stagedExe).Path
+    if ($stagedExe -ne $Exe -or -not (Test-Path -LiteralPath (Join-Path $WorkRoot 'Portable') -PathType Leaf)) {
+        throw 'The extracted package must supply its own executable and portable marker'
+    }
+    if (Test-Path -LiteralPath (Join-Path $WorkRoot 'Stohs-Rust')) {
+        throw 'The extracted portable package already has a profile'
+    }
+} else {
+    Copy-Item -Path $Exe -Destination $stagedExe -Force
+    New-Item -ItemType File -Force -Path (Join-Path $WorkRoot 'Portable') | Out-Null
+}
 
 $exeBytes = (Get-Item $stagedExe).Length
 $exeMiB = [Math]::Round($exeBytes / 1MB, 2)
@@ -497,6 +508,12 @@ try {
     $startupColdUiaMs = $cold.UiaMs
 
     Add-Check "ColdStartup" "PASS" ("HWND ready in {0} ms; UIA ready in {1} ms ({2} descendants)" -f $startupColdHwndMs, $startupColdUiaMs, $cold.Descendants.Count)
+    if ($UseExtractedPackage) {
+        $actualExe = (Get-Item -LiteralPath $proc.MainModule.FileName).FullName
+        $freshProfile = Test-Path -LiteralPath (Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json') -PathType Leaf
+        $matches = $actualExe -eq $stagedExe -and $freshProfile
+        Add-Check 'ExtractedPortableFirstLaunch' $(if ($matches) { 'PASS' } else { 'FAIL' }) "Executable=$actualExe, CreatedPortableProfile=$freshProfile"
+    }
 
     # 2. Render & Capture Main Window + UIA Navigation Views (`Task settings`, `About`)
     Start-Sleep -Milliseconds 300

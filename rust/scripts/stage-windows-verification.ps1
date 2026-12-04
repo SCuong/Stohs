@@ -1,0 +1,134 @@
+param(
+    [Parameter(Mandatory)][string]$Evidence,
+    [Parameter(Mandatory)][string]$Extracted
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$evidenceDir = (New-Item -ItemType Directory -Force $Evidence).FullName
+$product = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'stohs-package')).FullName
+$noticeRoot = (New-Item -ItemType Directory (Join-Path $product 'Notices')).FullName
+$target = 'x86_64-pc-windows-msvc'
+$metadata = cargo metadata --manifest-path "$repo/rust/Cargo.toml" --format-version 1 --locked --filter-platform $target | ConvertFrom-Json
+$graph = @(cargo tree --manifest-path "$repo/rust/Cargo.toml" --locked --target $target -p stohs-app -e normal,build --prefix none --format '{p}|{l}|{f}')
+$graph | Set-Content (Join-Path $evidenceDir 'windows-release-feature-tree.txt')
+$runtime = @(cargo tree --manifest-path "$repo/rust/Cargo.toml" --locked --target $target -p stohs-app -e normal --prefix none --format '{p}|{l}|{f}')
+$runtimeIds = @{}
+foreach ($line in $runtime) {
+    if ($line -match '^(\S+ v[^ |]+)') { $runtimeIds[$Matches[1]] = $true }
+}
+
+# Some crate archives omit the shared license text at their repository root.
+$shared = @{
+    'AccessKit' = @('AccessKit/accesskit', 'f3026222559c7f5f46d8f25cb7404de68eb149f0',
+        '23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3', '62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a')
+    'egui' = @('emilk/egui', '21a8dcf42b84f2e8cbdcfd8b2b414488535d0d67',
+        '95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c', '8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90')
+    'profiling' = @('aclysma/profiling', '8271551172eb6fa4cba47369aedd93790c623df9',
+        'c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333', '10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551')
+}
+$sharedCrates = @{
+    accesskit = 'AccessKit'; accesskit_consumer = 'AccessKit'; accesskit_windows = 'AccessKit'
+    ecolor = 'egui'; egui = 'egui'; emath = 'egui'; epaint = 'egui'
+    profiling = 'profiling'
+}
+$notices = @(
+    foreach ($crate in $metadata.packages) {
+        if (-not $crate.source -or -not $runtimeIds.ContainsKey("$($crate.name) v$($crate.version)")) { continue }
+        $root = Split-Path $crate.manifest_path
+        $folder = New-Item -ItemType Directory (Join-Path $noticeRoot "$($crate.name)-$($crate.version)")
+        $files = @(Get-ChildItem -LiteralPath $root -File | Where-Object {
+            $_.Name -match '^(LICEN[CS]E|UNLICENSE|COPYRIGHT|COPYING|NOTICE|AUTHORS)([-_.]|$)'
+        })
+        if ($files.Count) { $files | Copy-Item -Destination $folder.FullName }
+        if ($crate.license_file) {
+            Copy-Item -LiteralPath (Join-Path $root $crate.license_file) -Destination $folder.FullName -Force
+        }
+        if ($sharedCrates.ContainsKey($crate.name)) {
+            $remote, $sha, $mit, $apache = $shared[$sharedCrates[$crate.name]]
+            $vcs = Get-Content -LiteralPath (Join-Path $root '.cargo_vcs_info.json') -Raw | ConvertFrom-Json
+            if ($vcs.git.sha1 -eq $sha) {
+                foreach ($kind in @('MIT', 'APACHE')) {
+                    $name = "LICENSE-$kind"
+                    $destination = Join-Path $folder.FullName $name
+                    $file = Join-Path $noticeRoot "$($sharedCrates[$crate.name])-$name.txt"
+                    if (-not (Test-Path -LiteralPath $file)) {
+                        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$remote/$sha/$name" -OutFile $file
+                        $expected = if ($kind -eq 'MIT') { $mit } else { $apache }
+                        if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) { throw "Upstream notice hash changed for $remote $name" }
+                    }
+                    Copy-Item -LiteralPath $file -Destination $destination
+                }
+            }
+        }
+        [ordered]@{
+            Name = $crate.name
+            Version = $crate.version
+            License = $crate.license
+            Source = $crate.source
+            Repository = $crate.repository
+            Notices = @(Get-ChildItem -LiteralPath $folder.FullName -File | Select-Object -ExpandProperty Name)
+        }
+    }
+)
+$notices | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $noticeRoot 'index.json')
+$missing = @($notices | Where-Object { -not $_.Notices.Count } | ForEach-Object { "$($_.Name)@$($_.Version)" })
+$missing | Set-Content (Join-Path $evidenceDir 'notices-needing-review.txt')
+
+$exe = Get-Item -LiteralPath "$repo/rust/target/release/Stohs.exe"
+Copy-Item -LiteralPath $exe.FullName -Destination $product
+Copy-Item -LiteralPath "$repo/LICENSE.txt", "$repo/NOTICE.md", "$repo/PRIVACY.md", "$repo/Licenses/ShareX_license.txt" -Destination $product
+New-Item -ItemType File (Join-Path $product 'Portable') | Out-Null
+$package = Join-Path $evidenceDir 'Stohs-portable-verification.zip'
+$source = Join-Path $evidenceDir 'Stohs-corresponding-source.zip'
+$tree = Join-Path $env:RUNNER_TEMP 'stohs-tracked-source.zip'
+$sourceRoot = Join-Path $env:RUNNER_TEMP 'stohs-corresponding-source'
+git -C $repo archive --format zip "--output=$tree" $env:GITHUB_SHA
+Expand-Archive -LiteralPath $tree -DestinationPath $sourceRoot
+Push-Location (Join-Path $sourceRoot 'rust')
+try {
+    $cargoConfig = cargo vendor --locked --versioned-dirs vendor
+    New-Item -ItemType Directory -Force '.cargo' | Out-Null
+    $cargoConfig | Add-Content '.cargo/config.toml'
+    cargo metadata --locked --offline --format-version 1 --filter-platform $target | Out-Null
+} finally { Pop-Location }
+tar.exe -a -cf $source -C $sourceRoot .
+@"
+Private Windows verification build from commit $env:GITHUB_SHA.
+Corresponding source and vendored dependencies are in Stohs-corresponding-source.zip from this CI run.
+Build from rust with cargo build --release --locked --offline -p stohs-app using the recorded rustc version and Microsoft C++ build tools for $target.
+Cargo.lock records the dependency versions and source archive checksums.
+"@ | Set-Content (Join-Path $product 'SOURCE.txt')
+$hashes = foreach ($file in Get-ChildItem -LiteralPath $product -Recurse -File) {
+    [ordered]@{ Path = [IO.Path]::GetRelativePath($product, $file.FullName); SHA256 = (Get-FileHash -LiteralPath $file.FullName).Hash }
+}
+$hashes | ConvertTo-Json | Set-Content (Join-Path $evidenceDir 'package-files.json')
+Compress-Archive -Path "$product/*" -DestinationPath $package
+Expand-Archive -LiteralPath $package -DestinationPath $Extracted
+foreach ($file in $hashes) {
+    if ((Get-FileHash -LiteralPath (Join-Path $Extracted $file.Path)).Hash -ne $file.SHA256) {
+        throw "Extracted package hash mismatch: $($file.Path)"
+    }
+}
+
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+$dumpbin = & $vswhere -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+if (-not $dumpbin) { throw 'dumpbin was unavailable on the Windows build runner' }
+& $dumpbin /DEPENDENTS /IMPORTS $exe.FullName | Set-Content (Join-Path $evidenceDir 'native-imports.txt')
+[ordered]@{
+    Commit = $env:GITHUB_SHA
+    Run = $env:GITHUB_RUN_ID
+    Attempt = $env:GITHUB_RUN_ATTEMPT
+    RunnerImage = $env:ImageVersion
+    Target = $target
+    Rust = (rustc --version --verbose) -join [Environment]::NewLine
+    CargoLockSha256 = (Get-FileHash -LiteralPath "$repo/rust/Cargo.lock").Hash
+    ExeSha256 = (Get-FileHash -LiteralPath $exe.FullName).Hash
+    ExeBytes = $exe.Length
+    PackageSha256 = (Get-FileHash -LiteralPath $package).Hash
+    SourceArchiveSha256 = (Get-FileHash -LiteralPath $source).Hash
+    MissingRuntimeNotices = $missing
+    DistributionStatus = 'HOLD'
+} | ConvertTo-Json | Set-Content (Join-Path $evidenceDir 'build-identity.json')
+Copy-Item -LiteralPath $exe.FullName -Destination $evidenceDir

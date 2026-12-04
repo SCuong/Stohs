@@ -89,7 +89,16 @@ jobs:
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
 
+      - name: Stage and verify the private portable package
+        if: github.ref == 'refs/heads/codex/stohs-migration-recovery'
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ("Portable Stohs Vi$([char]0x1ec7)t")
+          rust/scripts/stage-windows-verification.ps1 -Evidence artifacts/tests/rust-windows-verify -Extracted $root
+          "STOHS_TEST_PACKAGE=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Record the executable identity
+        if: github.ref != 'refs/heads/codex/stohs-migration-recovery'
         shell: pwsh
         run: |
           $exe = Get-Item 'rust/target/release/Stohs.exe'
@@ -126,9 +135,14 @@ jobs:
           } finally { $zip.Dispose() }
 
       - name: Run Rust Windows UIA, Capture, Copy Matrix & Benchmark Harness (STA)
-        shell: cmd
+        shell: pwsh
         run: |
-          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust\scripts\windows-bench-and-smoke.ps1 -Exe rust\target\release\Stohs.exe -OutDir artifacts\tests\rust-windows-verify -FailOnUiaMissing
+          $inputArgs = if ($env:STOHS_TEST_PACKAGE) {
+            @('-Exe', (Join-Path $env:STOHS_TEST_PACKAGE 'Stohs.exe'), '-WorkRoot', $env:STOHS_TEST_PACKAGE, '-UseExtractedPackage')
+          } else {
+            @('-Exe', 'rust/target/release/Stohs.exe')
+          }
+          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @inputArgs -OutDir artifacts/tests/rust-windows-verify -FailOnUiaMissing
 
       - name: Upload verification artifacts
         if: always()
