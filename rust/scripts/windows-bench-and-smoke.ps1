@@ -1424,6 +1424,12 @@ function Test-EditorInsertImage {
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
         $ok = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
             [System.Windows.Automation.AndCondition]::new($nativeOk, $buttonType))
+        if (-not $ok) {
+            $openLabel = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Open')
+            $ok = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.AndCondition]::new($openLabel, $buttonType))
+        }
         if (-not $ok -or -not $ok.Current.IsEnabled) {
             Dump-UiaDescendants $dialog (Join-Path $OutDir 'editor-insert-open-button.txt')
             throw 'The native picker OK button is unavailable'

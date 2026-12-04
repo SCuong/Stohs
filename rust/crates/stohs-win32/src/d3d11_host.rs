@@ -1654,11 +1654,11 @@ unsafe extern "system" fn host_wnd_proc(
             LRESULT(0)
         }
         WM_PAINT => {
-            paint_host_frame(hwnd, st);
-            // SAFETY: Clears Win32 invalid region after D3D11 Present.
+            // SAFETY: Clear this frame's update region before egui can request another frame.
             unsafe {
                 let _ = ValidateRect(Some(hwnd), None);
             }
+            paint_host_frame(hwnd, st);
             LRESULT(0)
         }
         // SAFETY: Standard fallback.
