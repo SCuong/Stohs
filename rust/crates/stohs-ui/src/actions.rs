@@ -15,6 +15,7 @@ pub enum UiCommand {
         hwnd: isize,
     },
     RefreshCaptureTargets,
+    RefreshRecordingDevices,
     CaptureMonitor {
         monitor_index: Option<usize>,
     },

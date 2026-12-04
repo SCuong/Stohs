@@ -2,13 +2,17 @@
 
 use std::collections::VecDeque;
 
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
-    IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture, eConsole,
-    eRender,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE,
+    IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
+    eCapture, eConsole, eRender,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, STGM_READ,
+};
 use windows::core::PCWSTR;
 
 use crate::single_instance::to_wide;
@@ -16,6 +20,47 @@ use crate::{Win32Error, Win32Result};
 
 pub const PCM_RATE: usize = 48_000;
 pub const PCM_CHANNELS: usize = 2;
+
+pub fn available_endpoints(playback: bool) -> Win32Result<Vec<(String, String)>> {
+    let _com = crate::raii::ComStaGuard::init();
+    let enumerate = || -> windows::core::Result<_> {
+        // SAFETY: The endpoint interfaces and allocations stay on this initialized thread.
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)?;
+            let endpoints = enumerator.EnumAudioEndpoints(
+                if playback { eRender } else { eCapture },
+                DEVICE_STATE_ACTIVE,
+            )?;
+            let count = endpoints.GetCount()?;
+            let mut choices = Vec::with_capacity(count as usize);
+            for index in 0..count {
+                let device = endpoints.Item(index)?;
+                let id_ptr = device.GetId()?;
+                let id = id_ptr.to_string();
+                CoTaskMemFree(Some(id_ptr.0.cast()));
+                let id = id?;
+                let name = (|| {
+                    let store = device.OpenPropertyStore(STGM_READ)?;
+                    let mut value = store.GetValue(&PKEY_Device_FriendlyName)?;
+                    let name_ptr = PropVariantToStringAlloc(&value);
+                    let _ = PropVariantClear(&mut value);
+                    let name_ptr = name_ptr?;
+                    let name = name_ptr.to_string();
+                    CoTaskMemFree(Some(name_ptr.0.cast()));
+                    name
+                })()
+                .ok()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| id.clone());
+                choices.push((id, name));
+            }
+            choices.sort_by(|left, right| left.1.cmp(&right.1).then(left.0.cmp(&right.0)));
+            Ok(choices)
+        }
+    };
+    enumerate().map_err(|err| failure("list recording audio devices", err))
+}
 
 pub struct PcmSource {
     client: IAudioClient,

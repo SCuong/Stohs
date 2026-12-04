@@ -1116,6 +1116,18 @@ fn handle_ui_command(
             refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
             main_win.request_repaint();
         }
+        UiCommand::RefreshRecordingDevices => {
+            let playback =
+                stohs_win32::audio_capture::available_endpoints(true).unwrap_or_default();
+            let microphones =
+                stohs_win32::audio_capture::available_endpoints(false).unwrap_or_default();
+            bridge.borrow_mut().view.recording_devices =
+                Some(stohs_ui::settings::RecordingDevices {
+                    playback,
+                    microphones,
+                });
+            main_win.request_repaint();
+        }
         UiCommand::OpenImageEditorEmpty
         | UiCommand::OpenImageEditorClipboard
         | UiCommand::OpenImageEditorFile(_) => {

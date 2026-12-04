@@ -33,6 +33,48 @@ pub enum TaskSettingsTab {
     ScreenColorPicker,
 }
 
+#[derive(Default)]
+pub struct RecordingDevices {
+    pub playback: Vec<(String, String)>,
+    pub microphones: Vec<(String, String)>,
+}
+
+fn recording_device_combo(
+    ui: &mut Ui,
+    label: &str,
+    default_label: &str,
+    unavailable_label: &str,
+    devices: &[(String, String)],
+    selection: &mut String,
+) {
+    let caption = ui.label(label);
+    let selected = if selection.is_empty() {
+        default_label
+    } else {
+        devices
+            .iter()
+            .find(|(id, _)| id == selection)
+            .map_or(unavailable_label, |(_, name)| name)
+    };
+    ComboBox::from_id_salt(label)
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(selection.is_empty(), default_label)
+                .clicked()
+            {
+                selection.clear();
+            }
+            for (id, name) in devices {
+                if ui.selectable_label(id == selection, name).clicked() {
+                    selection.clone_from(id);
+                }
+            }
+        })
+        .response
+        .labelled_by(caption.id);
+}
+
 /// Render Application Settings panel (`ApplicationConfig`).
 pub fn show_application_settings(
     ui: &mut Ui,
@@ -283,6 +325,7 @@ pub fn show_task_settings(
     task: &mut TaskSettings,
     language: SupportedLanguage,
     tab: &mut TaskSettingsTab,
+    recording_devices: Option<&RecordingDevices>,
     commands: &mut Vec<UiCommand>,
 ) -> bool {
     let tokens = ThemeTokens::for_ui(ui);
@@ -637,8 +680,62 @@ pub fn show_task_settings(
                                 "Include the cursor",
                             ),
                         );
-                        ui.checkbox(&mut capture.screen_record_system_audio, "System audio");
-                        ui.checkbox(&mut capture.screen_record_microphone, "Microphone");
+                        ui.checkbox(
+                            &mut capture.screen_record_system_audio,
+                            label(
+                                "TaskSettingsWindow_NativeRecorderSystemAudio",
+                                "System audio",
+                            ),
+                        );
+                        if recording_devices.is_none()
+                            || ui.button("Refresh audio devices").clicked()
+                        {
+                            commands.push(UiCommand::RefreshRecordingDevices);
+                        }
+                        ui.add_enabled_ui(capture.screen_record_system_audio, |ui| {
+                            recording_device_combo(
+                                ui,
+                                label(
+                                    "TaskSettingsWindow_NativeRecorderSystemAudioDevice",
+                                    "System audio device",
+                                ),
+                                label(
+                                    "TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice",
+                                    "Default playback device",
+                                ),
+                                label(
+                                    "TaskSettingsWindow_NativeRecorderUnavailableSystemAudioDevice",
+                                    "Unavailable playback device",
+                                ),
+                                recording_devices
+                                    .map_or(&[][..], |endpoints| endpoints.playback.as_slice()),
+                                &mut capture.screen_record_system_audio_device_id,
+                            );
+                        });
+                        ui.checkbox(
+                            &mut capture.screen_record_microphone,
+                            label("TaskSettingsWindow_NativeRecorderMicrophone", "Microphone"),
+                        );
+                        ui.add_enabled_ui(capture.screen_record_microphone, |ui| {
+                            recording_device_combo(
+                                ui,
+                                label(
+                                    "TaskSettingsWindow_NativeRecorderMicrophoneDevice",
+                                    "Microphone device",
+                                ),
+                                label(
+                                    "TaskSettingsWindow_NativeRecorderDefaultMicrophone",
+                                    "Default microphone",
+                                ),
+                                label(
+                                    "TaskSettingsWindow_NativeRecorderUnavailableMicrophone",
+                                    "Unavailable microphone",
+                                ),
+                                recording_devices
+                                    .map_or(&[][..], |endpoints| endpoints.microphones.as_slice()),
+                                &mut capture.screen_record_microphone_device_id,
+                            );
+                        });
                         ui.add(
                             egui::Slider::new(&mut capture.screen_record_fps, 1..=60)
                                 .text("MP4 frames per second"),

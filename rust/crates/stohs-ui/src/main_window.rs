@@ -20,7 +20,8 @@ use crate::history_window::{HistoryViewState, show_history_panel};
 use crate::hotkeys_window::{HotkeySettingsViewState, show_hotkey_settings};
 use crate::icons::{UiIcon, draw_stohs_brand_mark, icon_button};
 use crate::settings::{
-    AppSettingsTab, TaskSettingsTab, show_application_settings, show_task_settings,
+    AppSettingsTab, RecordingDevices, TaskSettingsTab, show_application_settings,
+    show_task_settings,
 };
 use crate::theme::{ThemeTokens, primary_button, rgba_to_color_image, section_card_frame};
 use crate::{after_capture_task_label, hotkey_type_label};
@@ -45,6 +46,7 @@ pub struct MainWindowView {
     pub history_items: Vec<HistoryItem>,
     pub windows_menu: Vec<WindowMenuItem>,
     pub monitors_menu: Vec<MonitorMenuItem>,
+    pub recording_devices: Option<RecordingDevices>,
     pub active_dialog: MainWindowDialog,
     pub selected_card_id: Option<u64>,
     pub commands: Vec<UiCommand>,
@@ -70,6 +72,7 @@ impl MainWindowView {
             history_items: Vec::new(),
             windows_menu: Vec::new(),
             monitors_menu: Vec::new(),
+            recording_devices: None,
             active_dialog: MainWindowDialog::None,
             selected_card_id: None,
             commands: Vec::new(),
@@ -344,6 +347,7 @@ impl MainWindowView {
                         &mut self.config.default_task_settings,
                         language,
                         &mut self.task_settings_tab,
+                        self.recording_devices.as_ref(),
                         &mut self.commands,
                     ) {
                         self.active_dialog = MainWindowDialog::None;

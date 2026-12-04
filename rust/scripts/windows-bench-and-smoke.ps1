@@ -2667,6 +2667,11 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                 $detail = "AudioErrorReported=$reported, RemainingFiles=$remaining, ApplicationAlive=$(-not $process.HasExited)"
                 [StohsVerifyNative]::SetForegroundWindow([IntPtr]$errorWindow.Current.NativeWindowHandle) | Out-Null
                 [StohsVerifyNative]::SendEscape()
+                try {
+                    Test-RecordingDeviceSettings $process $viewportExe $stage $profile.FullName
+                } catch {
+                    Add-Check 'RecordingDefaultDeviceSelection' 'FAIL' $_.Exception.Message
+                }
                 return
             }
             $controls = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring "$kind recording" -TimeoutMs 8000
@@ -2881,6 +2886,57 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
         $fixture.CloseFixture()
         Add-Check $name $status $detail
     }
+}
+
+function Test-RecordingDeviceSettings($Process, [string]$Exe, [string]$Stage, [string]$Profile) {
+    $activate = Start-Process -FilePath $Exe -WorkingDirectory $Stage -ArgumentList '-OpenMainWindow' -PassThru
+    $null = $activate.WaitForExit(3500)
+    $main = Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+    if (-not $main) { throw 'Recorder settings main window did not open' }
+    $ready = $false
+    for ($attempt = 0; $attempt -lt 30 -and -not $ready; $attempt++) {
+        $ready = Click-OwnedUiaControl $main 'Task settings'
+        if (-not $ready) { Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $ready) { throw 'Task settings did not open for audio configuration' }
+    $name = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Capture')
+    $hwnd = [IntPtr]$main.Current.NativeWindowHandle
+    $tab = $null
+    for ($attempt = 0; $attempt -lt 20 -and -not $tab; $attempt++) {
+        $tabs = $main.FindAll([System.Windows.Automation.TreeScope]::Descendants, $name)
+        if ($tabs.Count -gt 1) {
+            $tab = $tabs | Sort-Object { $_.Current.BoundingRectangle.X } -Descending | Select-Object -First 1
+        } else {
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    if (-not $tab) { throw 'Capture settings tab did not appear' }
+    $rect = $tab.Current.BoundingRectangle
+    if (-not [StohsVerifyNative]::ClickOwned($hwnd, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))) {
+        throw 'Capture settings tab had no accessible click target'
+    }
+    $config = Join-Path $Profile 'ApplicationConfig.json'
+    $before = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+    $retained = $before.DefaultTaskSettings.CaptureSettings.ScreenRecordSystemAudioDeviceId -eq 'stohs-test-nonexistent-audio-endpoint'
+    $opened = $false
+    for ($attempt = 0; $attempt -lt 22 -and -not $opened; $attempt++) {
+        $opened = Click-OwnedUiaControl $main 'System audio device:'
+        if (-not $opened) { Start-Sleep -Milliseconds 100 }
+    }
+    Dump-UiaDescendants $main (Join-Path $OutDir 'recording-audio-settings.txt')
+    if (-not $opened -or -not (Click-OwnedUiaControl $main 'Default output device')) {
+        Add-Check 'RecordingDefaultDeviceSelection' 'FAIL' "DeviceComboOpened=$opened, LegacyIdRetained=$retained"
+        return
+    }
+    if (-not (Click-OwnedUiaControl $main 'Done')) { throw 'The recording device selection could not be saved' }
+    $saved = $false
+    for ($attempt = 0; $attempt -lt 25 -and -not $saved; $attempt++) {
+        $updated = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+        $saved = $updated.DefaultTaskSettings.CaptureSettings.ScreenRecordSystemAudioDeviceId -ceq ''
+        if (-not $saved) { Start-Sleep -Milliseconds 100 }
+    }
+    Add-Check 'RecordingDefaultDeviceSelection' $(if ($saved -and $retained) { 'PASS' } else { 'FAIL' }) "LegacyIdRetainedUntilClick=$retained, DefaultPersisted=$saved"
 }
 
 function Write-SoakSample($Proc, [string]$Phase, [int]$Elapsed, [int]$Cycle, [string]$Path) {
