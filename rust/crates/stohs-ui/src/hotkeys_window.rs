@@ -13,6 +13,15 @@ use crate::{after_capture_task_label, hotkey_type_label};
 pub struct HotkeySettingsViewState {
     pub selected_index: Option<usize>,
     pub capturing_index: Option<usize>,
+    pub binding_error: Option<&'static str>,
+}
+
+impl HotkeySettingsViewState {
+    pub fn finish_binding(&mut self, key: InputKey, win: bool) -> Option<UiCommand> {
+        let index = self.capturing_index.take()?;
+        self.binding_error = None;
+        Some(UiCommand::BindHotkey { index, key, win })
+    }
 }
 
 pub fn show_hotkey_settings(
@@ -26,7 +35,7 @@ pub fn show_hotkey_settings(
 
     // Handle active key capture if the user clicked the key-bind button.
     if let Some(idx) = state.capturing_index
-        && let Some(entry) = hotkeys.hotkeys.get_mut(idx)
+        && hotkeys.hotkeys.get(idx).is_some()
     {
         let mut captured: Option<InputKey> = None;
         let mut cancelled = false;
@@ -55,11 +64,10 @@ pub fn show_hotkey_settings(
         });
         if cancelled {
             state.capturing_index = None;
-        } else if let Some(new_key) = captured {
-            entry.hotkey_info.hotkey = new_key;
-            state.capturing_index = None;
-            commands.push(UiCommand::ReRegisterHotkeys);
-            commands.push(UiCommand::SaveConfigs);
+        } else if let Some(new_key) = captured
+            && let Some(command) = state.finish_binding(new_key, false)
+        {
+            commands.push(command);
         }
     }
 
@@ -82,11 +90,15 @@ pub fn show_hotkey_settings(
                 commands.push(UiCommand::ResetHotkeys);
             }
             if primary_button(ui, "Done").clicked() {
+                state.capturing_index = None;
                 commands.push(UiCommand::ReRegisterHotkeys);
                 commands.push(UiCommand::SaveConfigs);
                 close = true;
             }
         });
+        if let Some(message) = state.binding_error {
+            ui.colored_label(tokens.danger, message);
+        }
         ui.separator();
 
         let mut remove_idx: Option<usize> = None;
@@ -107,6 +119,7 @@ pub fn show_hotkey_settings(
                                     item.hotkey_info.hotkey.to_string()
                                 };
                                 if ui.button(&key_text).clicked() {
+                                    state.binding_error = None;
                                     state.capturing_index =
                                         if is_capturing { None } else { Some(idx) };
                                 }

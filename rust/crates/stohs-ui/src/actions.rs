@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
-use stohs_core::{config::HotkeyType, image_io::RgbaImage};
+use stohs_core::{
+    config::{HotkeyType, InputKey},
+    image_io::RgbaImage,
+};
 
 /// Commands emitted by `stohs-ui` views to be executed by the Windows host (`stohs-app`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,9 +49,15 @@ pub enum UiCommand {
     ClearSessionCards,
     SaveConfigs,
     SetAutostart(bool),
+    SetTrayVisible(bool),
     ToggleHotkeys,
     ResetHotkeys,
     ReRegisterHotkeys,
+    BindHotkey {
+        index: usize,
+        key: InputKey,
+        win: bool,
+    },
     UpdateTheme,
     RefreshHistory,
     ExitApp,

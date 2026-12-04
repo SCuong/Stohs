@@ -151,6 +151,19 @@ public static class StohsVerifyNative {
         System.Threading.Thread.Sleep(30);
         keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
+
+    public static void SendShortcut(byte key, bool ctrl, bool shift, bool alt) {
+        if (ctrl) keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        if (shift) keybd_event(0x10, 0, 0, UIntPtr.Zero);
+        if (alt) keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        uint flags = key == 0x2c ? 1u : 0u;
+        keybd_event(key, 0, flags, UIntPtr.Zero);
+        Thread.Sleep(45);
+        keybd_event(key, 0, flags | KEYEVENTF_KEYUP, UIntPtr.Zero);
+        if (alt) keybd_event(0x12, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        if (shift) keybd_event(0x10, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        if (ctrl) keybd_event(0x11, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
 }
 
 public sealed class StohsVerifyViewport : Form {
@@ -1373,6 +1386,72 @@ function Test-MainWindowPlacement {
     }
 }
 
+function Test-GlobalHotkeyBinding {
+    $stage = Join-Path $WorkRoot 'GlobalHotkeyBinding'
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
+    '{"Language":"English","ShowStartScreen":false,"DisableHotkeys":false}' |
+        Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -PassThru
+    $viewport = $null
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
+        if (-not $main) { throw 'No app window for global hotkey verification' }
+        $ready = $false
+        for ($attempt = 0; $attempt -lt 30 -and -not $ready; $attempt++) {
+            $ready = Click-OwnedUiaControl $main 'Hotkey settings'
+            if (-not $ready) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $ready) { throw 'Could not open hotkey settings' }
+        Start-Sleep -Milliseconds 250
+        if (-not (Click-OwnedUiaControl $main 'Ctrl + Print Screen')) { throw 'Could not begin binding the default region shortcut' }
+        Start-Sleep -Milliseconds 200
+        [StohsVerifyNative]::SendShortcut(0x2c, $false, $true, $false)
+        Start-Sleep -Milliseconds 400
+        $tree = Join-Path $OutDir 'hotkey-conflict.txt'
+        Dump-UiaDescendants $main $tree
+        $rejected = (Select-String -LiteralPath $tree -SimpleMatch 'This shortcut belongs to another Stohs action.') -and
+            (Select-String -LiteralPath $tree -SimpleMatch "Name='Ctrl + Print Screen'")
+        Add-Check 'HotkeyConflictKeepsBinding' $(if ($rejected) { 'PASS' } else { 'FAIL' }) "DuplicateRejectedAndOldBindingKept=$([bool]$rejected)"
+        if (-not (Click-OwnedUiaControl $main 'Ctrl + Print Screen')) { throw 'Default region shortcut was not available after conflict' }
+        Start-Sleep -Milliseconds 200
+        [StohsVerifyNative]::SendShortcut(0x77, $true, $false, $true)
+        Start-Sleep -Milliseconds 450
+        Dump-UiaDescendants $main (Join-Path $OutDir 'hotkey-rebound.txt')
+        $viewport = [StohsVerifyViewport]::Launch($false)
+        [StohsVerifyNative]::SetForegroundWindow($viewport.ViewportHwnd) | Out-Null
+        if ([StohsVerifyNative]::GetForegroundWindow() -ne $viewport.ViewportHwnd) { throw 'Background fixture did not acquire focus' }
+        $sequence = Set-SentinelClipboard 23 17
+        [StohsVerifyNative]::SendShortcut(0x77, $true, $false, $true)
+        $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 6500
+        if (-not $overlay) { throw 'New global shortcut did not produce a capture overlay' }
+        $rect = $viewport.Viewport
+        [StohsVerifyNative]::DragRegion(($rect.Left + 20), ($rect.Top + 20), ($rect.Left + 140), ($rect.Top + 100))
+        $image = $null
+        for ($attempt = 0; $attempt -lt 50 -and -not $image; $attempt++) {
+            if ($sequence -ne [StohsVerifyNative]::GetClipboardSequenceNumber()) { $image = [System.Windows.Forms.Clipboard]::GetImage() }
+            if (-not $image) { Start-Sleep -Milliseconds 100 }
+        }
+        $configured = Get-Content -LiteralPath (Join-Path $profile.FullName 'HotkeysConfig.json') -Raw
+        try {
+            $passed = $image -and $image.Width -eq 121 -and $image.Height -eq 81 -and $configured -match 'F8'
+            Add-Check 'ReboundGlobalHotkeyCapture' $(if ($passed) { 'PASS' } else { 'FAIL' }) "Image=$($image.Width)x$($image.Height), BindingPersisted=$($configured -match 'F8')"
+        } finally {
+            if ($image) { $image.Dispose() }
+        }
+    } finally {
+        if ($viewport) { $viewport.CloseFixture() }
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(3000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')][string]$Name) {
     $recording = $Name -ne 'ScrollingCapture'
     $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
@@ -1596,6 +1675,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-MainWindowPlacement
     } catch {
         Add-Check 'MainWindowPlacement' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-GlobalHotkeyBinding
+    } catch {
+        Add-Check 'GlobalHotkeyBinding' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {

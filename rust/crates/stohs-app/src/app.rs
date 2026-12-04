@@ -10,8 +10,8 @@ use std::time::Instant;
 use chrono::Local;
 use stohs_core::cli::{CliCommand, CliOptions};
 use stohs_core::config::{
-    AfterCaptureTasks, ApplicationConfig, ApplicationThemeOptions, HotkeyType, HotkeysConfig,
-    SupportedLanguage,
+    AfterCaptureTasks, ApplicationConfig, ApplicationThemeOptions, HotkeyStatus, HotkeyType,
+    HotkeysConfig, InputKey, SupportedLanguage,
 };
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
@@ -86,6 +86,7 @@ struct ControllerState {
 struct SharedUiBridge {
     view: MainWindowView,
     dark_theme: bool,
+    allow_global_hotkeys: bool,
     pending_ui_cmds: Vec<UiCommand>,
     recording: Option<crate::recording::ActiveRecording>,
     exit_requested: bool,
@@ -98,6 +99,20 @@ struct MainEguiHost {
 }
 
 impl EguiAppUi for MainEguiHost {
+    fn on_native_key(&mut self, key: u16, modifiers: egui::Modifiers, win: bool) -> bool {
+        if (0x5b..=0x5d).contains(&key) {
+            return false;
+        }
+        let key = InputKey::new(key, modifiers.ctrl, modifiers.shift, modifiers.alt);
+        let mut state = self.bridge.borrow_mut();
+        if let Some(command) = state.view.finish_hotkey_capture(key, win) {
+            state.pending_ui_cmds.push(command);
+            true
+        } else {
+            false
+        }
+    }
+
     fn render(&mut self, ui: &mut egui::Ui) {
         let dark = self.bridge.borrow().dark_theme;
         if dark != self.last_dark {
@@ -351,6 +366,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let bridge = Rc::new(RefCell::new(SharedUiBridge {
         view: initial_view,
         dark_theme: initial_dark,
+        allow_global_hotkeys: !cli.no_hotkeys && !paths.sandbox,
         pending_ui_cmds: Vec::new(),
         recording: None,
         exit_requested: false,
@@ -541,6 +557,21 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             tray.on_taskbar_created();
         }
         for raw_wparam in hk_wparams {
+            // SAFETY: Queries which window owns the current keyboard focus.
+            if unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }
+                == main_win.hwnd()
+                && let Some(index) = hotkey_host.registered_index(raw_wparam)
+            {
+                let mut state = bridge.borrow_mut();
+                if let Some(entry) = state.view.hotkeys.hotkeys.get(index) {
+                    let (key, win) = (entry.hotkey_info.hotkey, entry.hotkey_info.win);
+                    if let Some(command) = state.view.finish_hotkey_capture(key, win) {
+                        state.pending_ui_cmds.push(command);
+                        main_win.request_repaint();
+                        continue;
+                    }
+                }
+            }
             let (repeat_limit, disable_fullscreen) = {
                 let st = bridge.borrow();
                 (
@@ -915,6 +946,45 @@ fn control_recording(job: HotkeyType, bridge: &RefCell<SharedUiBridge>) -> bool 
     is_control
 }
 
+fn bind_hotkey(
+    state: &mut SharedUiBridge,
+    host: &mut HotkeyHost,
+    index: usize,
+    key: InputKey,
+    win: bool,
+) -> Result<(), &'static str> {
+    let current = &mut state.view.hotkeys.hotkeys;
+    let mut staged = current.clone();
+    let entry = staged
+        .get_mut(index)
+        .ok_or("This shortcut no longer exists.")?;
+    entry.hotkey_info.hotkey = key;
+    entry.hotkey_info.win = win;
+    if !entry.hotkey_info.is_valid_hotkey() {
+        return Err("Choose a key other than a modifier.");
+    }
+    if staged.iter().enumerate().any(|(other, entry)| {
+        other != index && entry.hotkey_info.hotkey == key && entry.hotkey_info.win == win
+    }) {
+        return Err(
+            "This shortcut belongs to another Stohs action. The previous binding was kept.",
+        );
+    }
+    if state.allow_global_hotkeys {
+        let disabled = state.view.config.disable_hotkeys;
+        host.register_all(&mut staged, false);
+        if staged[index].hotkey_info.status != HotkeyStatus::Registered {
+            host.register_all(current, disabled);
+            return Err("Windows could not register this shortcut. The previous binding was kept.");
+        }
+        if disabled {
+            host.register_all(&mut staged, true);
+        }
+    }
+    *current = staged;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_ui_command(
     cmd: UiCommand,
@@ -927,7 +997,7 @@ fn handle_ui_command(
     toast: &mut ToastHost,
     uia: &UiaCacheManager,
     hotkey_host: &mut HotkeyHost,
-    _tray: &mut TrayIcon,
+    tray: &mut TrayIcon,
     last_region: &mut Option<ScreenRect>,
     next_card_id: &mut u64,
     logger: Option<&logging::FileLogger>,
@@ -1090,13 +1160,29 @@ fn handle_ui_command(
         UiCommand::SetAutostart(enabled) if !paths.sandbox => {
             let _ = set_autostart(enabled, exe_path);
         }
+        UiCommand::SetTrayVisible(visible) => {
+            if !paths.sandbox {
+                tray.set_visible(visible);
+                main_win.set_hide_on_close(visible);
+                save_application_config(paths, &bridge.borrow().view.config);
+            }
+        }
         UiCommand::UpdateTheme => refresh_theme(bridge.as_ref(), main_win),
-        UiCommand::ToggleHotkeys | UiCommand::ReRegisterHotkeys | UiCommand::ResetHotkeys
-            if !paths.sandbox =>
-        {
+        UiCommand::BindHotkey { index, key, win } => {
             let mut st = bridge.borrow_mut();
-            let disabled = st.view.config.disable_hotkeys;
-            hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
+            let error = bind_hotkey(&mut st, hotkey_host, index, key, win).err();
+            st.view.set_hotkey_binding_error(error);
+            if error.is_none() {
+                save_hotkeys_config(paths, &st.view.hotkeys);
+            }
+            main_win.request_repaint();
+        }
+        UiCommand::ToggleHotkeys | UiCommand::ReRegisterHotkeys | UiCommand::ResetHotkeys => {
+            let mut st = bridge.borrow_mut();
+            if st.allow_global_hotkeys {
+                let disabled = st.view.config.disable_hotkeys;
+                hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
+            }
             save_application_config(paths, &st.view.config);
             save_hotkeys_config(paths, &st.view.hotkeys);
         }
@@ -1373,8 +1459,10 @@ fn handle_tray_click(
                     TRAY_CMD_TOGGLE_HOTKEYS => {
                         let mut st = bridge.borrow_mut();
                         st.view.config.disable_hotkeys = !st.view.config.disable_hotkeys;
-                        let disabled = st.view.config.disable_hotkeys;
-                        hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
+                        if st.allow_global_hotkeys {
+                            let disabled = st.view.config.disable_hotkeys;
+                            hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
+                        }
                         save_application_config(paths, &st.view.config);
                     }
                     TRAY_CMD_HISTORY => {

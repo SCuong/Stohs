@@ -132,7 +132,12 @@ pub fn show_application_settings(
                     {
                         commands.push(UiCommand::SetAutostart(*autostart_enabled));
                     }
-                    ui.checkbox(&mut config.show_tray, "Show tray icon");
+                    if ui
+                        .checkbox(&mut config.show_tray, "Show tray icon")
+                        .changed()
+                    {
+                        commands.push(UiCommand::SetTrayVisible(config.show_tray));
+                    }
                     ui.checkbox(
                         &mut config.remember_main_form_position,
                         "Remember window position",
@@ -187,7 +192,12 @@ pub fn show_application_settings(
                     );
                 }
                 AppSettingsTab::Advanced => {
-                    ui.checkbox(&mut config.disable_hotkeys, "Disable all global hotkeys");
+                    if ui
+                        .checkbox(&mut config.disable_hotkeys, "Disable all global hotkeys")
+                        .changed()
+                    {
+                        commands.push(UiCommand::ToggleHotkeys);
+                    }
                     ui.checkbox(
                         &mut config.disable_hotkeys_on_fullscreen,
                         "Disable hotkeys while fullscreen application is focused",

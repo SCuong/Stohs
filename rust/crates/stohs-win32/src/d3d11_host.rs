@@ -53,8 +53,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
-    VK_ESCAPE, VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT,
-    VK_SPACE, VK_TAB, VK_UP,
+    VK_ESCAPE, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RWIN,
+    VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetSystemMetrics,
@@ -166,6 +166,9 @@ impl Default for HostWindowOptions {
 
 pub trait EguiAppUi {
     fn render(&mut self, ui: &mut egui::Ui);
+    fn on_native_key(&mut self, _key: u16, _modifiers: egui::Modifiers, _win: bool) -> bool {
+        false
+    }
     fn on_close_requested(&mut self) -> bool {
         true
     }
@@ -1296,6 +1299,18 @@ impl EguiD3D11Window {
         }
     }
 
+    pub fn set_hide_on_close(&self, hide: bool) {
+        if self.is_alive() {
+            // SAFETY: The GUI thread owns WindowHostState; no window messages are dispatched here.
+            unsafe {
+                let state = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *mut WindowHostState;
+                if let Some(state) = state.as_mut() {
+                    state.hide_on_close = hide;
+                }
+            }
+        }
+    }
+
     pub fn set_title(&self, title: &str) {
         if !self.is_alive() {
             return;
@@ -1563,6 +1578,18 @@ unsafe extern "system" fn host_wnd_proc(
             let vk = wparam.0 as u16;
             let mods = current_modifiers();
             st.events.push(Event::ModifiersChanged(mods));
+            // SAFETY: Read modifier state in this window's message queue.
+            let win = (pressed || vk == VK_SNAPSHOT.0)
+                && unsafe {
+                    GetKeyState(i32::from(VK_LWIN.0)) < 0 || GetKeyState(i32::from(VK_RWIN.0)) < 0
+                };
+            if (vk == VK_SNAPSHOT.0 || pressed && win) && st.app.on_native_key(vk, mods, win) {
+                // SAFETY: Render the capture result on the next frame.
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+                return LRESULT(0);
+            }
             if let Some(key) = vk_to_egui_key(vk) {
                 if pressed && mods.ctrl && !mods.alt {
                     match key {

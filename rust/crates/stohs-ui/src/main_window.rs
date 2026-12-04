@@ -7,7 +7,7 @@ use egui::{
     Color32, CornerRadius, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui,
 };
 use stohs_core::config::{
-    AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig, SupportedLanguage,
+    AfterCaptureTasks, ApplicationConfig, HotkeyType, HotkeysConfig, InputKey, SupportedLanguage,
 };
 use stohs_core::history::HistoryItem;
 use stohs_core::i18n::{configured_language, translate};
@@ -102,6 +102,18 @@ impl MainWindowView {
         self.session_cards.clear();
         self.card_textures.clear();
         self.selected_card_id = None;
+    }
+
+    pub fn finish_hotkey_capture(&mut self, key: InputKey, win: bool) -> Option<UiCommand> {
+        if self.active_dialog == MainWindowDialog::HotkeySettings {
+            self.hotkey_state.finish_binding(key, win)
+        } else {
+            None
+        }
+    }
+
+    pub fn set_hotkey_binding_error(&mut self, message: Option<&'static str>) {
+        self.hotkey_state.binding_error = message;
     }
 
     pub fn render(&mut self, ui: &mut Ui) {

@@ -47,6 +47,12 @@ impl HotkeyHost {
         }
     }
 
+    pub fn registered_index(&self, wparam_id: usize) -> Option<usize> {
+        self.registered
+            .get(&(wparam_id as i32))
+            .map(|entry| entry.settings_index)
+    }
+
     /// Register all allowed hotkeys, updating each item's `hotkey_info.status` and enforcing
     /// `HotkeyTypeHelper` filtering (removed/upload jobs are never registered).
     pub fn register_all(
