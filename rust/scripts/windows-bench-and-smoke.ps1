@@ -1979,6 +1979,25 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
             }
             $controlHwnd = [IntPtr]$controls.Current.NativeWindowHandle
             $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
+            if ($Name -ne 'GifCountdownAbort') {
+                $ready = [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::NameProperty, 'Stop recording')
+                $active = $false
+                for ($attempt = 0; $attempt -lt 100 -and -not $active; $attempt++) {
+                    if (-not [StohsVerifyNative]::IsWindowVisible($controlHwnd)) { break }
+                    $stopButton = $controls.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $ready)
+                    $active = $stopButton -and $stopButton.Current.IsEnabled
+                    if (-not $active) { Start-Sleep -Milliseconds 100 }
+                }
+                if (-not $active) {
+                    if ([StohsVerifyNative]::IsWindowVisible($controlHwnd)) {
+                        Dump-UiaDescendants $controls (Join-Path $OutDir "$Name-start-unresolved.txt")
+                    }
+                    $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Recording interrupted' -TimeoutMs 1200
+                    if ($errorWindow) { Dump-UiaDescendants $errorWindow (Join-Path $OutDir "$Name-start-error.txt") }
+                    throw "No first $kind frame was reported as ready"
+                }
+            }
             if ($Name -in @('GifCountdownAbort','Mp4Abort')) {
                 if ($Name -eq 'Mp4Abort') {
                     $temporary = $null

@@ -24,10 +24,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const COUNTDOWN: u8 = 0;
-const CAPTURING: u8 = 1;
-const PAUSED: u8 = 2;
-const FINISHING: u8 = 3;
-const ABORTING: u8 = 4;
+const PREPARING: u8 = 1;
+const CAPTURING: u8 = 2;
+const PAUSED: u8 = 3;
+const FINISHING: u8 = 4;
+const ABORTING: u8 = 5;
 
 type WorkerResult = Result<Option<PreparedRecording>, String>;
 
@@ -206,6 +207,7 @@ impl EguiAppUi for RecordingControls {
         let kind = self.kind;
         ui.heading(match phase {
             COUNTDOWN => format!("Starting {kind} recording"),
+            PREPARING => format!("Preparing {kind} encoder"),
             PAUSED => format!("{kind} recording paused"),
             FINISHING => format!("Saving {kind}"),
             ABORTING => format!("Discarding {kind}"),
@@ -224,12 +226,16 @@ impl EguiAppUi for RecordingControls {
             });
         } else if phase < FINISHING {
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Stop recording").clicked() {
+                let active = matches!(phase, CAPTURING | PAUSED);
+                if ui
+                    .add_enabled(active, egui::Button::new("Stop recording"))
+                    .clicked()
+                {
                     request_finish(&self.state);
                 }
                 if ui
                     .add_enabled(
-                        phase != COUNTDOWN,
+                        active,
                         egui::Button::new(if phase == PAUSED { "Resume" } else { "Pause" }),
                     )
                     .clicked()
@@ -401,7 +407,7 @@ fn start_after_countdown(options: &TaskSettingsCapture, state: &AtomicU8) -> boo
         thread::sleep(Duration::from_millis(15));
     }
     state
-        .compare_exchange(COUNTDOWN, CAPTURING, Ordering::AcqRel, Ordering::Acquire)
+        .compare_exchange(COUNTDOWN, PREPARING, Ordering::AcqRel, Ordering::Acquire)
         .is_ok()
 }
 
@@ -443,6 +449,10 @@ fn capture_recording_frames(
         }
         encode(RecordingTick::Frame(image, started, period))?;
         written += 1;
+        if written == 1 {
+            let _ =
+                state.compare_exchange(PREPARING, CAPTURING, Ordering::AcqRel, Ordering::Acquire);
+        }
         elapsed += started.elapsed().max(period);
         if limit.is_some_and(|limit| elapsed >= limit) {
             request_finish(state);
