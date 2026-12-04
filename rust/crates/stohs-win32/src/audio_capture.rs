@@ -39,18 +39,17 @@ pub fn available_endpoints(playback: bool) -> Win32Result<Vec<(String, String)>>
                 let id_ptr = device.GetId()?;
                 let id = id_ptr.to_string();
                 CoTaskMemFree(Some(id_ptr.0.cast()));
-                let id = id?;
+                let Ok(id) = id else { continue };
                 let name = (|| {
-                    let store = device.OpenPropertyStore(STGM_READ)?;
-                    let mut value = store.GetValue(&PKEY_Device_FriendlyName)?;
+                    let store = device.OpenPropertyStore(STGM_READ).ok()?;
+                    let mut value = store.GetValue(&PKEY_Device_FriendlyName).ok()?;
                     let name_ptr = PropVariantToStringAlloc(&value);
                     let _ = PropVariantClear(&mut value);
-                    let name_ptr = name_ptr?;
+                    let name_ptr = name_ptr.ok()?;
                     let name = name_ptr.to_string();
                     CoTaskMemFree(Some(name_ptr.0.cast()));
-                    name
+                    name.ok()
                 })()
-                .ok()
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| id.clone());
                 choices.push((id, name));
