@@ -115,7 +115,13 @@ foreach ($file in $hashes) {
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $dumpbin = & $vswhere -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
 if (-not $dumpbin) { throw 'dumpbin was unavailable on the Windows build runner' }
-& $dumpbin /DEPENDENTS /IMPORTS $exe.FullName | Set-Content (Join-Path $evidenceDir 'native-imports.txt')
+$imports = @(& $dumpbin /DEPENDENTS /IMPORTS $exe.FullName)
+$imports | Set-Content (Join-Path $evidenceDir 'native-imports.txt')
+$normalImports = ($imports -join "`n") -split 'Image has the following delay load dependencies:|Section contains the following imports:', 2
+$normalImports = $normalImports[0]
+if ($normalImports -match '(?i)\b(mfplat|mfreadwrite|vcruntime140(?:_1)?)\.dll\b') {
+    throw 'The portable executable has a mandatory import of an optional Windows component'
+}
 [ordered]@{
     Commit = $env:GITHUB_SHA
     Run = $env:GITHUB_RUN_ID

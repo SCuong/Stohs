@@ -4,6 +4,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 use stohs_core::image_io::RgbaImage;
+use windows::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows::Win32::Media::MediaFoundation::{
     IMFMediaType, IMFSinkWriter, MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
     MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO,
@@ -12,7 +13,8 @@ use windows::Win32::Media::MediaFoundation::{
     MFMediaType_Video, MFSTARTUP_FULL, MFShutdown, MFStartup, MFVideoFormat_H264,
     MFVideoFormat_RGB32, MFVideoInterlace_Progressive,
 };
-use windows::core::{GUID, PCWSTR};
+use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows::core::{GUID, PCWSTR, w};
 
 use crate::audio_capture::{PCM_CHANNELS, PCM_RATE};
 use crate::raii::ComStaGuard;
@@ -25,16 +27,51 @@ use windows::Win32::Media::MediaFoundation::{
 
 struct MediaSession {
     _com: ComStaGuard,
+    _platform: SystemMediaLibrary,
+    _read_write: SystemMediaLibrary,
+}
+
+struct SystemMediaLibrary(HMODULE);
+
+impl SystemMediaLibrary {
+    fn load(name: PCWSTR) -> Win32Result<Self> {
+        // SAFETY: The name is a static NUL-terminated system DLL name. Only System32 is searched.
+        unsafe { LoadLibraryExW(name, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
+            .map(Self)
+            .map_err(|err| Win32Error::Win32 {
+                op: "load Media Foundation for MP4 recording",
+                detail: format!(
+                    "{}. On Windows N, install the Media Feature Pack.",
+                    err.message()
+                ),
+            })
+    }
+}
+
+impl Drop for SystemMediaLibrary {
+    fn drop(&mut self) {
+        // SAFETY: Each guard owns one reference from LoadLibraryExW.
+        unsafe {
+            let _ = FreeLibrary(self.0);
+        }
+    }
 }
 
 impl MediaSession {
-    fn startup() -> windows::core::Result<Self> {
+    fn startup() -> Win32Result<Self> {
+        let platform = SystemMediaLibrary::load(w!("mfplat.dll"))?;
+        let read_write = SystemMediaLibrary::load(w!("mfreadwrite.dll"))?;
         let com = ComStaGuard::init();
         // SAFETY: Initialize the media platform on the same worker thread that owns the writer.
         unsafe {
-            MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
+            MFStartup(MF_VERSION, MFSTARTUP_FULL)
+                .map_err(|err| media_error("initialize Media Foundation", err))?;
         }
-        Ok(Self { _com: com })
+        Ok(Self {
+            _com: com,
+            _platform: platform,
+            _read_write: read_write,
+        })
     }
 }
 
@@ -78,8 +115,8 @@ impl Mp4Writer {
                 "MP4 requires a non-empty, even-sized region".into(),
             ));
         }
+        let media = MediaSession::startup()?;
         let build = || -> windows::core::Result<_> {
-            let media = MediaSession::startup()?;
             let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
             let output = video_type(&MFVideoFormat_H264, width, height, fps)?;
             let input = video_type(&MFVideoFormat_RGB32, width, height, fps)?;
