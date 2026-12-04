@@ -15,6 +15,10 @@ on:
         description: 'Rebuild the attached corresponding source in an empty Cargo home'
         type: boolean
         default: false
+      paired_launch:
+        description: 'Measure repeated C# and Rust launches on the same interactive Windows runner'
+        type: boolean
+        default: false
 
 jobs:
   ubuntu-checks:
@@ -173,6 +177,7 @@ jobs:
           }
           if ($env:STOHS_TEST_CSHARP) { $inputArgs += @('-CSharpExe', $env:STOHS_TEST_CSHARP) }
           if ($env:STOHS_TEST_PACKAGE -and '${{ inputs.soak }}' -eq 'true') { $inputArgs += '-RunSoak' }
+          if ($env:STOHS_TEST_PACKAGE -and '${{ inputs.paired_launch }}' -eq 'true') { $inputArgs += '-MeasurePairedLaunch' }
           powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @inputArgs -OutDir artifacts/tests/rust-windows-verify -FailOnUiaMissing
 
       - name: Replay the packaged Windows source build in an isolated Cargo home

@@ -24,6 +24,7 @@ param(
     [string]$CSharpExe = '',
     [switch]$UseExtractedPackage,
     [switch]$RunSoak,
+    [switch]$MeasurePairedLaunch,
     [switch]$FailOnUiaMissing
 )
 
@@ -2866,6 +2867,70 @@ function Write-SoakSample($Proc, [string]$Phase, [int]$Elapsed, [int]$Cycle, [st
     } | Export-Csv -LiteralPath $Path -Append -NoTypeInformation -Encoding UTF8
 }
 
+function Measure-PairedLaunches {
+    if (-not $CSharpExe) {
+        Add-Check 'PairedLaunchEvidence' 'BLOCKED' 'The pinned C# comparison executable is unavailable'
+        return
+    }
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'PairedLaunches')).FullName
+    $editions = foreach ($name in @('CSharp', 'Rust')) {
+        $folder = (New-Item -ItemType Directory (Join-Path $stage $name)).FullName
+        if ($name -eq 'CSharp') {
+            $baseline = Split-Path -Parent (Resolve-Path -LiteralPath $CSharpExe).Path
+            Get-ChildItem -LiteralPath $baseline | Where-Object Name -ne 'Stohs' | Copy-Item -Destination $folder -Recurse
+        } else {
+            Copy-Item -LiteralPath $stagedExe -Destination $folder
+        }
+        New-Item -ItemType File -Force -Path (Join-Path $folder 'Portable') | Out-Null
+        $binary = Join-Path $folder 'Stohs.exe'
+        [pscustomobject]@{ Name = $name; Folder = $folder; Exe = $binary; SHA256 = (Get-FileHash -LiteralPath $binary).Hash }
+    }
+    $evidence = Join-Path $OutDir 'paired-startup.csv'
+    for ($sample = 0; $sample -le 30; $sample++) {
+        $order = if ($sample % 2 -eq 0) { @(0, 1) } else { @(1, 0) }
+        foreach ($index in $order) {
+            $edition = $editions[$index]
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $process = Start-Process -FilePath $edition.Exe -WorkingDirectory $edition.Folder -ArgumentList '-portable','-NoHotkeys' -PassThru
+            try {
+                $window = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 18000
+                if (-not $window -or -not [StohsVerifyNative]::IsWindowVisible([IntPtr]$window.Current.NativeWindowHandle)) {
+                    throw "$($edition.Name) sample $sample has no visible main window"
+                }
+                $hwndMs = $timer.ElapsedMilliseconds
+                $ready = $false
+                $deadline = $hwndMs + 5000
+                while ($timer.ElapsedMilliseconds -lt $deadline -and -not $ready) {
+                    $nodes = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                        [System.Windows.Automation.Condition]::TrueCondition)
+                    $ready = $nodes.Count -ge 8
+                    if (-not $ready) { Start-Sleep -Milliseconds 30 }
+                }
+                if (-not $ready) { throw "$($edition.Name) sample $sample did not expose its UI controls" }
+                $uiaMs = $timer.ElapsedMilliseconds
+                Start-Sleep -Milliseconds 750
+                $metrics = Get-MetricsSnapshot $process
+                [pscustomobject]@{
+                    Edition = $edition.Name; SHA256 = $edition.SHA256; Sample = $sample
+                    Scenario = if ($sample -eq 0) { 'FirstPortableProfile' } else { 'FreshProcessWithExistingProfile' }
+                    VisibleHwndMs = $hwndMs; UiAutomationMs = $uiaMs
+                    WorkingSetMiB = $metrics.WorkingSetMB; PrivateMiB = $metrics.PrivateMB
+                    Gdi = $metrics.GdiObjects; User = $metrics.UserObjects
+                } | Export-Csv -LiteralPath $evidence -Append -Encoding UTF8 -NoTypeInformation
+            } finally {
+                if ($process.HasExited) { throw "$($edition.Name) sample $sample exited before shutdown" }
+                $stop = Start-Process -FilePath $edition.Exe -WorkingDirectory $edition.Folder -ArgumentList '-portable','-ExitStohs' -PassThru
+                $null = $stop.WaitForExit(4000)
+                if (-not $process.WaitForExit(6000)) {
+                    $process.Kill()
+                    throw "$($edition.Name) sample $sample did not exit cleanly"
+                }
+            }
+        }
+    }
+    Add-Check 'PairedLaunchEvidence' 'PASS' 'Both executables completed one first-profile launch and 30 fresh-process relaunches on this Windows runner'
+}
+
 function Test-DesktopSoak {
     $path = Join-Path $OutDir 'desktop-soak.csv'
     $config = Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json'
@@ -3050,6 +3115,13 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
             Test-CaptureViewport $viewportTest
         } catch {
             Add-Check $viewportTest 'FAIL' $_.Exception.Message
+        }
+    }
+    if ($MeasurePairedLaunch) {
+        try {
+            Measure-PairedLaunches
+        } catch {
+            Add-Check 'PairedLaunchEvidence' 'FAIL' $_.Exception.Message
         }
     }
     try {
