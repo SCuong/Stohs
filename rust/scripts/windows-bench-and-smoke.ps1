@@ -23,6 +23,7 @@ param(
     [string]$OutDir = '',
     [string]$CSharpExe = '',
     [switch]$UseExtractedPackage,
+    [switch]$RunSoak,
     [switch]$FailOnUiaMissing
 )
 
@@ -76,6 +77,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -106,10 +108,29 @@ public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string windowClass, string title);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowCallback callback, IntPtr extra);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int capacity);
     [DllImport("shell32.dll")] private static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER id, out RECT rect);
+    private delegate bool EnumWindowCallback(IntPtr hwnd, IntPtr extra);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NOTIFYICONIDENTIFIER { public uint Size; public IntPtr Window; public uint Id; public Guid Guid; }
+
+    public static IntPtr FindProcessWindow(uint process, string expectedTitle) {
+        IntPtr match = IntPtr.Zero;
+        var title = new StringBuilder(128);
+        EnumWindows(delegate(IntPtr current, IntPtr _) {
+            uint owner;
+            GetWindowThreadProcessId(current, out owner);
+            if (owner != process) return true;
+            title.Length = 0;
+            GetWindowText(current, title, title.Capacity);
+            if (title.ToString() != expectedTitle) return true;
+            match = current;
+            return false;
+        }, IntPtr.Zero);
+        return match;
+    }
 
     public static bool FindTrayIcon(IntPtr controller, out RECT bounds) {
         var id = new NOTIFYICONIDENTIFIER {
@@ -2214,10 +2235,8 @@ function Test-TrayExplorerRecovery {
         $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
         if (-not $main) { throw 'Tray fixture main window did not open' }
         $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
-        $ctrl = [StohsVerifyNative]::FindWindow($null, 'StohsController')
-        [uint32]$controllerPid = 0
-        $null = [StohsVerifyNative]::GetWindowThreadProcessId($ctrl, [ref]$controllerPid)
-        if ($controllerPid -ne $process.Id) { throw 'The hidden tray controller did not belong to the fixture' }
+        $ctrl = [StohsVerifyNative]::FindProcessWindow([uint32]$process.Id, 'StohsController')
+        if ($ctrl -eq [IntPtr]::Zero) { throw 'The fixture did not expose its hidden tray controller' }
         $bounds = New-Object StohsVerifyNative+RECT
         $registered = [StohsVerifyNative]::FindTrayIcon($ctrl, [ref]$bounds)
         Add-Check 'TrayRegistersWithExplorer' $(if ($registered) { 'PASS' } else { 'FAIL' }) "ShellFoundIcon=$registered"
@@ -2485,6 +2504,104 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
     }
 }
 
+function Write-SoakSample($Proc, [string]$Phase, [int]$Elapsed, [int]$Cycle, [string]$Path) {
+    $m = Get-MetricsSnapshot $Proc
+    [pscustomobject]@{
+        Phase = $Phase
+        TimeUtc = [DateTime]::UtcNow.ToString('o')
+        ElapsedSeconds = $Elapsed
+        Cycle = $Cycle
+        WorkingSetMB = $m.WorkingSetMB
+        PrivateMB = $m.PrivateMB
+        Handles = $m.Handles
+        GdiObjects = $m.GdiObjects
+        UserObjects = $m.UserObjects
+        CpuTotalMs = $m.CpuTotalMs
+    } | Export-Csv -LiteralPath $Path -Append -NoTypeInformation -Encoding UTF8
+}
+
+function Test-DesktopSoak {
+    $path = Join-Path $OutDir 'desktop-soak.csv'
+    $config = Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json'
+    $original = [IO.File]::ReadAllBytes($config)
+    $process = $null
+    $clean = $false
+    $source = Join-Path $WorkRoot 'selected image.png'
+    Set-AfterCaptureJobConfig 'CopyImageToClipboard'
+    try {
+        $instance = Launch-StohsAndWaitReady @('-NoHotkeys')
+        $process = $instance.Process
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        for ($i = 0; $i -le 30; $i++) {
+            if ($i -gt 0) { Start-Sleep -Seconds 60 }
+            Write-SoakSample $process 'IdleBefore' ([int]$clock.Elapsed.TotalSeconds) 0 $path
+        }
+        $load = [Diagnostics.Stopwatch]::StartNew()
+        for ($cycle = 1; $cycle -le 200; $cycle++) {
+            $due = 36 * ($cycle - 1)
+            while ($load.Elapsed.TotalSeconds -lt $due) {
+                Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling([Math]::Min(60000, 1000 * ($due - $load.Elapsed.TotalSeconds)))))
+            }
+            $capture = Invoke-RegionCaptureCycle $process.Id "SoakCapture$cycle" $false $false
+            if (-not $capture.Closed -or -not $capture.ClipboardChanged -or $capture.ImgSize -ne '301x201') {
+                throw "Soak capture $cycle did not return the requested region"
+            }
+            $cancel = Invoke-RegionCaptureCycle $process.Id "SoakCancel$cycle" $false $true
+            if (-not $cancel.Closed -or $cancel.ClipboardChanged) { throw "Soak cancel $cycle did not preserve the clipboard" }
+            $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-ImageEditor',('"' + $source + '"') -PassThru
+            $null = $request.WaitForExit(4000)
+            $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 8000
+            if (-not $editor) { throw "Soak editor $cycle did not open" }
+            $adjusted = $false
+            for ($i = 0; $i -lt 20 -and -not $adjusted; $i++) {
+                $adjusted = Click-OwnedUiaControl $editor 'Beautify'
+                if (-not $adjusted) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $adjusted) { throw "Soak editor $cycle could not toggle Beautify" }
+            $edited = Read-EditorClipboardImage $editor
+            try {
+                if ($edited.Width -ne 144 -or $edited.Height -ne 128) { throw "Soak editor $cycle did not produce an edited image" }
+            } finally { $edited.Dispose() }
+            if (-not (Invoke-UiaByName $editor 'Undo')) { throw "Soak editor $cycle did not offer Undo" }
+            $handle = [IntPtr]$editor.Current.NativeWindowHandle
+            [StohsVerifyNative]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            for ($i = 0; $i -lt 50 -and [StohsVerifyNative]::IsWindowVisible($handle); $i++) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ([StohsVerifyNative]::IsWindowVisible($handle)) { throw "Soak editor $cycle did not close" }
+            Write-SoakSample $process 'CaptureEditCancel' ([int]$clock.Elapsed.TotalSeconds) $cycle $path
+            if ($cycle % 20 -eq 0) { Write-Host "Soak completed $cycle/200 cycles" }
+        }
+        while ($load.Elapsed.TotalSeconds -lt 7200) {
+            Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling([Math]::Min(60000, 1000 * (7200 - $load.Elapsed.TotalSeconds)))))
+        }
+        $load.Stop()
+        if (-not (Click-OwnedUiaControl $instance.Window 'Clear session')) { throw 'Could not release gallery previews after soak' }
+        for ($i = 0; $i -le 30; $i++) {
+            if ($i -gt 0) { Start-Sleep -Seconds 60 }
+            Write-SoakSample $process 'IdleAfterClear' ([int]$clock.Elapsed.TotalSeconds) 200 $path
+        }
+        $rows = Import-Csv -LiteralPath $path
+        $idleBefore = @($rows | Where-Object Phase -eq 'IdleBefore')
+        $idleAfter = @($rows | Where-Object Phase -eq 'IdleAfterClear')
+        $median = {
+            param($samples, $field)
+            $numbers = @($samples | ForEach-Object { [double]$_.$field } | Sort-Object)
+            $numbers[[int][Math]::Floor($numbers.Count / 2)]
+        }
+        $initialPrivate = & $median $idleBefore 'PrivateMB'
+        $privateGrowth = (& $median $idleAfter 'PrivateMB') - $initialPrivate
+        $gdiGrowth = (& $median $idleAfter 'GdiObjects') - (& $median $idleBefore 'GdiObjects')
+        $userGrowth = (& $median $idleAfter 'UserObjects') - (& $median $idleBefore 'UserObjects')
+        $within = $privateGrowth -le [Math]::Max(32, $initialPrivate * 0.15) -and $gdiGrowth -le 5 -and $userGrowth -le 5
+        $clean = Stop-StohsInstance $process
+        Add-Check 'DesktopSoak200Cycles' $(if ($within -and $clean) { 'PASS' } else { 'FAIL' }) "Cycles=200, LoadSeconds=$([int]$load.Elapsed.TotalSeconds), PrivateDeltaMiB=$privateGrowth, GdiDelta=$gdiGrowth, UserDelta=$userGrowth, CleanExit=$clean"
+    } finally {
+        if ($process -and -not $process.HasExited -and -not (Stop-StohsInstance $process)) { $process.Kill() }
+        [IO.File]::WriteAllBytes($config, $original)
+    }
+}
+
 if ($env:GITHUB_ACTIONS -eq 'true') {
     try {
         Test-ProfileRoundTrip
@@ -2584,6 +2701,17 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     } catch {
         Add-Check 'TrayExplorerRecovery' 'FAIL' $_.Exception.Message
         $_.ScriptStackTrace | Set-Content -LiteralPath (Join-Path $OutDir 'tray-explorer-error.txt')
+    }
+    if ($RunSoak) {
+        try {
+            if ($checks | Where-Object Status -ne 'PASS') {
+                Add-Check 'DesktopSoak200Cycles' 'BLOCKED' 'A required functional verification check is still open'
+            } else {
+                Test-DesktopSoak
+            }
+        } catch {
+            Add-Check 'DesktopSoak200Cycles' 'FAIL' $_.Exception.Message
+        }
     }
 }
 

@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, rewrite/rust]
   workflow_dispatch:
+    inputs:
+      soak:
+        description: 'Run the 200-cycle interactive Windows soak on the private recovery branch'
+        type: boolean
+        default: false
 
 jobs:
   ubuntu-checks:
@@ -163,6 +168,7 @@ jobs:
             @('-Exe', 'rust/target/release/Stohs.exe')
           }
           if ($env:STOHS_TEST_CSHARP) { $inputArgs += @('-CSharpExe', $env:STOHS_TEST_CSHARP) }
+          if ($env:STOHS_TEST_PACKAGE -and '${{ inputs.soak }}' -eq 'true') { $inputArgs += '-RunSoak' }
           powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @inputArgs -OutDir artifacts/tests/rust-windows-verify -FailOnUiaMissing
 
       - name: Upload verification artifacts
