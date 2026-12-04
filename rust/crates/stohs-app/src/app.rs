@@ -563,7 +563,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             refresh_theme(bridge.as_ref(), &main_win);
         }
         if taskbar_recreated {
-            tray.on_taskbar_created();
+            let restored = tray.on_taskbar_created();
+            if let Some(ref logger) = file_logger {
+                logger.write_line_immediate(&format!(
+                    "Taskbar recreated: tray registered={restored}"
+                ));
+            }
         }
         for raw_wparam in hk_wparams {
             // SAFETY: Queries which window owns the current keyboard focus.
@@ -1783,6 +1788,10 @@ unsafe extern "system" fn ctrl_wnd_proc(
         }
         if st.taskbar_created_msg != 0 && msg == st.taskbar_created_msg {
             st.pending_taskbar_recreate = true;
+            // SAFETY: Wake the main loop if PeekMessage dispatched this nonqueued broadcast.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_APP_MAIN_UI_WAKE, WPARAM(0), LPARAM(0));
+            }
             return LRESULT(0);
         }
     }

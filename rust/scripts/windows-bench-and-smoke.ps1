@@ -2437,6 +2437,10 @@ function Test-TrayExplorerRecovery {
         }
         $status = if ($restored) { 'PASS' } elseif ($restoredPid -eq 0 -or $restoredPid -eq $shellPid) { 'BLOCKED' } else { 'FAIL' }
         Add-Check 'TrayExplorerRecovery' $status "ExplorerBefore=$shellPid, ExplorerAfter=$restoredPid, RestoredIcon=$restored, AppPid=$($process.Id)"
+        Get-ChildItem (Join-Path $profile 'Logs') -Filter 'Stohs-Log-*.txt' -ErrorAction SilentlyContinue |
+            Select-String -Pattern 'Taskbar recreated:' |
+            ForEach-Object { $_.Line } |
+            Set-Content -LiteralPath (Join-Path $OutDir 'tray-explorer-registration.txt')
         if (-not $restored) { return }
 
         $x = [int](($bounds.Left + $bounds.Right) / 2)

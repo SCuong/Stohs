@@ -84,9 +84,10 @@ impl TrayIcon {
         self.sync();
     }
 
-    pub fn on_taskbar_created(&mut self) {
+    pub fn on_taskbar_created(&mut self) -> bool {
         self.added = false;
         self.sync();
+        self.added
     }
 
     pub fn parse_callback(&self, msg: u32, lparam: isize) -> Option<TrayClick> {
