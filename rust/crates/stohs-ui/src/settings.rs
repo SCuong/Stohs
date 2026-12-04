@@ -44,6 +44,7 @@ pub fn show_application_settings(
     let tokens = ThemeTokens::for_ui(ui);
     let mut close = false;
     let language = configured_language(config.language, system_language);
+    let label = |key, english| translate(language, key, english);
 
     section_card_frame(ui).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -56,7 +57,7 @@ pub fn show_application_settings(
                 .trim_end_matches(['.', '…']),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary_button(ui, "Done").clicked() {
+                if primary_button(ui, label("ApplicationSettingsWindow_Save", "Done")).clicked() {
                     commands.push(UiCommand::SaveConfigs);
                     close = true;
                 }
@@ -65,9 +66,21 @@ pub fn show_application_settings(
         ui.separator();
 
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(tab, AppSettingsTab::General, "General");
-            ui.selectable_value(tab, AppSettingsTab::Paths, "Paths");
-            ui.selectable_value(tab, AppSettingsTab::Advanced, "Advanced");
+            ui.selectable_value(
+                tab,
+                AppSettingsTab::General,
+                label("ApplicationSettingsWindow_General", "General"),
+            );
+            ui.selectable_value(
+                tab,
+                AppSettingsTab::Paths,
+                label("ApplicationSettingsWindow_Paths", "Paths"),
+            );
+            ui.selectable_value(
+                tab,
+                AppSettingsTab::Advanced,
+                label("ApplicationSettingsWindow_Advanced", "Advanced"),
+            );
         });
         ui.separator();
 
@@ -137,16 +150,28 @@ pub fn show_application_settings(
                         ui.colored_label(tokens.text_secondary, note);
                     }
                     if ui
-                        .checkbox(&mut config.show_tray, "Show tray icon")
+                        .checkbox(
+                            &mut config.show_tray,
+                            label("ApplicationSettingsWindow_ShowTrayIcon", "Show tray icon"),
+                        )
                         .changed()
                     {
                         commands.push(UiCommand::SetTrayVisible(config.show_tray));
                     }
                     ui.checkbox(
                         &mut config.remember_main_form_position,
-                        "Remember window position",
+                        label(
+                            "ApplicationSettingsWindow_RememberMainWindowPosition",
+                            "Remember window position",
+                        ),
                     );
-                    ui.checkbox(&mut config.remember_main_form_size, "Remember window size");
+                    ui.checkbox(
+                        &mut config.remember_main_form_size,
+                        label(
+                            "ApplicationSettingsWindow_RememberMainWindowSize",
+                            "Remember window size",
+                        ),
+                    );
                     ui.checkbox(
                         &mut config.silent_run,
                         "Start minimized in background (-silent)",
@@ -157,7 +182,10 @@ pub fn show_application_settings(
                     );
                     ui.checkbox(
                         &mut config.history_save_tasks,
-                        "Record saved captures in SQLite History",
+                        label(
+                            "ApplicationSettingsWindow_SaveTasksToHistory",
+                            "Record saved captures in SQLite History",
+                        ),
                     );
 
                     ui.add_space(6.0);
@@ -173,7 +201,10 @@ pub fn show_application_settings(
                 AppSettingsTab::Paths => {
                     ui.checkbox(
                         &mut config.use_custom_screenshots_path,
-                        "Use custom screenshots folder",
+                        label(
+                            "ApplicationSettingsWindow_UseCustomScreenshotsFolder",
+                            "Use custom screenshots folder",
+                        ),
                     );
                     ui.add_space(4.0);
                     let folder_lbl = ui.label("Folder:");
@@ -202,7 +233,10 @@ pub fn show_application_settings(
                     );
                     ui.checkbox(
                         &mut config.auto_cleanup_log_files,
-                        "Automatically clean up old log files",
+                        label(
+                            "ApplicationSettingsWindow_AutomaticallyCleanupOldLogFiles",
+                            "Automatically clean up old log files",
+                        ),
                     );
                     if config.auto_cleanup_log_files {
                         let label = ui.label("Log files to keep");
@@ -245,17 +279,21 @@ pub fn show_application_settings(
 pub fn show_task_settings(
     ui: &mut Ui,
     task: &mut TaskSettings,
+    language: SupportedLanguage,
     tab: &mut TaskSettingsTab,
     commands: &mut Vec<UiCommand>,
 ) -> bool {
     let tokens = ThemeTokens::for_ui(ui);
     let mut close = false;
+    let label = |key, english| translate(language, key, english);
 
     section_card_frame(ui).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.heading("Task settings");
+            ui.heading(
+                label("MainMenuBuilder_TaskSettings", "Task settings").trim_end_matches(['.', '…']),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary_button(ui, "Done").clicked() {
+                if primary_button(ui, label("ApplicationSettingsWindow_Save", "Done")).clicked() {
                     commands.push(UiCommand::SaveConfigs);
                     close = true;
                 }
@@ -264,12 +302,36 @@ pub fn show_task_settings(
         ui.separator();
 
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(tab, TaskSettingsTab::General, "General & Notifications");
-            ui.selectable_value(tab, TaskSettingsTab::Image, "Image");
-            ui.selectable_value(tab, TaskSettingsTab::FileNaming, "File naming");
-            ui.selectable_value(tab, TaskSettingsTab::Capture, "Capture");
-            ui.selectable_value(tab, TaskSettingsTab::RegionCapture, "Region capture");
-            ui.selectable_value(tab, TaskSettingsTab::ImageEditor, "Image editor");
+            ui.selectable_value(
+                tab,
+                TaskSettingsTab::General,
+                label("TaskSettingsWindow_General", "General & Notifications"),
+            );
+            ui.selectable_value(
+                tab,
+                TaskSettingsTab::Image,
+                label("TaskSettingsWindow_Image", "Image"),
+            );
+            ui.selectable_value(
+                tab,
+                TaskSettingsTab::FileNaming,
+                label("TaskSettingsWindow_FileNaming", "File naming"),
+            );
+            ui.selectable_value(
+                tab,
+                TaskSettingsTab::Capture,
+                label("TaskSettingsWindow_Capture", "Capture"),
+            );
+            ui.selectable_value(
+                tab,
+                TaskSettingsTab::RegionCapture,
+                label("TaskSettingsWindow_RegionCapture", "Region capture"),
+            );
+            ui.selectable_value(
+                tab,
+                TaskSettingsTab::ImageEditor,
+                label("TaskSettingsWindow_ImageEditor", "Image editor"),
+            );
         });
         ui.separator();
 
@@ -282,13 +344,19 @@ pub fn show_task_settings(
                     TaskSettingsTab::General => {
                         ui.checkbox(
                             &mut task.general_settings.play_sound_after_capture,
-                            "Play sound after capture",
+                            label(
+                                "TaskSettingsWindow_PlaySoundAfterCaptureIsMade",
+                                "Play sound after capture",
+                            ),
                         );
                         ui.checkbox(
                             &mut task
                                 .general_settings
                                 .show_toast_notification_after_task_completed,
-                            "Show toast notification after task completes",
+                            label(
+                                "TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted",
+                                "Show toast notification after task completes",
+                            ),
                         );
                         ui.checkbox(
                             &mut task.general_settings.disable_notifications_on_fullscreen,
@@ -344,7 +412,7 @@ pub fn show_task_settings(
                             });
                     }
                     TaskSettingsTab::Image => {
-                        ComboBox::from_label("Format")
+                        ComboBox::from_label(label("TaskSettingsWindow_ImageFormat", "Format"))
                             .selected_text(format!("{:?}", task.image_settings.image_format))
                             .show_ui(ui, |ui| {
                                 for fmt in [
@@ -408,22 +476,25 @@ pub fn show_task_settings(
                                 .range(64..=50_000)
                                 .prefix("Size threshold (KB): "),
                         );
-                        ComboBox::from_label("When file exists")
-                            .selected_text(format!("{:?}", task.image_settings.file_exist_action))
-                            .show_ui(ui, |ui| {
-                                for act in [
-                                    FileExistAction::Ask,
-                                    FileExistAction::Overwrite,
-                                    FileExistAction::UniqueName,
-                                    FileExistAction::Cancel,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut task.image_settings.file_exist_action,
-                                        act,
-                                        format!("{act:?}"),
-                                    );
-                                }
-                            });
+                        ComboBox::from_label(label(
+                            "TaskSettingsWindow_IfFileExists",
+                            "When file exists",
+                        ))
+                        .selected_text(format!("{:?}", task.image_settings.file_exist_action))
+                        .show_ui(ui, |ui| {
+                            for act in [
+                                FileExistAction::Ask,
+                                FileExistAction::Overwrite,
+                                FileExistAction::UniqueName,
+                                FileExistAction::Cancel,
+                            ] {
+                                ui.selectable_value(
+                                    &mut task.image_settings.file_exist_action,
+                                    act,
+                                    format!("{act:?}"),
+                                );
+                            }
+                        });
                     }
                     TaskSettingsTab::FileNaming => {
                         let field_w = (ui.available_width() - 8.0).clamp(160.0, 360.0);
@@ -462,22 +533,34 @@ pub fn show_task_settings(
                     TaskSettingsTab::Capture => {
                         ui.checkbox(
                             &mut task.capture_settings.show_cursor,
-                            "Show mouse cursor in screenshots",
+                            label(
+                                "TaskSettingsWindow_ShowCursorInScreenshots",
+                                "Show mouse cursor in screenshots",
+                            ),
                         );
                         ui.checkbox(
                             &mut task.capture_settings.capture_shadow,
-                            "Include window shadow",
+                            label(
+                                "TaskSettingsWindow_CaptureWindowWithShadow",
+                                "Include window shadow",
+                            ),
                         );
                         ui.checkbox(
                             &mut task.capture_settings.capture_client_area,
-                            "Capture client area only",
+                            label(
+                                "TaskSettingsWindow_CaptureClientAreaForWindowCaptures",
+                                "Capture client area only",
+                            ),
                         );
                         ui.add(
                             egui::Slider::new(
                                 &mut task.capture_settings.screenshot_delay,
                                 0.0..=15.0,
                             )
-                            .text("Screenshot delay (s)"),
+                            .text(label(
+                                "TaskSettingsWindow_ScreenshotDelaySeconds",
+                                "Screenshot delay (s)",
+                            )),
                         );
 
                         ui.separator();
@@ -487,7 +570,13 @@ pub fn show_task_settings(
                             &mut capture.screen_record_show_bar,
                             "Show recording controls",
                         );
-                        ui.checkbox(&mut capture.screen_record_show_cursor, "Include the cursor");
+                        ui.checkbox(
+                            &mut capture.screen_record_show_cursor,
+                            label(
+                                "TaskSettingsWindow_ShowCursorInRecording",
+                                "Include the cursor",
+                            ),
+                        );
                         ui.checkbox(&mut capture.screen_record_system_audio, "System audio");
                         ui.checkbox(&mut capture.screen_record_microphone, "Microphone");
                         ui.add(

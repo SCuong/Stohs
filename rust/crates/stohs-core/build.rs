@@ -54,8 +54,32 @@ fn used_key(key: &str) -> bool {
     key.starts_with("MainMenuBuilder_")
         || matches!(
             key,
-            "ApplicationSettingsWindow_LanguageLabel"
+            "ApplicationSettingsWindow_Advanced"
+                | "ApplicationSettingsWindow_AutomaticallyCleanupOldLogFiles"
+                | "ApplicationSettingsWindow_General"
+                | "ApplicationSettingsWindow_LanguageLabel"
+                | "ApplicationSettingsWindow_Paths"
+                | "ApplicationSettingsWindow_RememberMainWindowPosition"
+                | "ApplicationSettingsWindow_RememberMainWindowSize"
+                | "ApplicationSettingsWindow_Save"
+                | "ApplicationSettingsWindow_SaveTasksToHistory"
+                | "ApplicationSettingsWindow_ShowTrayIcon"
+                | "ApplicationSettingsWindow_UseCustomScreenshotsFolder"
                 | "MainWindow_StohsHotkeys"
+                | "TaskSettingsWindow_Capture"
+                | "TaskSettingsWindow_CaptureClientAreaForWindowCaptures"
+                | "TaskSettingsWindow_CaptureWindowWithShadow"
+                | "TaskSettingsWindow_FileNaming"
+                | "TaskSettingsWindow_General"
+                | "TaskSettingsWindow_IfFileExists"
+                | "TaskSettingsWindow_Image"
+                | "TaskSettingsWindow_ImageEditor"
+                | "TaskSettingsWindow_ImageFormat"
+                | "TaskSettingsWindow_PlaySoundAfterCaptureIsMade"
+                | "TaskSettingsWindow_RegionCapture"
                 | "TaskSettingsWindow_ScreenshotDelaySeconds"
+                | "TaskSettingsWindow_ShowCursorInRecording"
+                | "TaskSettingsWindow_ShowCursorInScreenshots"
+                | "TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted"
         )
 }

@@ -333,6 +333,7 @@ impl MainWindowView {
                     if show_task_settings(
                         ui,
                         &mut self.config.default_task_settings,
+                        configured_language(self.config.language, self.system_language),
                         &mut self.task_settings_tab,
                         &mut self.commands,
                     ) {

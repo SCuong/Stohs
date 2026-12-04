@@ -986,10 +986,13 @@ function Test-CSharpRollback([string]$RustExe, [string]$RustRoot, [string]$Legac
         if (-not $main) { throw 'C# did not open the staged rollback profile' }
         $opened = $false
         for ($attempt = 0; $attempt -lt 35 -and -not $opened; $attempt++) {
-            $opened = Invoke-UiaByName $main 'History...'
+            $opened = Click-OwnedUiaControl $main 'History...'
             if (-not $opened) { Start-Sleep -Milliseconds 100 }
         }
-        if (-not $opened) { throw 'C# History was unavailable after rollback' }
+        if (-not $opened) {
+            Dump-UiaDescendants $main (Join-Path $OutDir 'csharp-rollback-main.txt')
+            throw 'C# History was unavailable after rollback'
+        }
         $history = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs - History' -TimeoutMs 10000
         if (-not $history) { throw 'C# did not open restored history' }
         $names = @(('anh-' + [char]0x1ec7 + '.png'), $file.Name)
@@ -1658,6 +1661,28 @@ function Test-LocalizedNavigation {
             Dump-UiaDescendants $main (Join-Path $OutDir "locale-$language.txt")
             [StohsVerifyNative]::SaveWindowPng([IntPtr]$main.Current.NativeWindowHandle, (Join-Path $OutDir "locale-$language.png")) | Out-Null
             Add-Check "LocalizedNavigation$language" $(if ($match) { 'PASS' } else { 'FAIL' }) "StableAutomationId=$([bool]$capture), MatchesCSharpLabel=$match"
+            $opened = $false
+            $matched = $false
+            $settings = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'MainMenuBuilder_ApplicationSettings')
+            $settingsButton = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $settings)
+            if ($settingsButton) { $opened = Click-OwnedUiaControl $main $settingsButton.Current.Name }
+            if ($opened) {
+                $names = foreach ($key in @('ApplicationSettingsWindow_General', 'ApplicationSettingsWindow_Paths', 'ApplicationSettingsWindow_ShowTrayIcon')) {
+                    $xml.root.data | Where-Object name -eq $key | Select-Object -ExpandProperty value
+                }
+                $conditions = @($names | ForEach-Object {
+                    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $_)
+                })
+                for ($attempt = 0; $attempt -lt 35 -and -not $matched; $attempt++) {
+                    $found = @($conditions | Where-Object { $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $_) })
+                    $matched = $found.Count -eq 3
+                    if (-not $matched) { Start-Sleep -Milliseconds 100 }
+                }
+                Dump-UiaDescendants $main (Join-Path $OutDir "locale-$language-settings.txt")
+                [StohsVerifyNative]::SaveWindowPng([IntPtr]$main.Current.NativeWindowHandle, (Join-Path $OutDir "locale-$language-settings.png")) | Out-Null
+            }
+            Add-Check "LocalizedApplicationSettings$language" $(if ($matched) { 'PASS' } else { 'FAIL' }) "Opened=$opened, AllThreeCSharpLabelsPresent=$matched"
         } finally {
             if (-not $process.HasExited) {
                 $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
