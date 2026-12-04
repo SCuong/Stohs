@@ -21,6 +21,7 @@ param(
     [string]$Exe = '',
     [string]$WorkRoot = '',
     [string]$OutDir = '',
+    [string]$CSharpExe = '',
     [switch]$UseExtractedPackage,
     [switch]$FailOnUiaMissing
 )
@@ -413,10 +414,13 @@ function Stop-StohsInstance($TargetProc) {
     return $TargetProc.WaitForExit(8000)
 }
 
-function Invoke-RegionCaptureCycle([int]$MainPid, [string]$Label, [bool]$CaptureOverlayPng, [bool]$CancelWithEsc) {
+function Invoke-RegionCaptureCycle(
+    [int]$MainPid, [string]$Label, [bool]$CaptureOverlayPng, [bool]$CancelWithEsc,
+    [string]$FixtureExe = $stagedExe, [string]$FixtureRoot = $WorkRoot
+) {
     $seqBefore = [StohsVerifyNative]::GetClipboardSequenceNumber()
     $swOv = [Diagnostics.Stopwatch]::StartNew()
-    $ipcProc = Start-Process -FilePath $stagedExe -ArgumentList '-RectangleRegion' -WorkingDirectory $WorkRoot -PassThru
+    $ipcProc = Start-Process -FilePath $FixtureExe -ArgumentList '-RectangleRegion' -WorkingDirectory $FixtureRoot -PassThru
     $ovWin = Find-WindowByPidAndTitle -TargetPid $MainPid -TitleSubstring 'Region capture' -TimeoutMs 10000
     if ($null -eq $ovWin) {
         throw "[$Label] Region capture overlay window did not appear within 10000 ms."
@@ -907,6 +911,102 @@ print(json.dumps({"Rows": rows, "Sequence": 42, "Integrity": "ok"}))
     $untouched = (Get-FileHash -LiteralPath $source).Hash -eq $before -and
         (Get-FileHash -LiteralPath "$source-wal").Hash -eq $walBefore
     Add-Check 'LegacySqliteWal' $(if ($verified -and $untouched) { 'PASS' } else { 'FAIL' }) "WalOnlyRowAndSequence=$verified, SourceDbAndWalUnchanged=$untouched"
+    if ($CSharpExe -and $verified -and $untouched) {
+        try {
+            Test-CSharpRollback $exe $stage $source $before $walBefore
+        } catch {
+            Add-Check 'CSharpReopensRustRollback' 'FAIL' $_.Exception.Message
+            $_.ScriptStackTrace | Set-Content -LiteralPath (Join-Path $OutDir 'csharp-rollback-error.txt')
+        }
+    }
+}
+
+function Test-CSharpRollback([string]$RustExe, [string]$RustRoot, [string]$LegacyDb, [string]$LegacyHash, [string]$WalHash) {
+    $config = Join-Path $RustRoot 'Stohs-Rust/ApplicationConfig.json'
+    $settings = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+    $settings.Language = 'English'
+    $settings.ShowStartScreen = $false
+    $settings.HistorySaveTasks = $true
+    $settings.DefaultTaskSettings.AfterCaptureJob = 'SaveImageToFile'
+    $settings.DefaultTaskSettings.UploadSettings.NameFormatPattern = 'rollback-new-capture'
+    $settings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $config -Encoding UTF8
+    $process = Start-Process -FilePath $RustExe -WorkingDirectory $RustRoot -ArgumentList '-NoHotkeys' -PassThru
+    try {
+        $window = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
+        if (-not $window) { throw 'The imported Rust profile did not open' }
+        $capture = Invoke-RegionCaptureCycle $process.Id 'CutoverDelta' $false $false $RustExe $RustRoot
+        if (-not $capture.Closed) { throw 'The capture overlay did not close' }
+        $screenshots = Join-Path $RustRoot 'Stohs-Rust/Screenshots'
+        $file = $null
+        for ($attempt = 0; $attempt -lt 40 -and -not $file; $attempt++) {
+            $file = Get-ChildItem -LiteralPath $screenshots -Filter 'rollback-new-capture*.png' -File -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if (-not $file) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $file) { throw 'The Rust profile did not create the post-cutover capture' }
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $RustExe -WorkingDirectory $RustRoot -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(5000)) { $process.Kill(); throw 'The Rust profile did not close cleanly before export' }
+        }
+    }
+    $captureHash = (Get-FileHash -LiteralPath $file.FullName).Hash
+    $archive = Join-Path $RustRoot 'rollback snapshot.sxb'
+    $export = Start-Process -FilePath $RustExe -WorkingDirectory $RustRoot -ArgumentList '-ExportBackup',('"' + $archive + '"') -PassThru
+    if (-not $export.WaitForExit(15000)) { $export.Kill(); throw 'Rollback archive export did not exit' }
+    if ($export.ExitCode -ne 0) { throw "Rollback archive export returned $($export.ExitCode)" }
+
+    $rollback = (New-Item -ItemType Directory (Join-Path $WorkRoot 'CSharpRollback')).FullName
+    $baseline = Split-Path (Resolve-Path -LiteralPath $CSharpExe).Path
+    Get-ChildItem -LiteralPath $baseline | Where-Object Name -ne 'Stohs' | Copy-Item -Destination $rollback -Recurse
+    $exe = Join-Path $rollback 'Stohs.exe'
+    New-Item -ItemType File -Force -Path (Join-Path $rollback 'Portable') | Out-Null
+    # The C# in-app import filters out databases. Restore the complete snapshot before starting it.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, (Join-Path $rollback 'Stohs'))
+    $db = Join-Path $rollback 'Stohs/History.db'
+    $profileHash = (Get-FileHash -LiteralPath $db).Hash
+    $process = Start-Process -FilePath $exe -WorkingDirectory $rollback -ArgumentList '-portable','-NoHotkeys' -PassThru
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 18000
+        if (-not $main) { throw 'C# did not open the staged rollback profile' }
+        $opened = $false
+        for ($attempt = 0; $attempt -lt 35 -and -not $opened; $attempt++) {
+            $opened = Invoke-UiaByName $main 'History...'
+            if (-not $opened) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $opened) { throw 'C# History was unavailable after rollback' }
+        $history = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs - History' -TimeoutMs 10000
+        if (-not $history) { throw 'C# did not open restored history' }
+        $names = @(('anh-' + [char]0x1ec7 + '.png'), $file.Name)
+        $tree = Join-Path $OutDir 'csharp-rollback-history.txt'
+        $found = $false
+        for ($attempt = 0; $attempt -lt 35 -and -not $found; $attempt++) {
+            Dump-UiaDescendants $history $tree
+            $displayed = Get-Content -LiteralPath $tree -Raw
+            $found = $displayed.Contains($names[0]) -and $displayed.Contains($names[1])
+            if (-not $found) { Start-Sleep -Milliseconds 100 }
+        }
+        [StohsVerifyNative]::SaveWindowPng([IntPtr]$history.Current.NativeWindowHandle, (Join-Path $OutDir 'csharp-rollback-history.png')) | Out-Null
+        $original = (Get-FileHash -LiteralPath $LegacyDb).Hash -eq $LegacyHash -and
+            (Get-FileHash -LiteralPath "$LegacyDb-wal").Hash -eq $WalHash
+        $image = (Get-FileHash -LiteralPath $file.FullName).Hash -eq $captureHash
+        $pass = $found -and $original -and $image
+        Add-Check 'CSharpReopensRustRollback' $(if ($pass) { 'PASS' } else { 'FAIL' }) "LegacyAndNewRowsVisible=$found, OriginalProfileIntact=$original, CaptureUnchanged=$image"
+        [ordered]@{
+            CSharpExeSha256 = (Get-FileHash -LiteralPath $exe).Hash
+            SnapshotSha256 = (Get-FileHash -LiteralPath $archive).Hash
+            RestoredSqliteSha256 = $profileHash
+            CaptureSha256 = $captureHash
+        } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutDir 'csharp-rollback-identity.json') -Encoding Ascii
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $rollback -ArgumentList '-portable','-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill(); throw 'C# did not exit cleanly after confirming rollback' }
+        }
+    }
 }
 
 function Test-ImportedHistorySearch([string]$RestoreExe, [string]$RestoreRoot) {

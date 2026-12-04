@@ -134,6 +134,26 @@ jobs:
             "STOHS_TEST_FFPROBE=$decoder" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           } finally { $zip.Dispose() }
 
+      - name: Prepare .NET for the C# rollback baseline
+        if: github.ref == 'refs/heads/codex/stohs-migration-recovery'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the audited C# baseline for rollback verification
+        if: github.ref == 'refs/heads/codex/stohs-migration-recovery'
+        shell: pwsh
+        run: |
+          $base = '9249760a104d9d5f926e233318df148964d8e8aa'
+          git fetch --no-tags --depth=1 origin $base
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the audited C# source tree' }
+          git diff --exit-code --name-only $base HEAD -- Stohs/ ':(glob)Stohs.*/**' Stohs.sln Directory.Build.props Directory.Packages.props
+          if ($LASTEXITCODE -ne 0) { throw 'C# source differs from the audited baseline' }
+          dotnet build Stohs.sln -c Release -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) { throw 'The C# rollback baseline did not build' }
+          $exe = (Resolve-Path 'Stohs/bin/Release/win-x64/Stohs.exe').Path
+          "STOHS_TEST_CSHARP=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Run Rust Windows UIA, Capture, Copy Matrix & Benchmark Harness (STA)
         shell: pwsh
         run: |
@@ -142,6 +162,7 @@ jobs:
           } else {
             @('-Exe', 'rust/target/release/Stohs.exe')
           }
+          if ($env:STOHS_TEST_CSHARP) { $inputArgs += @('-CSharpExe', $env:STOHS_TEST_CSHARP) }
           powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @inputArgs -OutDir artifacts/tests/rust-windows-verify -FailOnUiaMissing
 
       - name: Upload verification artifacts
