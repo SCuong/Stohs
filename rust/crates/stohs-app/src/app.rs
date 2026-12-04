@@ -614,6 +614,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         for click in tray_events {
+            if let Some(ref logger) = file_logger {
+                logger.write_line_immediate(&format!("Tray click: {click:?}"));
+            }
             handle_tray_click(
                 click,
                 ctrl_hwnd,
@@ -1805,6 +1808,10 @@ unsafe extern "system" fn ctrl_wnd_proc(
             };
             if let Some(c) = click {
                 st.pending_tray.push_back(c);
+                // SAFETY: Wake the controller when Explorer delivers the click as a sent message.
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), WM_APP_MAIN_UI_WAKE, WPARAM(0), LPARAM(0));
+                }
             }
             return LRESULT(0);
         }

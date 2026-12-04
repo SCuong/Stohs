@@ -1465,7 +1465,18 @@ function Test-PhotoEditor {
                 $edited.GetPixel(20, 16).ToArgb() -eq [Drawing.Color]::FromArgb(255, 64, 0).ToArgb()
             $edited.Save((Join-Path $OutDir 'photo-editor-invert.png'), [Drawing.Imaging.ImageFormat]::Png)
         } finally { $edited.Dispose() }
-        if (-not (Invoke-UiaByName $editor 'Undo')) { throw 'Photo Editor adjustment could not be undone' }
+        $undoButton = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Undo')
+        $undoClicked = $false
+        for ($attempt = 0; $attempt -lt 25 -and -not $undoClicked; $attempt++) {
+            $undo = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $undoButton)
+            if ($undo -and $undo.Current.IsEnabled) { $undoClicked = Click-OwnedUiaControl $editor 'Undo' }
+            if (-not $undoClicked) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $undoClicked) {
+            Dump-UiaDescendants $editor (Join-Path $OutDir 'photo-editor-undo-unavailable.txt')
+            throw 'Photo Editor Undo did not expose an enabled click target'
+        }
         $undone = Read-EditorClipboardImage $editor
         try { $undid = $undone.GetPixel(20, 16).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb() } finally { $undone.Dispose() }
         $preserved = (Get-FileHash -LiteralPath $source).Hash -eq $original
@@ -2590,6 +2601,10 @@ function Test-TrayExplorerRecovery {
         }
         $reopened = [StohsVerifyNative]::IsWindowVisible($mainHandle) -and -not $process.HasExited
         Add-Check 'TrayReopenWindow' $(if ($reopened) { 'PASS' } else { 'FAIL' }) "SameMainWindowReopened=$reopened"
+        Get-ChildItem (Join-Path $profile 'Logs') -Filter 'Stohs-Log-*.txt' -ErrorAction SilentlyContinue |
+            Select-String -Pattern 'Tray click:' |
+            ForEach-Object { $_.Line } |
+            Set-Content -LiteralPath (Join-Path $OutDir 'tray-explorer-clicks.txt')
     } finally {
         if (-not $process.HasExited) {
             $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
@@ -2599,9 +2614,10 @@ function Test-TrayExplorerRecovery {
     }
 }
 
-function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')][string]$Name) {
+function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4RecordingHotkeys', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')][string]$Name) {
     $loopback = $Name -eq 'Mp4LoopbackAudio'
     $missingAudio = $Name -eq 'Mp4MissingAudioDevice'
+    $recordingHotkeys = $Name -eq 'Mp4RecordingHotkeys'
     if ($loopback -and [StohsVerifyNative]::waveOutGetNumDevs() -eq 0) {
         Add-Check $Name 'BLOCKED' 'The Windows desktop exposes no playback device for a synthetic loopback signal'
         return
@@ -2638,10 +2654,16 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                 ScreenRecordStartDelayEnabled=($Name -eq 'GifCountdownAbort')
                 ScreenRecordStartDelay=8
             }}} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+            if ($recordingHotkeys) {
+                '{"Hotkeys":[{"HotkeyInfo":{"Hotkey":"F8, Control, Alt"},"TaskSettings":{"Job":"PauseScreenRecording"}},{"HotkeyInfo":{"Hotkey":"F9, Control, Alt"},"TaskSettings":{"Job":"StopScreenRecording"}}]}' |
+                    Set-Content -LiteralPath (Join-Path $profile.FullName 'HotkeysConfig.json') -Encoding Ascii
+            }
         }
         $sentinel = Set-SentinelClipboard 23 17
         [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
-        $process = Start-Process -FilePath $viewportExe -ArgumentList '-Silent','-NoHotkeys',$switch -WorkingDirectory $stage -PassThru
+        $arguments = @('-Silent', $switch)
+        if (-not $recordingHotkeys) { $arguments += '-NoHotkeys' }
+        $process = Start-Process -FilePath $viewportExe -ArgumentList $arguments -WorkingDirectory $stage -PassThru
         $region = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
         if (-not $region) {
             $detail = 'The region selection window did not open'
@@ -2736,7 +2758,27 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                 $detail = "ControlsClosed=$closed, RemainingFiles=$remaining, ClipboardUnchanged=$copyIntact, ProcessAlive=$(-not $process.HasExited)"
                 return
             }
-            if ($Name -eq 'Mp4PauseResume') {
+            if ($recordingHotkeys) {
+                [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
+                if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) {
+                    throw 'The synthetic viewport did not own foreground for the recorder hotkeys'
+                }
+                Start-Sleep -Milliseconds 450
+                foreach ($expected in @('Resume', 'Pause')) {
+                    [StohsVerifyNative]::SendShortcut(0x77, $true, $false, $true)
+                    $target = [System.Windows.Automation.PropertyCondition]::new(
+                        [System.Windows.Automation.AutomationElement]::NameProperty, $expected)
+                    $enabled = $false
+                    for ($attempt = 0; $attempt -lt 25 -and -not $enabled; $attempt++) {
+                        $button = $controls.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $target)
+                        $enabled = $button -and $button.Current.IsEnabled
+                        if (-not $enabled) { Start-Sleep -Milliseconds 100 }
+                    }
+                    if (-not $enabled) { throw "Background Ctrl+Alt+F8 did not expose $expected" }
+                    if ($expected -eq 'Resume') { Start-Sleep -Milliseconds 3000 }
+                }
+                Start-Sleep -Milliseconds 500
+            } elseif ($Name -eq 'Mp4PauseResume') {
                 Start-Sleep -Milliseconds 550
                 if (-not (Click-OwnedUiaControl $controls 'Pause')) { throw 'MP4 pause unavailable' }
                 Start-Sleep -Milliseconds 3000
@@ -2753,8 +2795,15 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                 }
                 Start-Sleep -Milliseconds 1250
             }
-            $stop = Start-Process -FilePath $viewportExe -ArgumentList '-StopScreenRecording' -WorkingDirectory $stage -PassThru
-            $null = $stop.WaitForExit(3500)
+            if ($recordingHotkeys) {
+                if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) {
+                    throw 'Stohs took foreground before the background Stop shortcut'
+                }
+                [StohsVerifyNative]::SendShortcut(0x78, $true, $false, $true)
+            } else {
+                $stop = Start-Process -FilePath $viewportExe -ArgumentList '-StopScreenRecording' -WorkingDirectory $stage -PassThru
+                $null = $stop.WaitForExit(3500)
+            }
             if ($sound) { $sound.Stop() }
             $file = $null
             $extension = $kind.ToLowerInvariant()
@@ -2769,7 +2818,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                 if ($errorWindow) { Dump-UiaDescendants $errorWindow (Join-Path $OutDir "$extension-recording-error.txt") }
                 return
             }
-            $evidenceName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-resume' } elseif ($loopback) { 'mp4-loopback-audio' } else { "$extension-recording" }
+            $evidenceName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-resume' } elseif ($recordingHotkeys) { 'mp4-background-hotkeys' } elseif ($loopback) { 'mp4-loopback-audio' } else { "$extension-recording" }
             Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $OutDir "$evidenceName-fixture.$extension")
             if ($Name -eq 'GifRecording') {
                 $decoded = [System.Drawing.Image]::FromFile($file.FullName)
@@ -2789,7 +2838,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                     $detail = "Decoder exit code: $LASTEXITCODE"
                     return
                 }
-                $jsonName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-decoded.json' } elseif ($loopback) { 'mp4-loopback-decoded.json' } else { 'mp4-decoded.json' }
+                $jsonName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-decoded.json' } elseif ($recordingHotkeys) { 'mp4-hotkeys-decoded.json' } elseif ($loopback) { 'mp4-loopback-decoded.json' } else { 'mp4-decoded.json' }
                 $probed | Set-Content -LiteralPath (Join-Path $OutDir $jsonName) -Encoding UTF8
                 $media = $probed | Out-String | ConvertFrom-Json
                 $streams = $media.streams
@@ -2820,7 +2869,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                 } else { -not $audio }
                 $passed = $passed -and $audioMatches
                 $duration = [double]::Parse($media.format.duration, [Globalization.CultureInfo]::InvariantCulture)
-                if ($Name -eq 'Mp4PauseResume') { $passed = $passed -and $duration -ge 0.5 -and $duration -lt 3.0 }
+                if ($Name -eq 'Mp4PauseResume' -or $recordingHotkeys) { $passed = $passed -and $duration -ge 0.5 -and $duration -lt 3.0 }
                 $status = if ($passed) { 'PASS' } else { 'FAIL' }
                 $detail = "Codec=$($video.codec_name), DecodedFrames=$($video.nb_read_frames), Size=$($video.width)x$($video.height), Duration=$duration, AudioPresent=$([bool]$audio), SignalFrames=$signalFrames"
             }
@@ -3198,7 +3247,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     } catch {
         Add-Check 'GalleryCombine' 'FAIL' $_.Exception.Message
     }
-    foreach ($viewportTest in @('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')) {
+    foreach ($viewportTest in @('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4RecordingHotkeys', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')) {
         try {
             Test-CaptureViewport $viewportTest
         } catch {
