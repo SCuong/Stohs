@@ -9,6 +9,7 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $evidenceDir = (New-Item -ItemType Directory -Force $Evidence).FullName
 $product = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'stohs-package')).FullName
 $noticeRoot = (New-Item -ItemType Directory (Join-Path $product 'Notices')).FullName
+$projectLicenses = (New-Item -ItemType Directory (Join-Path $product 'Licenses')).FullName
 $target = 'x86_64-pc-windows-msvc'
 $metadata = cargo metadata --manifest-path "$repo/rust/Cargo.toml" --format-version 1 --locked --filter-platform $target | ConvertFrom-Json
 $graph = @(cargo tree --manifest-path "$repo/rust/Cargo.toml" --locked --target $target -p stohs-app -e normal,build --prefix none --format '{p}|{l}|{f}')
@@ -78,8 +79,8 @@ $missing | Set-Content (Join-Path $evidenceDir 'notices-needing-review.txt')
 
 $exe = Get-Item -LiteralPath "$repo/rust/target/release/Stohs.exe"
 Copy-Item -LiteralPath $exe.FullName -Destination $product
-Copy-Item -LiteralPath "$repo/LICENSE.txt", "$repo/NOTICE.md", "$repo/PRIVACY.md", "$repo/Licenses/ShareX_license.txt" -Destination $product
-Copy-Item -LiteralPath "$repo/Licenses/dotnet-known-colors-license.txt" -Destination $noticeRoot
+Copy-Item -LiteralPath "$repo/LICENSE.txt", "$repo/NOTICE.md", "$repo/PRIVACY.md" -Destination $product
+Copy-Item -LiteralPath "$repo/Licenses/ShareX_license.txt", "$repo/Licenses/dotnet-known-colors-license.txt" -Destination $projectLicenses
 New-Item -ItemType File (Join-Path $product 'Portable') | Out-Null
 $package = Join-Path $evidenceDir 'Stohs-portable-verification.zip'
 $source = Join-Path $evidenceDir 'Stohs-corresponding-source.zip'
