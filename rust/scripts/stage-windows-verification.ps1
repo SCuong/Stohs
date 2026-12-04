@@ -99,6 +99,7 @@ Private Windows verification build from commit $env:GITHUB_SHA.
 Corresponding source and vendored dependencies are in Stohs-corresponding-source.zip from this CI run.
 Build from rust with cargo build --release --locked --offline -p stohs-app using the recorded rustc version and Microsoft C++ build tools for $target.
 Cargo.lock records the dependency versions and source archive checksums.
+See build-identity.json from this CI run for the Windows image and build tool versions.
 "@ | Set-Content (Join-Path $product 'SOURCE.txt')
 $hashes = foreach ($file in Get-ChildItem -LiteralPath $product -Recurse -File) {
     [ordered]@{ Path = [IO.Path]::GetRelativePath($product, $file.FullName); SHA256 = (Get-FileHash -LiteralPath $file.FullName).Hash }
@@ -127,8 +128,11 @@ if ($normalImports -match '(?i)\b(mfplat|mfreadwrite|vcruntime140(?:_1)?)\.dll\b
     Run = $env:GITHUB_RUN_ID
     Attempt = $env:GITHUB_RUN_ATTEMPT
     RunnerImage = $env:ImageVersion
+    Windows = [Runtime.InteropServices.RuntimeInformation]::OSDescription
     Target = $target
     Rust = (rustc --version --verbose) -join [Environment]::NewLine
+    VisualStudio = (& $vswhere -latest -property installationVersion)
+    MsvcToolset = (Get-Item -LiteralPath $dumpbin).VersionInfo.ProductVersion
     CargoLockSha256 = (Get-FileHash -LiteralPath "$repo/rust/Cargo.lock").Hash
     ExeSha256 = (Get-FileHash -LiteralPath $exe.FullName).Hash
     ExeBytes = $exe.Length
