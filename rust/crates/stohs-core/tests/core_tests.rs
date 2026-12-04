@@ -1275,10 +1275,26 @@ fn app_paths_log_file_uses_year_month_format() {
     });
     paths.ensure_directories().unwrap();
     assert!(paths.backup_dir().is_dir());
-    assert!(paths.logs_dir().is_dir());
+    assert!(!paths.logs_dir().exists());
     assert!(paths.default_screenshots_root().is_dir());
     let dt = Local.with_ymd_and_hms(2026, 12, 2, 10, 0, 0).unwrap();
+    let logger = FileLogger::open(paths.log_file_path(dt)).unwrap();
+    assert!(logger.path().is_file());
     assert!(paths.log_file_path(dt).ends_with("Stohs-Log-2026-12.txt"));
+}
+
+#[test]
+fn log_retention_keeps_active_and_unrelated_files() {
+    let folder = TempDir::new().unwrap();
+    let old = folder.path().join("Stohs-Log-2025-01.txt");
+    let unrelated = folder.path().join("Stohs-Log-notes.txt");
+    std::fs::write(&old, "old diagnostic log").unwrap();
+    std::fs::write(&unrelated, "user notes").unwrap();
+    let active = FileLogger::open(folder.path().join("Stohs-Log-2026-12.txt")).unwrap();
+    active.prune_old_logs(1).unwrap();
+    assert!(active.path().exists());
+    assert!(!old.exists());
+    assert_eq!(std::fs::read_to_string(unrelated).unwrap(), "user notes");
 }
 
 #[test]

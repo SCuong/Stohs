@@ -1106,13 +1106,31 @@ function Test-EditorInsertImage {
         [System.Windows.Forms.SendKeys]::SendWait('^a')
         [System.Windows.Forms.Clipboard]::SetText($overlay)
         [System.Windows.Forms.SendKeys]::SendWait('^v')
-        if (-not (Invoke-UiaByName $dialog 'Open')) { throw 'Open dialog could not select the bitmap' }
+        $value = $pathNode.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        for ($attempt = 0; $attempt -lt 20 -and $value.Current.Value -ne $overlay; $attempt++) {
+            Start-Sleep -Milliseconds 50
+        }
+        if ($value.Current.Value -ne $overlay) {
+            Dump-UiaDescendants $dialog (Join-Path $OutDir 'editor-insert-path-failed.txt')
+            throw 'The native Open dialog did not accept the fixture path'
+        }
+        if (-not (Click-OwnedUiaControl $dialog 'Open')) { throw 'Open dialog could not select the bitmap' }
+        for ($attempt = 0; $attempt -lt 40 -and [StohsVerifyNative]::IsWindowVisible($dh); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        if ([StohsVerifyNative]::IsWindowVisible($dh)) {
+            Dump-UiaDescendants $dialog (Join-Path $OutDir 'editor-insert-open-failed.txt')
+            throw 'The native Open dialog stayed open after selecting the fixture'
+        }
         $placed = $false
         for ($attempt = 0; $attempt -lt 40 -and -not $placed; $attempt++) {
             $placed = Click-OwnedUiaControl $editor 'Right'
             if (-not $placed) { Start-Sleep -Milliseconds 100 }
         }
-        if (-not $placed) { throw 'No placement controls appeared after selecting the PNG' }
+        if (-not $placed) {
+            Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-insert-placement-failed.txt')
+            throw 'No placement controls appeared after selecting the PNG'
+        }
         $result = Read-EditorClipboardImage $editor -ExpectPng
         try {
             $colored = $result.GetPixel(66, 2)
@@ -1540,6 +1558,56 @@ function Test-AutostartOwnership {
     }
 }
 
+function Test-LoggingPrivacy {
+    foreach ($disabled in @($true, $false)) {
+        $stage = Join-Path $WorkRoot "Logging-$disabled"
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $exe = Join-Path $stage 'Stohs.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $exe
+        New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+        $profile = New-Item -ItemType Directory -Path (Join-Path $stage 'Stohs-Rust')
+        @{DisableLogging = $disabled; AutoCleanupLogFiles = $true; CleanupKeepFileCount = 1} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+        $logs = Join-Path $profile.FullName 'Logs'
+        $otherFile = Join-Path $logs 'keep-this.txt'
+        $oldLog = Join-Path $logs 'Stohs-Log-2000-01.txt'
+        if (-not $disabled) {
+            New-Item -ItemType Directory -Path $logs | Out-Null
+            Set-Content -LiteralPath $oldLog -Value 'dated fixture'
+            Set-Content -LiteralPath $otherFile -Value 'unrelated fixture'
+        }
+        $imageName = 'private synthetic path sentinel.png'
+        $imagePath = Join-Path $stage $imageName
+        Copy-Item -LiteralPath (Join-Path $WorkRoot 'selected image.png') -Destination $imagePath
+        $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+        try {
+            $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
+            if (-not $main) { throw 'Logging fixture main window did not appear' }
+            $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ImageEditor',('"' + $imagePath + '"') -PassThru
+            if (-not $request.WaitForExit(4000) -or $request.ExitCode -ne 0) { throw 'The secondary process did not forward the fixture request' }
+            $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 10000
+            if (-not $editor) { throw 'The primary process did not open the forwarded fixture' }
+            [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(4000)) { throw 'The logging fixture did not shut down' }
+            if ($disabled) {
+                $absent = -not (Test-Path -LiteralPath $logs)
+                Add-Check 'LoggingOptOut' $(if ($absent) { 'PASS' } else { 'FAIL' }) "NoLogDirectory=$absent, ForwardedEditorOpened=True"
+            } else {
+                $files = @(Get-ChildItem -LiteralPath $logs -Filter 'Stohs-Log-*.txt' -File)
+                $retained = $files.Count -eq 1 -and -not (Test-Path -LiteralPath $oldLog) -and (Test-Path -LiteralPath $otherFile)
+                Add-Check 'LoggingRetention' $(if ($retained) { 'PASS' } else { 'FAIL' }) "MonthlyLogs=$($files.Count), UnrelatedFilePreserved=$(Test-Path -LiteralPath $otherFile)"
+                $logged = $files | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }
+                $redacted = $logged -match 'IPC command received' -and -not ($logged -match [Regex]::Escape($imageName))
+                Add-Check 'LoggingIpcPathRedacted' $(if ($redacted) { 'PASS' } else { 'FAIL' }) "ForwardedEditorOpened=True, LogContainsOnlyEvent=$redacted"
+            }
+        } finally {
+            if (-not $process.HasExited) { $process.Kill() }
+        }
+    }
+}
+
 function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')][string]$Name) {
     $recording = $Name -ne 'ScrollingCapture'
     $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
@@ -1773,6 +1841,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-AutostartOwnership
     } catch {
         Add-Check 'AutostartOwnership' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-LoggingPrivacy
+    } catch {
+        Add-Check 'LoggingPrivacy' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {

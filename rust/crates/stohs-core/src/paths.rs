@@ -177,7 +177,6 @@ impl AppPaths {
         }
         std::fs::create_dir_all(&self.personal_folder)?;
         std::fs::create_dir_all(self.backup_dir())?;
-        std::fs::create_dir_all(self.logs_dir())?;
         std::fs::create_dir_all(self.default_screenshots_root())?;
         Ok(())
     }

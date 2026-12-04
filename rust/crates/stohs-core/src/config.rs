@@ -1519,6 +1519,9 @@ impl ApplicationThemeOptions {
 pub struct ApplicationConfig {
     #[serde(deserialize_with = "deserialize_null_default")]
     pub application_version: String,
+    pub disable_logging: bool,
+    pub auto_cleanup_log_files: bool,
+    pub cleanup_keep_file_count: i32,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub default_task_settings: TaskSettings,
     pub show_start_screen: bool,
@@ -1575,6 +1578,9 @@ impl Default for ApplicationConfig {
     fn default() -> Self {
         Self {
             application_version: env!("CARGO_PKG_VERSION").to_string(),
+            disable_logging: false,
+            auto_cleanup_log_files: false,
+            cleanup_keep_file_count: 10,
             default_task_settings: TaskSettings::default(),
             show_start_screen: true,
             name_parser_auto_increment_number: 0,

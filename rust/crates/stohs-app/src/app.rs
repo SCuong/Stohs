@@ -267,26 +267,33 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     paths.ensure_directories()?;
 
-    let file_logger = if paths.sandbox {
-        None
-    } else {
-        logging::FileLogger::open(paths.log_file_path(Local::now())).ok()
-    };
-    if let Some(ref logger) = file_logger {
-        logger.write_line_immediate(&format!(
-            "Starting Stohs (Rust) v{} ({}) [ipc +{}ms]",
-            env!("CARGO_PKG_VERSION"),
-            paths.detection_method.description(),
-            startup_t0.elapsed().as_millis(),
-        ));
-    }
-
     use stohs_core::config::ConfigOrigin;
 
     let (mut app_cfg, app_origin, _) =
         ApplicationConfig::load_profile(&paths.application_config_path());
     if app_origin == ConfigOrigin::Absent {
         save_application_config(&paths, &app_cfg);
+    }
+
+    let file_logger = if paths.sandbox || app_cfg.disable_logging || registry_logging_disabled() {
+        None
+    } else {
+        logging::FileLogger::open(paths.log_file_path(Local::now())).ok()
+    };
+    if let Some(ref logger) = file_logger {
+        if app_cfg.auto_cleanup_log_files
+            && logger
+                .prune_old_logs(app_cfg.cleanup_keep_file_count.max(0) as u32)
+                .is_err()
+        {
+            logger.write_line_immediate("Could not complete diagnostic log retention.");
+        }
+        logger.write_line_immediate(&format!(
+            "Starting Stohs (Rust) v{} ({}) [ipc +{}ms]",
+            env!("CARGO_PKG_VERSION"),
+            paths.detection_method.description(),
+            startup_t0.elapsed().as_millis(),
+        ));
     }
 
     let (mut hk_cfg, hotkeys_origin, _) =
@@ -519,7 +526,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or_default();
         for batch in forwarded_batches {
             if let Some(ref logger) = file_logger {
-                logger.write_line_immediate(&format!("IPC forwarded args: {batch:?}"));
+                logger.write_line_immediate("IPC command received");
             }
             let parsed = CliOptions::parse(batch);
             let commands = if parsed.commands.is_empty() && !parsed.silent {
@@ -1777,30 +1784,61 @@ fn save_hotkeys_config(paths: &AppPaths, config: &HotkeysConfig) {
 }
 
 fn registry_personal_path() -> Option<String> {
-    let key = to_wide(r"SOFTWARE\Stohs");
-    let name = to_wide("PersonalPath");
+    [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
+        .into_iter()
+        .find_map(|hive| registry_system_option_string(hive, windows::core::w!("PersonalPath")))
+}
+
+fn registry_logging_disabled() -> bool {
+    use windows::core::w;
     [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
         .into_iter()
         .find_map(|hive| {
-            let mut buffer = [0u16; 32768];
-            let mut size = std::mem::size_of_val(&buffer) as u32;
-            // SAFETY: The subkey/value names are null-terminated and size describes the writable buffer.
-            let result = unsafe {
+            let mut value = 0_u32;
+            let mut bytes = std::mem::size_of_val(&value) as u32;
+            // SAFETY: Reads a DWORD of the current policy into a writable buffer.
+            let status = unsafe {
                 RegGetValueW(
                     hive,
-                    PCWSTR(key.as_ptr()),
-                    PCWSTR(name.as_ptr()),
-                    RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                    w!(r"SOFTWARE\Stohs"),
+                    w!("DisableLogging"),
+                    RRF_RT_REG_DWORD,
                     None,
-                    Some(buffer.as_mut_ptr().cast()),
-                    Some(&mut size),
+                    Some((&mut value as *mut u32).cast()),
+                    Some(&mut bytes),
                 )
             };
-            result.is_ok().then(|| {
-                let n = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-                String::from_utf16_lossy(&buffer[..n])
-            })
+            if status.is_ok() {
+                return Some(value != 0);
+            }
+            registry_system_option_string(hive, w!("DisableLogging"))
+                .and_then(|text| text.trim().to_ascii_lowercase().parse::<bool>().ok())
         })
+        .unwrap_or(false)
+}
+
+fn registry_system_option_string(
+    hive: windows::Win32::System::Registry::HKEY,
+    name: PCWSTR,
+) -> Option<String> {
+    let mut buffer = [0u16; 32768];
+    let mut size = std::mem::size_of_val(&buffer) as u32;
+    // SAFETY: The key and value names are NUL-terminated and size describes the writable buffer.
+    let status = unsafe {
+        RegGetValueW(
+            hive,
+            windows::core::w!(r"SOFTWARE\Stohs"),
+            name,
+            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+            None,
+            Some(buffer.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    status.is_ok().then(|| {
+        let n = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+        String::from_utf16_lossy(&buffer[..n])
+    })
 }
 
 fn windows_documents_dir(fallback: &Path) -> PathBuf {

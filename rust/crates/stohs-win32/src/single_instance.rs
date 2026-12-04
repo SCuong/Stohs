@@ -23,7 +23,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
-    PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
+    PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
@@ -161,6 +162,7 @@ where
 }
 
 fn send_args_to_existing_instance(pipe: &str, args: &[String]) -> Win32Result<()> {
+    let payload = encode_args(args)?;
     let wide = to_wide(pipe);
     // SAFETY: Connecting to local named pipe with read/write access.
     let raw = unsafe {
@@ -186,12 +188,16 @@ fn send_args_to_existing_instance(pipe: &str, args: &[String]) -> Win32Result<()
         }
     }
 
-    let payload = encode_args(args);
     let mut written = 0u32;
     // SAFETY: `payload` is a valid contiguous buffer.
     unsafe {
         WriteFile(pipe.0, Some(&payload), Some(&mut written), None)
             .map_err(|e| Win32Error::Ipc(format!("write pipe failed: {}", e.message())))?;
+    }
+    if written as usize != payload.len() {
+        return Err(Win32Error::Ipc(
+            "IPC command was not delivered in full".into(),
+        ));
     }
     Ok(())
 }
@@ -262,7 +268,7 @@ fn create_restricted_pipe(wide_name: &[u16], sddl_str: &str) -> Option<OwnedHand
         CreateNamedPipeW(
             PCWSTR(wide_name.as_ptr()),
             PIPE_ACCESS_DUPLEX,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_UNLIMITED_INSTANCES,
             PIPE_BUF_BYTES,
             PIPE_BUF_BYTES,
@@ -299,17 +305,28 @@ fn read_args_from_pipe(pipe: HANDLE) -> Option<Vec<String>> {
     decode_args(&buf[..total])
 }
 
-fn encode_args(args: &[String]) -> Vec<u8> {
-    let count = args.len().min(MAX_IPC_ARGS) as u32;
+fn encode_args(args: &[String]) -> Win32Result<Vec<u8>> {
+    if args.len() > MAX_IPC_ARGS {
+        return Err(Win32Error::Ipc(
+            "Too many arguments for one IPC command".into(),
+        ));
+    }
+    let count = args.len() as u32;
     let mut out = Vec::with_capacity(64);
     out.extend_from_slice(&count.to_le_bytes());
-    for arg in args.iter().take(MAX_IPC_ARGS) {
+    for arg in args {
         let bytes = arg.as_bytes();
-        let len = bytes.len().min(MAX_IPC_ARG_BYTES) as u32;
+        if bytes.len() > MAX_IPC_ARG_BYTES || out.len() + 4 + bytes.len() > PIPE_BUF_BYTES as usize
+        {
+            return Err(Win32Error::Ipc(
+                "IPC command exceeds the permitted argument size".into(),
+            ));
+        }
+        let len = bytes.len() as u32;
         out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(&bytes[..len as usize]);
+        out.extend_from_slice(bytes);
     }
-    out
+    Ok(out)
 }
 
 fn decode_args(data: &[u8]) -> Option<Vec<String>> {
@@ -340,7 +357,7 @@ fn decode_args(data: &[u8]) -> Option<Vec<String>> {
         out.push(s.to_string());
         cursor += len;
     }
-    Some(out)
+    (cursor == data.len()).then_some(out)
 }
 
 /// Build an SDDL string granting `GENERIC_ALL` exclusively to the current user's SID
@@ -363,7 +380,7 @@ fn current_user_only_sddl() -> String {
         return "D:(A;;GA;;;OW)".to_string();
     }
     let mut buf = vec![0u8; needed as usize];
-    // SAFETY: `buf` is `needed` bytes aligned for reading `TOKEN_USER`.
+    // SAFETY: `buf` has `needed` bytes writable by GetTokenInformation.
     if unsafe {
         GetTokenInformation(
             token,
@@ -378,7 +395,7 @@ fn current_user_only_sddl() -> String {
         return "D:(A;;GA;;;OW)".to_string();
     }
     // SAFETY: `GetTokenInformation(TokenUser)` initializes `TOKEN_USER` at start of `buf`.
-    let token_user = unsafe { &*(buf.as_ptr().cast::<TOKEN_USER>()) };
+    let token_user = unsafe { buf.as_ptr().cast::<TOKEN_USER>().read_unaligned() };
     let mut sid_pwstr = PWSTR::null();
     // SAFETY: `token_user.User.Sid` is valid for lifetime of `buf`.
     if unsafe { ConvertSidToStringSidW(token_user.User.Sid, &mut sid_pwstr) }.is_err() {
@@ -415,7 +432,16 @@ pub(crate) fn wide_as_le_bytes(wide: &[u16]) -> &[u8] {
 
 #[cfg(test)]
 mod tests {
-    use super::canonical_profile;
+    use super::{MAX_IPC_ARG_BYTES, canonical_profile, decode_args, encode_args};
+
+    #[test]
+    fn ipc_preserves_unicode_paths_and_reports_overlong_arguments() -> crate::Win32Result<()> {
+        let args = vec!["-ImageEditor".into(), "C:/Hình ảnh/ảnh mới.png".into()];
+        let frame = encode_args(&args)?;
+        assert_eq!(decode_args(&frame), Some(args));
+        assert!(encode_args(&["ảnh".repeat(MAX_IPC_ARG_BYTES)]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn creating_the_profile_keeps_its_instance_namespace() -> std::io::Result<()> {

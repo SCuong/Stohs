@@ -75,6 +75,48 @@ impl FileLogger {
             let _ = guard.flush();
         }
     }
+
+    pub fn prune_old_logs(&self, keep_count: u32) -> std::io::Result<()> {
+        let Some(directory) = self.path.parent() else {
+            return Ok(());
+        };
+        let metadata = std::fs::symlink_metadata(directory)?;
+        if metadata.file_type().is_symlink() {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Ok(());
+            }
+        }
+        let mut old = Vec::new();
+        for entry in std::fs::read_dir(directory)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if entry.path() != self.path && entry.file_type()?.is_file() && is_monthly_log(&name) {
+                old.push((entry.metadata()?.modified().ok(), entry.path()));
+            }
+        }
+        old.sort_unstable_by(|a, b| b.cmp(a));
+        for (_, path) in old.into_iter().skip(keep_count.saturating_sub(1) as usize) {
+            std::fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+}
+
+fn is_monthly_log(file_name: &std::ffi::OsStr) -> bool {
+    file_name
+        .to_str()
+        .and_then(|name| name.strip_prefix("Stohs-Log-"))
+        .and_then(|name| name.strip_suffix(".txt"))
+        .is_some_and(|month| {
+            month.len() == 7
+                && chrono::NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").is_ok()
+        })
 }
 
 impl Drop for FileLogger {

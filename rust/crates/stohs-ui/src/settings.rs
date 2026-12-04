@@ -196,6 +196,22 @@ pub fn show_application_settings(
                     );
                 }
                 AppSettingsTab::Advanced => {
+                    ui.checkbox(
+                        &mut config.disable_logging,
+                        "Disable diagnostic logging on next launch",
+                    );
+                    ui.checkbox(
+                        &mut config.auto_cleanup_log_files,
+                        "Automatically clean up old log files",
+                    );
+                    if config.auto_cleanup_log_files {
+                        let label = ui.label("Log files to keep");
+                        ui.add(
+                            egui::DragValue::new(&mut config.cleanup_keep_file_count)
+                                .range(0..=10_000),
+                        )
+                        .labelled_by(label.id);
+                    }
                     if ui
                         .checkbox(&mut config.disable_hotkeys, "Disable all global hotkeys")
                         .changed()
