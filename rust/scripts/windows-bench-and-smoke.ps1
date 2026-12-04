@@ -1106,13 +1106,14 @@ function Test-EditorCutOutAndClose {
     }
 }
 
-function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'Mp4Recording')][string]$Name) {
+function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')][string]$Name) {
     $recording = $Name -ne 'ScrollingCapture'
-    $kind = if ($Name -eq 'GifRecording') { 'GIF' } else { 'MP4' }
-    $switch = switch ($Name) {
-        'GifRecording' { '-ScreenRecorderGIF' }
-        'Mp4Recording' { '-ScreenRecorder' }
-        'ScrollingCapture' { '-ScrollingCapture' }
+    $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
+    $switch = switch ($kind) {
+        GIF { '-ScreenRecorderGIF' }
+        MP4 {
+            if ($recording) { '-ScreenRecorder' } else { '-ScrollingCapture' }
+        }
     }
     $fixture = [StohsVerifyViewport]::Launch($recording)
     $process = $null
@@ -1124,10 +1125,16 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
         $viewportExe = Join-Path $stage 'Stohs.exe'
         Copy-Item -LiteralPath $stagedExe -Destination $viewportExe
         New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
-        if ($Name -eq 'Mp4Recording') {
+        if ($recording) {
             $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
-            '{"DefaultTaskSettings":{"CaptureSettings":{"ScreenRecordSystemAudio":false,"ScreenRecordMicrophone":false}}}' |
-                Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+            @{DefaultTaskSettings=@{CaptureSettings=@{
+                ScreenRecordSystemAudio=$false
+                ScreenRecordMicrophone=$false
+                ScreenRecordShowBar=$true
+                ScreenRecordAskConfirmationOnAbort=$true
+                ScreenRecordStartDelayEnabled=($Name -eq 'GifCountdownAbort')
+                ScreenRecordStartDelay=8
+            }}} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
         }
         $sentinel = Set-SentinelClipboard 23 17
         [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
@@ -1148,12 +1155,52 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                 $detail = "The $kind recording controls did not open"
                 return
             }
-            Start-Sleep -Milliseconds 1250
+            $controlHwnd = [IntPtr]$controls.Current.NativeWindowHandle
+            $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
+            if ($Name -in @('GifCountdownAbort','Mp4Abort')) {
+                if ($Name -eq 'Mp4Abort') {
+                    $temporary = $null
+                    for ($attempt = 0; $attempt -lt 40 -and -not $temporary; $attempt++) {
+                        $temporary = Get-ChildItem -LiteralPath $outFolder -Filter '.tmp*.mp4' -File -Recurse -ErrorAction SilentlyContinue |
+                            Select-Object -First 1
+                        if (-not $temporary) { Start-Sleep -Milliseconds 100 }
+                    }
+                    if (-not $temporary) { throw 'No temporary MP4 before active recording abort' }
+                }
+                Dump-UiaDescendants $controls (Join-Path $OutDir "$Name-controls.txt")
+                if ($Name -eq 'GifCountdownAbort' -and
+                    -not (Select-String -LiteralPath (Join-Path $OutDir "$Name-controls.txt") -SimpleMatch 'Starting GIF recording')) {
+                    throw 'Abort fixture missed the GIF countdown'
+                }
+                if (-not (Invoke-UiaByName $controls 'Abort')) { throw 'Recording abort button unavailable' }
+                for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                    if (Invoke-UiaByName $controls 'Discard') { break }
+                    Start-Sleep -Milliseconds 100
+                }
+                for ($attempt = 0; $attempt -lt 50 -and [StohsVerifyNative]::IsWindowVisible($controlHwnd); $attempt++) {
+                    Start-Sleep -Milliseconds 100
+                }
+                $remaining = @(Get-ChildItem -LiteralPath $outFolder -File -Force -Recurse -ErrorAction SilentlyContinue).Count
+                $closed = -not [StohsVerifyNative]::IsWindowVisible($controlHwnd)
+                $copyIntact = $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
+                $status = if ($closed -and $remaining -eq 0 -and $copyIntact -and -not $process.HasExited) { 'PASS' } else { 'FAIL' }
+                $detail = "ControlsClosed=$closed, RemainingFiles=$remaining, ClipboardUnchanged=$copyIntact, ProcessAlive=$(-not $process.HasExited)"
+                return
+            }
+            if ($Name -eq 'Mp4PauseResume') {
+                Start-Sleep -Milliseconds 550
+                if (-not (Invoke-UiaByName $controls 'Pause')) { throw 'MP4 pause unavailable' }
+                Start-Sleep -Milliseconds 3000
+                Dump-UiaDescendants $controls (Join-Path $OutDir 'mp4-paused-controls.txt')
+                if (-not (Invoke-UiaByName $controls 'Resume')) { throw 'MP4 resume unavailable after pause' }
+                Start-Sleep -Milliseconds 550
+            } else {
+                Start-Sleep -Milliseconds 1250
+            }
             $stop = Start-Process -FilePath $viewportExe -ArgumentList '-StopScreenRecording' -WorkingDirectory $stage -PassThru
             $null = $stop.WaitForExit(3500)
             $file = $null
             $extension = $kind.ToLowerInvariant()
-            $outFolder = Join-Path $stage 'Stohs-Rust/Screenshots'
             for ($attempt = 0; $attempt -lt 70 -and -not $file; $attempt++) {
                 $file = Get-ChildItem -LiteralPath $outFolder -Filter "*.$extension" -File -Recurse -ErrorAction SilentlyContinue |
                     Where-Object { $_.Name -notlike '.tmp*' } | Select-Object -First 1
@@ -1165,7 +1212,8 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                 if ($errorWindow) { Dump-UiaDescendants $errorWindow (Join-Path $OutDir "$extension-recording-error.txt") }
                 return
             }
-            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $OutDir "$extension-recording-fixture.$extension")
+            $evidenceName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-resume' } else { "$extension-recording" }
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $OutDir "$evidenceName-fixture.$extension")
             if ($Name -eq 'GifRecording') {
                 $decoded = [System.Drawing.Image]::FromFile($file.FullName)
                 try {
@@ -1184,16 +1232,20 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                     $detail = "Decoder exit code: $LASTEXITCODE"
                     return
                 }
-                $probed | Set-Content -LiteralPath (Join-Path $OutDir 'mp4-decoded.json') -Encoding UTF8
-                $streams = ($probed | Out-String | ConvertFrom-Json).streams
+                $jsonName = if ($Name -eq 'Mp4PauseResume') { 'mp4-pause-decoded.json' } else { 'mp4-decoded.json' }
+                $probed | Set-Content -LiteralPath (Join-Path $OutDir $jsonName) -Encoding UTF8
+                $media = $probed | Out-String | ConvertFrom-Json
+                $streams = $media.streams
                 $video = $streams | Where-Object { $_.codec_type -eq 'video' } | Select-Object -First 1
                 $audio = $streams | Where-Object { $_.codec_type -eq 'audio' }
                 $width = ($x2 - $x1 + 1) -band -2
                 $height = ($y2 - $y1 + 1) -band -2
                 $passed = $video.codec_name -eq 'h264' -and [int]$video.nb_read_frames -gt 3 -and
                     $video.width -eq $width -and $video.height -eq $height -and -not $audio
+                $duration = [double]::Parse($media.format.duration, [Globalization.CultureInfo]::InvariantCulture)
+                if ($Name -eq 'Mp4PauseResume') { $passed = $passed -and $duration -ge 0.5 -and $duration -lt 3.0 }
                 $status = if ($passed) { 'PASS' } else { 'FAIL' }
-                $detail = "Codec=$($video.codec_name), DecodedFrames=$($video.nb_read_frames), Size=$($video.width)x$($video.height), AudioPresent=$([bool]$audio)"
+                $detail = "Codec=$($video.codec_name), DecodedFrames=$($video.nb_read_frames), Size=$($video.width)x$($video.height), Duration=$duration, AudioPresent=$([bool]$audio)"
             }
         } else {
             for ($attempt = 0; $attempt -lt 160 -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber(); $attempt++) {
@@ -1219,6 +1271,8 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                 }
             }
         }
+    } catch {
+        $detail = $_.Exception.Message
     } finally {
         if ($process -and -not $process.HasExited) {
             $exit = Start-Process -FilePath $viewportExe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
@@ -1251,7 +1305,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     } catch {
         Add-Check 'EditorCutOutAndClose' 'FAIL' $_.Exception.Message
     }
-    foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'Mp4Recording')) {
+    foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {
             Test-CaptureViewport $viewportTest
         } catch {
