@@ -1762,8 +1762,18 @@ unsafe extern "system" fn ctrl_wnd_proc(
         }
         // SAFETY: Single GUI thread owns `sp`.
         let st = unsafe { &mut *sp };
-        if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED) {
-            st.pending_theme_change = true;
+        let theme_changed = matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED);
+        let taskbar_recreated = st.taskbar_created_msg != 0 && msg == st.taskbar_created_msg;
+        if theme_changed || taskbar_recreated {
+            st.pending_theme_change |= theme_changed;
+            st.pending_taskbar_recreate |= taskbar_recreated;
+            // SAFETY: Wake the main loop if PeekMessage dispatched a nonqueued broadcast.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_APP_MAIN_UI_WAKE, WPARAM(0), LPARAM(0));
+            }
+            if taskbar_recreated {
+                return LRESULT(0);
+            }
         }
         if msg == WM_HOTKEY {
             st.pending_hotkeys.push_back(wparam.0);
@@ -1783,14 +1793,6 @@ unsafe extern "system" fn ctrl_wnd_proc(
             };
             if let Some(c) = click {
                 st.pending_tray.push_back(c);
-            }
-            return LRESULT(0);
-        }
-        if st.taskbar_created_msg != 0 && msg == st.taskbar_created_msg {
-            st.pending_taskbar_recreate = true;
-            // SAFETY: Wake the main loop if PeekMessage dispatched this nonqueued broadcast.
-            unsafe {
-                let _ = PostMessageW(Some(hwnd), WM_APP_MAIN_UI_WAKE, WPARAM(0), LPARAM(0));
             }
             return LRESULT(0);
         }

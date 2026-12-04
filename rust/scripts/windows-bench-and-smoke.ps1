@@ -87,6 +87,7 @@ public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -1845,7 +1846,8 @@ function Test-LocalizedNavigation {
 }
 
 function Test-ThemeCompatibility {
-    $system = Get-ItemPropertyValue -LiteralPath 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue
+    $themeKey = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize'
+    $system = Get-ItemPropertyValue -LiteralPath $themeKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue
     $cases = @(
         @{ Name='LegacyLight'; Fallback='StohsLight'; Follow=$false; Dark=$false },
         @{ Name='LegacyDark'; Fallback='StohsDark'; Follow=$false; Dark=$true }
@@ -1879,6 +1881,36 @@ function Test-ThemeCompatibility {
                 $match = [Math]::Abs([int]$pixel.R - $expected) -lt 12
                 Add-Check "Theme$($case.Name)" $(if ($match) { 'PASS' } else { 'FAIL' }) "CanvasSample=$pixel, ExpectedDark=$($case.Dark)"
             } finally { $bitmap.Dispose() }
+            if ($case.Follow -and $env:GITHUB_ACTIONS -eq 'true') {
+                $controller = [StohsVerifyNative]::FindProcessWindow([uint32]$process.Id, 'StohsController')
+                if ($controller -eq [IntPtr]::Zero) { throw 'The theme fixture controller is unavailable' }
+                Start-Sleep -Milliseconds 350
+                $next = if ($system -eq 0) { 1 } else { 0 }
+                try {
+                    Set-ItemProperty -LiteralPath $themeKey -Name AppsUseLightTheme -Value $next
+                    $notification = [UIntPtr]::Zero
+                    if ([StohsVerifyNative]::SendMessageTimeout($controller, 0x1A, [IntPtr]::Zero,
+                        [IntPtr]::Zero, 2, 2000, [ref]$notification) -eq [IntPtr]::Zero) {
+                        throw 'The controller did not receive the system settings notification'
+                    }
+                    $live = Join-Path $OutDir 'theme-System-live-change.png'
+                    $newTheme = if ($next -eq 0) { 24 } else { 243 }
+                    $sampled = $false
+                    for ($attempt = 0; $attempt -lt 25 -and -not $sampled; $attempt++) {
+                        if ([StohsVerifyNative]::SaveWindowPng($hwnd, $live)) {
+                            $screen = [Drawing.Bitmap]::new($live)
+                            try {
+                                $sample = $screen.GetPixel([int]($screen.Width * 0.78), [int]($screen.Height * 0.84))
+                                $sampled = [Math]::Abs([int]$sample.R - $newTheme) -lt 12
+                            } finally { $screen.Dispose() }
+                        }
+                        if (-not $sampled) { Start-Sleep -Milliseconds 100 }
+                    }
+                    Add-Check 'ThemeSystemLiveChange' $(if ($sampled) { 'PASS' } else { 'FAIL' }) "SameWindowRepainted=$sampled, NewDark=$($next -eq 0)"
+                } finally {
+                    Set-ItemProperty -LiteralPath $themeKey -Name AppsUseLightTheme -Value $system
+                }
+            }
         } finally {
             if (-not $process.HasExited) {
                 $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
