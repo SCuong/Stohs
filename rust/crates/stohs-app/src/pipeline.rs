@@ -95,6 +95,21 @@ pub fn execute_capture_job(
             );
             return PipelineOutcome::default();
         }
+        HotkeyType::PhotoEditor => {
+            match stohs_win32::file_dialog::choose_open_image(env.controller_hwnd) {
+                Ok(Some(path)) => open_standalone_editor(
+                    EditorSource::PhotoFile(&path),
+                    env.controller_hwnd,
+                    crate::app::resolved_dark_theme(&env.config.theme_options),
+                    env.paths,
+                    env.config,
+                    &effective,
+                ),
+                Ok(None) => {}
+                Err(error) => show_image_open_error(env.controller_hwnd, &error.to_string()),
+            }
+            return PipelineOutcome::default();
+        }
         HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF => {
             return start_recording(job, &effective, env);
         }
@@ -456,7 +471,7 @@ fn process_captured_image(
             EditorMode::Task {
                 auto_copy: false,
                 suppress_auto_copy: true,
-                beautify: true,
+                workspace: EditorWorkspace::Beautify,
             },
             env.controller_hwnd,
             crate::app::resolved_dark_theme(&env.config.theme_options),
@@ -485,9 +500,7 @@ fn process_captured_image(
     }
 
     // 3. Optional Image Editor task mode (honoring `suppress_auto_copy_to_clipboard`)
-    if jobs.contains(AfterCaptureTasks::ANNOTATE_IMAGE)
-        || jobs.contains(AfterCaptureTasks::OPEN_IN_PHOTO_EDITOR)
-    {
+    if jobs.contains(AfterCaptureTasks::ANNOTATE_IMAGE) {
         let suppress_auto_copy = !jobs.contains(AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD);
         let auto_copy = effective
             .tools_settings
@@ -498,7 +511,7 @@ fn process_captured_image(
             EditorMode::Task {
                 auto_copy,
                 suppress_auto_copy,
-                beautify: false,
+                workspace: EditorWorkspace::Annotation,
             },
             env.controller_hwnd,
             crate::app::resolved_dark_theme(&env.config.theme_options),
@@ -507,6 +520,22 @@ fn process_captured_image(
             Some(edited) => image = edited,
             None => return outcome,
         }
+    }
+
+    if jobs.contains(AfterCaptureTasks::OPEN_IN_PHOTO_EDITOR)
+        && let Some(edited) = run_modal_editor(
+            image.clone(),
+            EditorMode::Task {
+                auto_copy: false,
+                suppress_auto_copy: true,
+                workspace: EditorWorkspace::Photo,
+            },
+            env.controller_hwnd,
+            crate::app::resolved_dark_theme(&env.config.theme_options),
+            &effective.tools_settings.image_editor_options,
+        )
+    {
+        image = edited;
     }
 
     let mut clipboard_result = if jobs.contains(AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD) {
@@ -806,6 +835,7 @@ pub enum EditorSource<'a> {
     Empty,
     Clipboard,
     File(&'a Path),
+    PhotoFile(&'a Path),
 }
 
 pub fn open_standalone_editor(
@@ -817,7 +847,9 @@ pub fn open_standalone_editor(
     task: &TaskSettings,
 ) {
     let selected = match source {
-        EditorSource::File(path) => decode_image_file(path).map_err(|err| err.to_string()),
+        EditorSource::File(path) | EditorSource::PhotoFile(path) => {
+            decode_image_file(path).map_err(|err| err.to_string())
+        }
         EditorSource::Clipboard => stohs_win32::clipboard::read_clipboard_image(controller_hwnd)
             .map_err(|err| err.to_string())
             .and_then(|img| {
@@ -860,17 +892,25 @@ pub fn open_standalone_editor(
         }
     };
     let initial = match source {
-        EditorSource::File(path) => Some(path.to_owned()),
+        EditorSource::File(path) | EditorSource::PhotoFile(path) => Some(path.to_owned()),
         _ => None,
+    };
+    let workspace = if matches!(source, EditorSource::PhotoFile(_)) {
+        EditorWorkspace::Photo
+    } else {
+        EditorWorkspace::Annotation
     };
     let _ = run_modal_editor(
         base,
-        EditorMode::Standalone(EditorFileTarget {
-            current: initial,
-            suggested,
-            settings: &task.image_settings,
-            sandbox: paths.sandbox,
-        }),
+        EditorMode::Standalone(
+            EditorFileTarget {
+                current: initial,
+                suggested,
+                settings: &task.image_settings,
+                sandbox: paths.sandbox,
+            },
+            workspace,
+        ),
         controller_hwnd,
         dark_theme,
         &task.tools_settings.image_editor_options,
@@ -1004,13 +1044,20 @@ fn run_modal_after_capture(
     shared.borrow().view.outcome.clone()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EditorWorkspace {
+    Annotation,
+    Beautify,
+    Photo,
+}
+
 enum EditorMode<'a> {
     Task {
         auto_copy: bool,
         suppress_auto_copy: bool,
-        beautify: bool,
+        workspace: EditorWorkspace,
     },
-    Standalone(EditorFileTarget<'a>),
+    Standalone(EditorFileTarget<'a>, EditorWorkspace),
 }
 
 struct EditorFileTarget<'a> {
@@ -1042,13 +1089,13 @@ fn run_modal_editor(
         }
     }
 
-    let (mut file_target, is_task, auto_copy, suppress_auto_copy, beautify) = match mode {
+    let (mut file_target, is_task, auto_copy, suppress_auto_copy, workspace) = match mode {
         EditorMode::Task {
             auto_copy,
             suppress_auto_copy,
-            beautify,
-        } => (None, true, auto_copy, suppress_auto_copy, beautify),
-        EditorMode::Standalone(target) => (Some(target), false, false, false, false),
+            workspace,
+        } => (None, true, auto_copy, suppress_auto_copy, workspace),
+        EditorMode::Standalone(target, workspace) => (Some(target), false, false, false, workspace),
     };
     let shared = Rc::new(RefCell::new(EditorView::new(
         image,
@@ -1056,12 +1103,19 @@ fn run_modal_editor(
         auto_copy,
         suppress_auto_copy,
     )));
-    if beautify {
-        shared.borrow_mut().session.enable_initial_beautify();
+    match workspace {
+        EditorWorkspace::Annotation => {}
+        EditorWorkspace::Beautify => shared.borrow_mut().session.enable_initial_beautify(),
+        EditorWorkspace::Photo => shared.borrow_mut().enable_photo_adjustments(),
     }
     let win = EguiD3D11Window::create(
         HostWindowOptions {
-            title: "Stohs - Image editor".to_string(),
+            title: if workspace == EditorWorkspace::Photo {
+                "Stohs - Photo editor"
+            } else {
+                "Stohs - Image editor"
+            }
+            .to_owned(),
             width: 980,
             height: 660,
             dark_theme,

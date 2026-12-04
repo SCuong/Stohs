@@ -82,7 +82,7 @@ impl ResizeHandle {
 #[derive(Debug)]
 pub struct EditorSession {
     base_image: Arc<RgbaImage>,
-    base_size: (u32, u32),
+    original_image: Arc<RgbaImage>,
     pub active_tool: EditorTool,
     pub default_style: AnnotationStyle,
     pub annotations: Vec<Annotation>,
@@ -100,9 +100,10 @@ pub struct EditorSession {
 
 impl EditorSession {
     pub fn new(base_image: RgbaImage) -> Self {
+        let base_image = Arc::new(base_image);
         Self {
-            base_size: (base_image.width, base_image.height),
-            base_image: Arc::new(base_image),
+            original_image: Arc::clone(&base_image),
+            base_image,
             active_tool: EditorTool::Rectangle,
             default_style: AnnotationStyle::default(),
             annotations: Vec::new(),
@@ -125,8 +126,8 @@ impl EditorSession {
 
     /// Replace the backing screenshot (used when reusing `RegionCaptureWindow` + `EditorView`).
     pub fn reset_with_image(&mut self, base_image: RgbaImage) {
-        self.base_size = (base_image.width, base_image.height);
         self.base_image = Arc::new(base_image);
+        self.original_image = Arc::clone(&self.base_image);
         self.annotations.clear();
         self.selected_id = None;
         self.crop = None;
@@ -140,7 +141,7 @@ impl EditorSession {
     pub fn is_dirty(&self) -> bool {
         !self.annotations.is_empty()
             || self.crop.is_some()
-            || self.base_size != (self.base_image.width, self.base_image.height)
+            || !Arc::ptr_eq(&self.original_image, &self.base_image)
             || ((self.beautify.enabled || self.initial_beautify.enabled)
                 && self.beautify != self.initial_beautify)
     }
@@ -149,6 +150,19 @@ impl EditorSession {
     pub fn enable_initial_beautify(&mut self) {
         self.beautify.enabled = true;
         self.initial_beautify = self.beautify.clone();
+    }
+
+    pub fn apply_base_image_effect(&mut self, effect: stohs_core::image_effects::Effect) {
+        let mut adjusted = self.base_image.as_ref().clone();
+        effect.apply(&mut adjusted);
+        if adjusted == *self.base_image {
+            return;
+        }
+        let before = Arc::new(self.snapshot());
+        self.base_image = Arc::new(adjusted);
+        let after = Arc::new(self.snapshot());
+        self.history
+            .push(EditorCommand::ReplaceCanvas { before, after });
     }
 
     /// Strictly respects `after-capture-copy-regression.md`:

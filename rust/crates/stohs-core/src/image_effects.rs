@@ -6,7 +6,7 @@ use crate::config::TaskSettingsImage;
 use crate::image_io::RgbaImage;
 use crate::{CoreError, CoreResult};
 
-enum Effect {
+pub enum Effect {
     Inverse,
     Alpha { scale: f32, add: f32 },
     Brightness(f32),
@@ -54,7 +54,7 @@ impl Effect {
         })
     }
 
-    fn apply(self, image: &mut RgbaImage) {
+    pub fn apply(self, image: &mut RgbaImage) {
         if let Self::Flip {
             horizontal,
             vertical,

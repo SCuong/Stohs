@@ -1356,6 +1356,45 @@ function Test-EditorInsertImage {
     }
 }
 
+function Test-PhotoEditor {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'PhotoEditor')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    $source = Join-Path $WorkRoot 'selected image.png'
+    $original = (Get-FileHash -LiteralPath $source).Hash
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-Silent','-NoHotkeys','-PhotoEditor',('"' + $source + '"') -PassThru
+    try {
+        $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Photo editor' -TimeoutMs 10000
+        if (-not $editor) { throw 'The Photo Editor entry point did not open the selected file' }
+        $clicked = $false
+        for ($attempt = 0; $attempt -lt 30 -and -not $clicked; $attempt++) {
+            $clicked = Click-OwnedUiaControl $editor 'Invert colors'
+            if (-not $clicked) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $clicked) { throw 'The Photo Editor adjustment control is unavailable' }
+        $edited = Read-EditorClipboardImage $editor
+        try {
+            $changed = $edited.Width -eq 64 -and $edited.Height -eq 48 -and
+                $edited.GetPixel(20, 16).ToArgb() -eq [Drawing.Color]::FromArgb(255, 64, 0).ToArgb()
+            $edited.Save((Join-Path $OutDir 'photo-editor-invert.png'), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $edited.Dispose() }
+        if (-not (Invoke-UiaByName $editor 'Undo')) { throw 'Photo Editor adjustment could not be undone' }
+        $undone = Read-EditorClipboardImage $editor
+        try { $undid = $undone.GetPixel(20, 16).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb() } finally { $undone.Dispose() }
+        $preserved = (Get-FileHash -LiteralPath $source).Hash -eq $original
+        $pass = $changed -and $undid -and $preserved
+        Add-Check 'PhotoEditorAdjustmentUndo' $(if ($pass) { 'PASS' } else { 'FAIL' }) "InvertedPixel=$changed, UndoRestoredPixel=$undid, SourcePreserved=$preserved"
+        [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(5000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-LegacyEffectPreset {
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'LegacyEffectPreset')).FullName
     $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
@@ -2312,6 +2351,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-LegacyEffectPreset
     } catch {
         Add-Check 'LegacyEffectPresetCapture' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-PhotoEditor
+    } catch {
+        Add-Check 'PhotoEditorAdjustmentUndo' 'FAIL' $_.Exception.Message
     }
     try {
         Test-LocalizedNavigation

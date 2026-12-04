@@ -721,6 +721,23 @@ fn handle_cli_command(
             refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
             main_win.show_and_focus();
         }
+        CliCommand::TriggerJob {
+            job: HotkeyType::PhotoEditor,
+            file_path: Some(path),
+        } => {
+            let (dark, cfg) = {
+                let st = bridge.borrow();
+                (st.dark_theme, st.view.config.clone())
+            };
+            open_standalone_editor(
+                EditorSource::PhotoFile(Path::new(&path)),
+                ctrl_hwnd,
+                dark,
+                paths,
+                &cfg,
+                &cfg.default_task_settings,
+            );
+        }
         CliCommand::TriggerJob { job, .. } => {
             run_default_job(
                 DefaultJob::Capture(job, None, None),

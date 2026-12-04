@@ -6,6 +6,7 @@ use egui::{
     Color32, ComboBox, CornerRadius, Key, Modifiers, Pos2, Rect, RichText, ScrollArea, Sense,
     Stroke, TextureHandle, TextureOptions, Ui, Vec2,
 };
+use stohs_core::image_effects::Effect;
 use stohs_core::image_io::{PixelRect, RgbaImage};
 use stohs_editor::model::{
     AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, EditorTool, Point2f,
@@ -75,6 +76,7 @@ pub struct EditorView {
     pub text_draft: String,
     pub sticker_draft: String,
     cursor_stamp: CursorStamp,
+    photo_brightness: Option<f32>,
     pending_insert: Option<RgbaImage>,
     revision: u64,
     rendered_revision: u64,
@@ -108,6 +110,7 @@ impl EditorView {
             text_draft: "Note".to_string(),
             sticker_draft: "🙂".to_string(),
             cursor_stamp: CursorStamp::default(),
+            photo_brightness: None,
             pending_insert: None,
             revision: 1,
             rendered_revision: 0,
@@ -126,6 +129,10 @@ impl EditorView {
 
     pub fn set_status_note(&mut self, message: String) {
         self.status_note = Some(message);
+    }
+
+    pub fn enable_photo_adjustments(&mut self) {
+        self.photo_brightness = Some(0.0);
     }
 
     pub fn set_tool(&mut self, tool: EditorTool) {
@@ -339,6 +346,29 @@ impl EditorView {
                 });
                 if frame != self.session.beautify {
                     self.session.set_beautify(frame);
+                    self.mark_dirty();
+                }
+            }
+            if let Some(mut brightness) = self.photo_brightness {
+                let effect = ui
+                    .horizontal_wrapped(|ui| {
+                        ui.label("Adjustments");
+                        let invert = ui.button("Invert colors").clicked();
+                        let grayscale = ui.button("Grayscale").clicked();
+                        ui.add(egui::Slider::new(&mut brightness, -1.0..=1.0).text("Brightness"));
+                        let brighten = ui.button("Apply brightness").clicked();
+                        if invert {
+                            Some(Effect::Inverse)
+                        } else if grayscale {
+                            Some(Effect::Grayscale(1.0))
+                        } else {
+                            brighten.then_some(Effect::Brightness(brightness))
+                        }
+                    })
+                    .inner;
+                self.photo_brightness = Some(brightness);
+                if let Some(effect) = effect {
+                    self.session.apply_base_image_effect(effect);
                     self.mark_dirty();
                 }
             }

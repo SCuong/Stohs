@@ -24,6 +24,7 @@ pub enum UiCommand {
     OpenImageEditorEmpty,
     OpenImageEditorClipboard,
     OpenImageEditorFile(PathBuf),
+    OpenPhotoEditor,
     OpenScreenColorPicker,
     OpenColorPickerDialog,
     PinFromClipboard,
@@ -75,6 +76,7 @@ impl UiCommand {
             Self::StartScreenRecordingGif => Some((HotkeyType::ScreenRecorderGIF, None, None)),
             Self::ScrollingCapture => Some((HotkeyType::ScrollingCapture, None, None)),
             Self::OpenScreenColorPicker => Some((HotkeyType::ScreenColorPicker, None, None)),
+            Self::OpenPhotoEditor => Some((HotkeyType::PhotoEditor, None, None)),
             _ => None,
         }
     }

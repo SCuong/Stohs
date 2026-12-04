@@ -707,6 +707,16 @@ impl MainWindowView {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::OpenImageEditorEmpty);
                 }
+                if ui
+                    .button(
+                        label("MainMenuBuilder_PhotoEditor", "Photo editor")
+                            .trim_end_matches(['.', '…']),
+                    )
+                    .clicked()
+                {
+                    self.flyout = NavFlyout::None;
+                    self.commands.push(UiCommand::OpenPhotoEditor);
+                }
                 if ui.button("Edit image from clipboard").clicked() {
                     self.flyout = NavFlyout::None;
                     self.commands.push(UiCommand::OpenImageEditorClipboard);
