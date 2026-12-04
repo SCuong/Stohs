@@ -932,7 +932,11 @@ impl MainWindowView {
                                 Sense::click_and_drag(),
                             );
                             resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Button, true, &card.file_name)
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    format!("Select {}", card.file_name),
+                                )
                             });
                             let _ = ui.ctx().accesskit_node_builder(resp.id, |node| {
                                 node.set_author_id(format!("recent-capture-{card_id}"));
