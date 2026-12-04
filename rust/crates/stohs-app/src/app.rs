@@ -44,8 +44,8 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
     GetWindowLongPtrW, IsWindow, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassW, SetWindowLongPtrW, TranslateMessage, WM_APP, WM_HOTKEY, WM_SETTINGCHANGE,
-    WM_THEMECHANGED, WNDCLASSW, WaitMessage,
+    RegisterClassW, SetWindowLongPtrW, TranslateMessage, WM_APP, WM_CLOSE, WM_EXITSIZEMOVE,
+    WM_HOTKEY, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WaitMessage,
 };
 use windows::core::PCWSTR;
 
@@ -359,16 +359,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let main_win = EguiD3D11Window::create(
         HostWindowOptions {
             title: "Stohs 22.2".to_string(),
-            width: if app_cfg.remember_main_form_size && app_cfg.main_form_size.width >= 600 {
-                app_cfg.main_form_size.width
-            } else {
-                900
-            },
-            height: if app_cfg.remember_main_form_size && app_cfg.main_form_size.height >= 500 {
-                app_cfg.main_form_size.height
-            } else {
-                640
-            },
+            width: 900,
+            height: 640,
             dark_theme: initial_dark,
             hide_on_close: initial_hide_to_tray,
         },
@@ -379,6 +371,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }),
         move |ctx| apply_stohs_theme(ctx, initial_dark),
     )?;
+    main_win.restore_normal_bounds(
+        (app_cfg.remember_main_form_position && !app_cfg.main_form_position.is_empty())
+            .then_some(app_cfg.main_form_position),
+        (app_cfg.remember_main_form_size && !app_cfg.main_form_size.is_empty())
+            .then_some(app_cfg.main_form_size),
+    );
     let t_win_ms = startup_t0.elapsed().as_millis();
 
     if !cli.silent && !app_cfg.silent_run {
@@ -624,6 +622,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_QUIT {
                     break;
                 }
+                if msg.hwnd == main_win.hwnd() && matches!(msg.message, WM_CLOSE | WM_EXITSIZEMOVE)
+                {
+                    persist_main_window_bounds(&paths, bridge.as_ref(), &main_win);
+                }
                 let _ = TranslateMessage(&msg);
                 let _ = DispatchMessageW(&msg);
             } else {
@@ -632,6 +634,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    persist_main_window_bounds(&paths, bridge.as_ref(), &main_win);
     let recording = bridge.borrow_mut().recording.take();
     drop(recording);
     hotkey_host.unregister_all();
@@ -1467,6 +1470,35 @@ fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, 
     let mut st = bridge.borrow_mut();
     st.view.windows_menu = wins;
     st.view.monitors_menu = mons;
+}
+
+fn persist_main_window_bounds(
+    paths: &AppPaths,
+    bridge: &RefCell<SharedUiBridge>,
+    window: &EguiD3D11Window,
+) {
+    if paths.sandbox {
+        return;
+    }
+    let mut shared = bridge.borrow_mut();
+    let config = &mut shared.view.config;
+    if !config.remember_main_form_position && !config.remember_main_form_size {
+        return;
+    }
+    let Some((position, size)) = window.normal_bounds() else {
+        return;
+    };
+    let moved = config.remember_main_form_position && config.main_form_position != position;
+    let resized = config.remember_main_form_size && config.main_form_size != size;
+    if moved {
+        config.main_form_position = position;
+    }
+    if resized {
+        config.main_form_size = size;
+    }
+    if moved || resized {
+        save_application_config(paths, config);
+    }
 }
 
 fn refresh_theme(bridge: &RefCell<SharedUiBridge>, main_window: &EguiD3D11Window) {

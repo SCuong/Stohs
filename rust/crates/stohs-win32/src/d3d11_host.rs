@@ -17,6 +17,7 @@ use egui::{
     Color32, Context, CursorIcon, Event, FontData, FontDefinitions, FontFamily, Key, Modifiers,
     OutputCommand, PointerButton, Pos2, RawInput, Rect, TextureId, Vec2, ViewportId, ViewportInfo,
 };
+use stohs_core::config::{Point2i, Size2i};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
@@ -49,7 +50,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::Graphics::Gdi::{InvalidateRect, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
     VK_ESCAPE, VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT,
@@ -57,10 +58,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetSystemMetrics,
-    GetWindowLongPtrW, ICON_BIG, ICON_SMALL, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_NO,
-    IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, IsWindow,
-    IsWindowVisible, KillTimer, LoadCursorW, PostMessageW, RegisterClassW, SM_CXICON, SM_CXSMICON,
-    SW_HIDE, SW_SHOW, SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    GetWindowLongPtrW, GetWindowRect, ICON_BIG, ICON_SMALL, IDC_ARROW, IDC_CROSS, IDC_HAND,
+    IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT,
+    IsIconic, IsWindow, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW,
+    RegisterClassW, SM_CXICON, SM_CXSMICON, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP,
     WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
     WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN,
@@ -70,7 +72,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCSTR, PCWSTR};
 
 use crate::clipboard;
+use crate::dpi::monitor_from_point;
 use crate::icons::load_app_icon;
+use crate::overlay_state::ScreenPoint;
 use crate::raii::{OwnedIcon, last_win32_error};
 use crate::single_instance::to_wide;
 use crate::{Win32Error, Win32Result};
@@ -1156,6 +1160,101 @@ impl EguiD3D11Window {
 
     pub fn hwnd(&self) -> HWND {
         self.hwnd
+    }
+
+    pub fn restore_normal_bounds(&self, position: Option<Point2i>, client_size: Option<Size2i>) {
+        if position.is_none() && client_size.is_none() {
+            return;
+        }
+        let mut current = RECT::default();
+        // SAFETY: Read the bounds of the window this host owns.
+        if unsafe { GetWindowRect(self.hwnd, &mut current) }.is_err() {
+            return;
+        }
+        let origin = position.unwrap_or(Point2i {
+            x: current.left,
+            y: current.top,
+        });
+        let Some(monitor) = monitor_from_point(ScreenPoint::new(origin.x, origin.y)) else {
+            return;
+        };
+        let work = monitor.work_area;
+        if work.width <= 0 || work.height <= 0 {
+            return;
+        }
+        let mut width = current.right - current.left;
+        let mut height = current.bottom - current.top;
+        if let Some(size) = client_size {
+            let scale = monitor.dpi_x as f64 / 96.0;
+            let mut outer = RECT {
+                right: (f64::from(size.width.clamp(320, work.width.max(320))) * scale).round()
+                    as i32,
+                bottom: (f64::from(size.height.clamp(240, work.height.max(240))) * scale).round()
+                    as i32,
+                ..Default::default()
+            };
+            // SAFETY: Convert client DIPs to an outer physical window rect for this host style.
+            if unsafe {
+                AdjustWindowRectExForDpi(
+                    &mut outer,
+                    WS_OVERLAPPEDWINDOW,
+                    false,
+                    Default::default(),
+                    monitor.dpi_x,
+                )
+            }
+            .is_ok()
+            {
+                width = outer.right - outer.left;
+                height = outer.bottom - outer.top;
+            }
+        }
+        let width = width.clamp(1, work.width);
+        let height = height.clamp(1, work.height);
+        let x = origin.x.clamp(work.x, work.right() - width);
+        let y = origin.y.clamp(work.y, work.bottom() - height);
+        // SAFETY: Only positions this host window within the nearest monitor work area.
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd,
+                None,
+                x,
+                y,
+                width,
+                height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    pub fn normal_bounds(&self) -> Option<(Point2i, Size2i)> {
+        if !self.is_alive() {
+            return None;
+        }
+        let mut window = RECT::default();
+        let mut client = RECT::default();
+        // SAFETY: Query state and physical sizes of the host window, using writable RECTs.
+        let dpi = unsafe {
+            if IsIconic(self.hwnd).as_bool()
+                || IsZoomed(self.hwnd).as_bool()
+                || GetWindowRect(self.hwnd, &mut window).is_err()
+                || GetClientRect(self.hwnd, &mut client).is_err()
+            {
+                return None;
+            }
+            GetDpiForWindow(self.hwnd).max(96)
+        };
+        let scale = 96.0 / f64::from(dpi);
+        Some((
+            Point2i {
+                x: window.left,
+                y: window.top,
+            },
+            Size2i {
+                width: (f64::from(client.right - client.left) * scale).round() as i32,
+                height: (f64::from(client.bottom - client.top) * scale).round() as i32,
+            },
+        ))
     }
 
     pub fn is_alive(&self) -> bool {

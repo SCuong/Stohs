@@ -89,6 +89,9 @@ public static class StohsVerifyNative {
     public struct POINT { public int X, Y; }
 
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
 
     public const uint PW_RENDERFULLCONTENT = 2;
     public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
@@ -1305,6 +1308,71 @@ function Test-ThemeCompatibility {
     }
 }
 
+function Test-MainWindowPlacement {
+    $stage = Join-Path $WorkRoot 'WindowPlacement'
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
+    $cfg = Join-Path $profile.FullName 'ApplicationConfig.json'
+    $settings = @{ Language='English'; ShowStartScreen=$false; RememberMainFormPosition=$true; RememberMainFormSize=$true;
+        MainFormPosition='180, 120'; MainFormSize='700, 520' }
+    $settings | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding Ascii
+    $savedSize = $null
+    foreach ($phase in @('Legacy','Restart','OffScreen')) {
+        if ($phase -eq 'OffScreen') {
+            $settings.MainFormPosition = '-50000, -50000'
+            $settings | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding Ascii
+        }
+        $process = Start-Process -FilePath $exe -ArgumentList '-NoHotkeys' -WorkingDirectory $stage -PassThru
+        try {
+            $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
+            if (-not $main) { throw "No main window for placement $phase" }
+            $hwnd = [IntPtr]$main.Current.NativeWindowHandle
+            $outer = New-Object StohsVerifyNative+RECT
+            $client = New-Object StohsVerifyNative+RECT
+            if (-not [StohsVerifyNative]::GetWindowRect($hwnd,[ref]$outer) -or
+                -not [StohsVerifyNative]::GetClientRect($hwnd,[ref]$client)) { throw 'Window geometry is unavailable' }
+            $dpi = [StohsVerifyNative]::GetDpiForWindow($hwnd)
+            if ($dpi -lt 96) { throw 'The runner did not report usable window DPI' }
+            $width = [Math]::Round($client.Right * 96 / $dpi)
+            $height = [Math]::Round($client.Bottom * 96 / $dpi)
+            $matches = switch ($phase) {
+                'Legacy' { $outer.Left -eq 180 -and $outer.Top -eq 120 -and $width -eq 700 -and $height -eq 520 }
+                'Restart' { $outer.Left -eq 90 -and $outer.Top -eq 75 -and $savedSize -eq "$width, $height" }
+                'OffScreen' {
+                    $work = [System.Windows.Forms.Screen]::FromHandle($hwnd).WorkingArea
+                    $outer.Left -ge $work.Left -and $outer.Top -ge $work.Top -and
+                        $outer.Right -le $work.Right -and $outer.Bottom -le $work.Bottom
+                }
+            }
+            Add-Check "MainWindowPlacement$phase" $(if ($matches) { 'PASS' } else { 'FAIL' }) "Origin=$($outer.Left),$($outer.Top), Client=$width x $height DIP, DPI=$dpi, SavedSize=$savedSize"
+            if ($phase -eq 'Legacy') {
+                if (-not [StohsVerifyNative]::MoveWindow($hwnd, 90, 75, 700, 520, $true)) { throw 'The runner could not move and resize the fixture' }
+                Start-Sleep -Milliseconds 200
+                if (-not [StohsVerifyNative]::GetClientRect($hwnd,[ref]$client)) { throw 'Moved client bounds unavailable' }
+                $savedSize = "$([Math]::Round($client.Right * 96 / $dpi)), $([Math]::Round($client.Bottom * 96 / $dpi))"
+                [StohsVerifyNative]::SaveWindowPng($hwnd, (Join-Path $OutDir 'placement-700x520.png')) | Out-Null
+            }
+        } finally {
+            if (-not $process.HasExited) {
+                $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+                $null = $stop.WaitForExit(3000)
+                if (-not $process.WaitForExit(3000)) {
+                    $process.Kill()
+                    throw "Placement $phase did not exit cleanly"
+                }
+            }
+        }
+        if ($phase -eq 'Legacy') {
+            $saved = Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json
+            $savedMatches = $saved.MainFormPosition -eq '90, 75' -and $saved.MainFormSize -eq $savedSize
+            Add-Check 'MainWindowPlacementPersist' $(if ($savedMatches) { 'PASS' } else { 'FAIL' }) "SavedPosition=$($saved.MainFormPosition), SavedSize=$($saved.MainFormSize)"
+        }
+    }
+}
+
 function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')][string]$Name) {
     $recording = $Name -ne 'ScrollingCapture'
     $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
@@ -1523,6 +1591,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-ThemeCompatibility
     } catch {
         Add-Check 'ThemeCompatibility' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-MainWindowPlacement
+    } catch {
+        Add-Check 'MainWindowPlacement' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {

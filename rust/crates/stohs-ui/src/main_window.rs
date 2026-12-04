@@ -460,7 +460,7 @@ impl MainWindowView {
                         ui.label("No active capture hotkeys configured.");
                     } else {
                         for hk in visible {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label(
                                     RichText::new(hk.hotkey_info.hotkey.to_string())
                                         .monospace()

@@ -103,23 +103,25 @@ pub fn show_application_settings(
                         .iter()
                         .find(|(language, _, _)| *language == previous)
                         .map_or("Automatic", |(_, _, name)| *name);
-                    ComboBox::from_id_salt("stohs_display_language")
-                        .selected_text(display)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut config.language,
-                                SupportedLanguage::Automatic,
-                                "Automatic",
-                            );
-                            for &(language, _, name) in LANGUAGES {
-                                ui.selectable_value(&mut config.language, language, name);
-                            }
-                        });
-                    ui.label(translate(
-                        language,
-                        "ApplicationSettingsWindow_LanguageLabel",
-                        "Language",
-                    ));
+                    ComboBox::new(
+                        "stohs_display_language",
+                        translate(
+                            language,
+                            "ApplicationSettingsWindow_LanguageLabel",
+                            "Language",
+                        ),
+                    )
+                    .selected_text(display)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut config.language,
+                            SupportedLanguage::Automatic,
+                            "Automatic",
+                        );
+                        for &(language, _, name) in LANGUAGES {
+                            ui.selectable_value(&mut config.language, language, name);
+                        }
+                    });
                     if config.language != previous {
                         commands.push(UiCommand::SaveConfigs);
                     }
@@ -131,6 +133,11 @@ pub fn show_application_settings(
                         commands.push(UiCommand::SetAutostart(*autostart_enabled));
                     }
                     ui.checkbox(&mut config.show_tray, "Show tray icon");
+                    ui.checkbox(
+                        &mut config.remember_main_form_position,
+                        "Remember window position",
+                    );
+                    ui.checkbox(&mut config.remember_main_form_size, "Remember window size");
                     ui.checkbox(
                         &mut config.silent_run,
                         "Start minimized in background (-silent)",
