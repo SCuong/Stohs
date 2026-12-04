@@ -616,7 +616,12 @@ try {
         Add-Check "RegionCaptureCycle3" "FAIL" ("Warm overlay {0} ms, ClipboardChanged={1}" -f $r3.OverlayMs, $r3.ClipboardChanged)
     }
 
-    $finalPngCount = if (Test-Path $screenshotsDir) { (Get-ChildItem $screenshotsDir -Filter '*.png' -Recurse).Count } else { 0 }
+    $finalPngCount = 0
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        $finalPngCount = @(Get-ChildItem -LiteralPath $screenshotsDir -Filter '*.png' -File -Recurse -ErrorAction SilentlyContinue).Count
+        if (($finalPngCount - $initialPngCount) -ge 3) { break }
+        Start-Sleep -Milliseconds 100
+    }
     $deltaPng = $finalPngCount - $initialPngCount
     Add-Check "SavedPngCount" ($(if ($deltaPng -eq 3) { "PASS" } else { "FAIL" })) ("Created {0} PNG file(s) in {1}" -f $deltaPng, $screenshotsDir)
 
@@ -1438,13 +1443,96 @@ function Test-GlobalHotkeyBinding {
         $configured = Get-Content -LiteralPath (Join-Path $profile.FullName 'HotkeysConfig.json') -Raw
         try {
             $passed = $image -and $image.Width -eq 121 -and $image.Height -eq 81 -and $configured -match 'F8'
-            Add-Check 'ReboundGlobalHotkeyCapture' $(if ($passed) { 'PASS' } else { 'FAIL' }) "Image=$($image.Width)x$($image.Height), BindingPersisted=$($configured -match 'F8')"
+            $size = if ($image) { "$($image.Width)x$($image.Height)" } else { 'missing' }
+            Add-Check 'ReboundGlobalHotkeyCapture' $(if ($passed) { 'PASS' } else { 'FAIL' }) "Image=$size, BindingPersisted=$($configured -match 'F8')"
         } finally {
             if ($image) { $image.Dispose() }
         }
     } finally {
         if ($viewport) { $viewport.CloseFixture() }
         if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(3000)) { $process.Kill() }
+        }
+    }
+}
+
+function Test-AutostartOwnership {
+    $startup = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup, [Environment+SpecialFolderOption]::DoNotVerify)
+    if (-not $startup) { throw 'The runner has no Startup folder' }
+    $run = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
+    $legacyLink = Join-Path $startup 'Stohs.lnk'
+    $process = $null
+    $fixtureCreated = $false
+    $linkHash = $null
+    try {
+        if ($run.GetValueNames() -contains 'Stohs' -or (Test-Path -LiteralPath $legacyLink)) {
+            Add-Check 'AutostartOwnership' 'BLOCKED' 'The runner already has a Stohs startup entry'
+            return
+        }
+        $stage = Join-Path $WorkRoot 'AutostartOwnership'
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $exe = Join-Path $stage 'Stohs.exe'
+        Copy-Item -LiteralPath $stagedExe -Destination $exe
+        New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+        $oldTarget = Join-Path $WorkRoot 'CSharp app/Stohs.exe'
+        $oldCommand = ('"' + $oldTarget + '" -silent')
+        $run.SetValue('Stohs', $oldCommand)
+        $fixtureCreated = $true
+        $process = Start-Process -FilePath $exe -ArgumentList '-NoHotkeys' -WorkingDirectory $stage -PassThru
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
+        if (-not $main) { throw 'No main window for autostart verification' }
+        $opened = $false
+        for ($attempt = 0; $attempt -lt 30 -and -not $opened; $attempt++) {
+            $opened = Click-OwnedUiaControl $main 'Application settings'
+            if (-not $opened) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $opened) { throw 'Application settings was unavailable' }
+        $toggle = 'Run Stohs when Windows starts'
+        Start-Sleep -Milliseconds 250
+        if (-not (Click-OwnedUiaControl $main $toggle)) { throw 'Autostart control was unavailable' }
+        Start-Sleep -Milliseconds 400
+        $tree = Join-Path $OutDir 'autostart-foreign-entry.txt'
+        Dump-UiaDescendants $main $tree
+        $untouched = $run.GetValue('Stohs') -eq $oldCommand -and
+            [bool](Select-String -LiteralPath $tree -SimpleMatch 'Another Stohs executable')
+        Add-Check 'AutostartForeignRunPreserved' $(if ($untouched) { 'PASS' } else { 'FAIL' }) "OtherExecutablePreserved=$untouched"
+        if (-not $untouched) { return }
+        $run.DeleteValue('Stohs')
+        New-Item -ItemType Directory -Path $startup -Force | Out-Null
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut($legacyLink)
+        $shortcut.TargetPath = $oldTarget
+        $shortcut.Arguments = '-silent'
+        $shortcut.Save()
+        $linkHash = (Get-FileHash -LiteralPath $legacyLink).Hash
+        if (-not (Click-OwnedUiaControl $main $toggle)) { throw 'Could not request autostart with a legacy shortcut' }
+        Start-Sleep -Milliseconds 400
+        $linkPreserved = (Test-Path -LiteralPath $legacyLink) -and
+            ((Get-FileHash -LiteralPath $legacyLink).Hash -eq $linkHash) -and
+            ($null -eq $run.GetValue('Stohs'))
+        Add-Check 'AutostartForeignShortcutPreserved' $(if ($linkPreserved) { 'PASS' } else { 'FAIL' }) "ShortcutHashPreserved=$linkPreserved"
+        if (-not $linkPreserved) { return }
+        Remove-Item -LiteralPath $legacyLink
+        if (-not (Click-OwnedUiaControl $main $toggle)) { throw 'Could not enable autostart for the fixture' }
+        Start-Sleep -Milliseconds 400
+        $actual = $run.GetValue('Stohs')
+        $created = $actual -in @(('"' + $exe + '" -silent'), ('"' + $process.MainModule.FileName + '" -silent'))
+        Add-Check 'AutostartTargetsActualExecutable' $(if ($created) { 'PASS' } else { 'FAIL' }) "ExactTargetAndArguments=$created"
+        if ($created) {
+            if (-not (Click-OwnedUiaControl $main $toggle)) { throw 'Could not disable autostart for the fixture' }
+            Start-Sleep -Milliseconds 400
+            $disabled = $null -eq $run.GetValue('Stohs')
+            Add-Check 'AutostartDisablesOwnEntry' $(if ($disabled) { 'PASS' } else { 'FAIL' }) "OwnRunEntryRemoved=$disabled"
+        }
+    } finally {
+        if ($fixtureCreated) { $run.DeleteValue('Stohs', $false) }
+        $run.Dispose()
+        if ($linkHash -and (Test-Path -LiteralPath $legacyLink) -and (Get-FileHash -LiteralPath $legacyLink).Hash -eq $linkHash) {
+            Remove-Item -LiteralPath $legacyLink
+        }
+        if ($process -and -not $process.HasExited) {
             $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
             $null = $stop.WaitForExit(3000)
             if (-not $process.WaitForExit(3000)) { $process.Kill() }
@@ -1680,6 +1768,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-GlobalHotkeyBinding
     } catch {
         Add-Check 'GlobalHotkeyBinding' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-AutostartOwnership
+    } catch {
+        Add-Check 'AutostartOwnership' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {

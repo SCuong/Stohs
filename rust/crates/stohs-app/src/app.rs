@@ -22,7 +22,7 @@ use stohs_ui::{
     MainWindowDialog, MainWindowView, MonitorMenuItem, UiCommand, WindowMenuItem,
     after_capture_task_label, apply_stohs_theme,
 };
-use stohs_win32::autostart::{is_autostart_enabled, set_autostart};
+use stohs_win32::autostart::{AutostartState, autostart_state, set_autostart};
 use stohs_win32::capture::enumerate_windows;
 use stohs_win32::clipboard::{set_clipboard_file_drop, set_clipboard_image, set_clipboard_text};
 use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions};
@@ -317,7 +317,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         app_cfg.show_tray = false;
         app_cfg.disable_hotkeys = true;
     }
-    let autostart = !paths.sandbox && is_autostart_enabled();
 
     // Initialize tray + global hotkeys + controller state
     let mut tray = TrayIcon::new(ctrl_hwnd, "Stohs");
@@ -360,8 +359,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let initial_dark = resolved_dark_theme(&app_cfg.theme_options);
     let initial_hide_to_tray = app_cfg.show_tray;
-    let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), autostart);
+    let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), false);
     initial_view.system_language = windows_ui_language();
+    if !paths.sandbox {
+        update_autostart_view(&mut initial_view, &exe_path, None);
+    }
 
     let bridge = Rc::new(RefCell::new(SharedUiBridge {
         view: initial_view,
@@ -1158,7 +1160,11 @@ fn handle_ui_command(
             save_hotkeys_config(paths, &st.view.hotkeys);
         }
         UiCommand::SetAutostart(enabled) if !paths.sandbox => {
-            let _ = set_autostart(enabled, exe_path);
+            let error = set_autostart(enabled, exe_path)
+                .err()
+                .map(|err| err.to_string());
+            update_autostart_view(&mut bridge.borrow_mut().view, exe_path, error);
+            main_win.request_repaint();
         }
         UiCommand::SetTrayVisible(visible) => {
             if !paths.sandbox {
@@ -1558,6 +1564,20 @@ fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, 
     let mut st = bridge.borrow_mut();
     st.view.windows_menu = wins;
     st.view.monitors_menu = mons;
+}
+
+fn update_autostart_view(view: &mut MainWindowView, exe: &Path, action_error: Option<String>) {
+    let (enabled, note) = match autostart_state(exe) {
+        Ok(AutostartState::ThisExecutable) => (true, None),
+        Ok(AutostartState::Disabled) => (false, None),
+        Ok(AutostartState::OtherExecutable) => (
+            false,
+            Some("Another Stohs executable is registered to start at sign-in.".into()),
+        ),
+        Err(err) => (false, Some(err.to_string())),
+    };
+    view.autostart_enabled = enabled;
+    view.autostart_note = action_error.or(note);
 }
 
 fn persist_main_window_bounds(

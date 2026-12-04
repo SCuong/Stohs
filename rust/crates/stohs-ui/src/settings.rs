@@ -38,6 +38,7 @@ pub fn show_application_settings(
     system_language: SupportedLanguage,
     tab: &mut AppSettingsTab,
     autostart_enabled: &mut bool,
+    autostart_note: Option<&str>,
     commands: &mut Vec<UiCommand>,
 ) -> bool {
     let tokens = ThemeTokens::for_ui(ui);
@@ -131,6 +132,9 @@ pub fn show_application_settings(
                         .changed()
                     {
                         commands.push(UiCommand::SetAutostart(*autostart_enabled));
+                    }
+                    if let Some(note) = autostart_note {
+                        ui.colored_label(tokens.text_secondary, note);
                     }
                     if ui
                         .checkbox(&mut config.show_tray, "Show tray icon")

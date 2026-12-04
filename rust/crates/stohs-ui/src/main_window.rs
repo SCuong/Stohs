@@ -39,6 +39,7 @@ pub struct MainWindowView {
     pub system_language: SupportedLanguage,
     pub hotkeys: HotkeysConfig,
     pub autostart_enabled: bool,
+    pub autostart_note: Option<String>,
     pub recording_active: bool,
     pub session_cards: Vec<RecentCaptureCard>,
     pub history_items: Vec<HistoryItem>,
@@ -63,6 +64,7 @@ impl MainWindowView {
             system_language: SupportedLanguage::English,
             hotkeys,
             autostart_enabled,
+            autostart_note: None,
             recording_active: false,
             session_cards: Vec::new(),
             history_items: Vec::new(),
@@ -320,6 +322,7 @@ impl MainWindowView {
                         self.system_language,
                         &mut self.app_settings_tab,
                         &mut self.autostart_enabled,
+                        self.autostart_note.as_deref(),
                         &mut self.commands,
                     ) {
                         self.active_dialog = MainWindowDialog::None;
