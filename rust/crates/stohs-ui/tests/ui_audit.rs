@@ -541,13 +541,13 @@ fn full_app_ui_audit_all_screens_compact_and_normal() {
             },
         );
 
-        // 1h. Task settings (all 5 tabs!)
+        // Verify the task settings panels independently.
         h_gal
             .get_by_role_and_label(Role::Button, "Task settings")
             .click();
         h_gal.run();
         assert_no_clipping_or_overlap(&format!("task_settings_general_{size_tag}"), &h_gal, w, h);
-        for tab in ["Image", "File naming", "Region capture"] {
+        for tab in ["Image", "Image effects", "File naming", "Region capture"] {
             h_gal.get_by_label(tab).click();
             h_gal.run();
             assert_no_clipping_or_overlap(&format!("task_settings_{tab}_{size_tag}"), &h_gal, w, h);

@@ -1444,7 +1444,7 @@ function Test-LegacyEffectPreset {
     Copy-Item -LiteralPath $stagedExe -Destination $exe
     New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
     @'
-{"DefaultTaskSettings":{
+{"Language":"English","DefaultTaskSettings":{
   "AfterCaptureJob":"AddImageEffects, CopyImageToClipboard",
   "ImageSettings":{
     "SelectedImageEffectPreset":1,
@@ -1485,6 +1485,31 @@ function Test-LegacyEffectPreset {
             Add-Check 'LegacyEffectPresetCapture' $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Top=$top, Bottom=$bottom"
             $result.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
         } finally { if ($result) { $result.Dispose() } }
+        $activate = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-OpenMainWindow' -PassThru
+        $null = $activate.WaitForExit(3000)
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 5000
+        if (-not $main) { throw 'Effect settings could not open the main window' }
+        $selected = $true
+        foreach ($control in @('Task settings', 'Image effects', 'Selected preset', 'Unselected', 'Done')) {
+            $clicked = $false
+            for ($attempt = 0; $attempt -lt 24 -and -not $clicked; $attempt++) {
+                $clicked = Click-OwnedUiaControl $main $control
+                if (-not $clicked) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $clicked) {
+                Dump-UiaDescendants $main (Join-Path $OutDir 'legacy-effect-settings.txt')
+                $selected = $false
+                break
+            }
+        }
+        $saved = $null
+        for ($attempt = 0; $attempt -lt 24 -and -not $saved; $attempt++) {
+            $config = Get-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Raw | ConvertFrom-Json
+            if ($config.DefaultTaskSettings.ImageSettings.SelectedImageEffectPreset -eq 0) { $saved = $config.DefaultTaskSettings.ImageSettings }
+            if (-not $saved) { Start-Sleep -Milliseconds 100 }
+        }
+        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 2
+        Add-Check 'LegacyEffectPresetSelectionPersists' $(if ($persisted) { 'PASS' } else { 'FAIL' }) "UiSelectedPresetAndPreservedEffects=$persisted"
     } finally {
         $fixture.CloseFixture()
         if (-not $process.HasExited) {

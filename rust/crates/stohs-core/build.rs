@@ -74,12 +74,15 @@ fn used_key(key: &str) -> bool {
                 | "TaskSettingsWindow_IfFileExists"
                 | "TaskSettingsWindow_Image"
                 | "TaskSettingsWindow_ImageEditor"
+                | "TaskSettingsWindow_ImageEffects"
                 | "TaskSettingsWindow_ImageFormat"
+                | "TaskSettingsWindow_OnlyApplyEffectsToRegionCapture"
                 | "TaskSettingsWindow_PlaySoundAfterCaptureIsMade"
                 | "TaskSettingsWindow_RegionCapture"
                 | "TaskSettingsWindow_ScreenshotDelaySeconds"
                 | "TaskSettingsWindow_ShowCursorInRecording"
                 | "TaskSettingsWindow_ShowCursorInScreenshots"
                 | "TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted"
+                | "TaskSettingsWindow_UseRandomImageEffect"
         )
 }

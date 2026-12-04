@@ -25,6 +25,7 @@ pub enum TaskSettingsTab {
     #[default]
     General,
     Image,
+    ImageEffects,
     FileNaming,
     Capture,
     RegionCapture,
@@ -314,6 +315,11 @@ pub fn show_task_settings(
             );
             ui.selectable_value(
                 tab,
+                TaskSettingsTab::ImageEffects,
+                label("TaskSettingsWindow_ImageEffects", "Image effects"),
+            );
+            ui.selectable_value(
+                tab,
                 TaskSettingsTab::FileNaming,
                 label("TaskSettingsWindow_FileNaming", "File naming"),
             );
@@ -495,6 +501,51 @@ pub fn show_task_settings(
                                 );
                             }
                         });
+                    }
+                    TaskSettingsTab::ImageEffects => {
+                        let settings = &mut task.image_settings;
+                        ui.checkbox(
+                            &mut settings.image_effect_only_region_capture,
+                            label(
+                                "TaskSettingsWindow_OnlyApplyEffectsToRegionCapture",
+                                "Only apply effects to region capture",
+                            ),
+                        );
+                        ui.checkbox(
+                            &mut settings.use_random_image_effect,
+                            label(
+                                "TaskSettingsWindow_UseRandomImageEffect",
+                                "Use a random image effect preset",
+                            ),
+                        );
+                        let presets = &settings.image_effect_presets;
+                        let name = |index: usize| {
+                            presets[index]["Name"]
+                                .as_str()
+                                .filter(|text| !text.trim().is_empty())
+                                .map_or_else(|| format!("Preset {}", index + 1), str::to_owned)
+                        };
+                        let selection = usize::try_from(settings.selected_image_effect_preset)
+                            .ok()
+                            .filter(|&index| index < presets.len());
+                        if presets.is_empty() {
+                            ui.label(label(
+                                "MainMenuBuilder_NoImageEffectPresets",
+                                "No image effect presets",
+                            ));
+                        } else {
+                            ComboBox::new("task_image_effect_preset", "Selected preset")
+                                .selected_text(selection.map_or_else(|| "None".to_owned(), name))
+                                .show_ui(ui, |ui| {
+                                    for index in 0..presets.len() {
+                                        ui.selectable_value(
+                                            &mut settings.selected_image_effect_preset,
+                                            index as i32,
+                                            name(index),
+                                        );
+                                    }
+                                });
+                        }
                     }
                     TaskSettingsTab::FileNaming => {
                         let field_w = (ui.available_width() - 8.0).clamp(160.0, 360.0);
