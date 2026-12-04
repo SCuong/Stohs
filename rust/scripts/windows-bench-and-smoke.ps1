@@ -249,9 +249,13 @@ public sealed class StohsVerifyViewport : Form {
     private int offset;
     private int tick;
     private readonly bool animate;
+    private readonly bool sticky;
+    private readonly bool stationary;
 
-    private StohsVerifyViewport(bool animate) {
+    private StohsVerifyViewport(bool animate, bool sticky, bool stationary) {
         this.animate = animate;
+        this.sticky = sticky;
+        this.stationary = stationary;
         Text = animate ? "Synthetic recording viewport" : "Synthetic scrolling viewport";
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -268,10 +272,14 @@ public sealed class StohsVerifyViewport : Form {
     }
 
     public static StohsVerifyViewport Launch(bool animate) {
+        return Launch(animate, false, false);
+    }
+
+    public static StohsVerifyViewport Launch(bool animate, bool sticky, bool stationary) {
         StohsVerifyViewport form = null;
         var ready = new ManualResetEventSlim(false);
         var thread = new Thread(delegate() {
-            form = new StohsVerifyViewport(animate);
+            form = new StohsVerifyViewport(animate, sticky, stationary);
             form.Shown += delegate {
                 form.Viewport = form.RectangleToScreen(form.ClientRectangle);
                 form.ViewportHwnd = form.Handle;
@@ -303,10 +311,15 @@ public sealed class StohsVerifyViewport : Form {
             }
             e.Graphics.DrawString(row.ToString(), Font, Brushes.White, 120, y + 2);
         }
+        if (sticky) {
+            e.Graphics.FillRectangle(Brushes.Maroon, 0, 0, ClientSize.Width, 30);
+            e.Graphics.FillRectangle(Brushes.Navy, 0, ClientSize.Height - 30, ClientSize.Width, 30);
+        }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e) {
         WheelEvents++;
+        if (stationary) return;
         offset = Math.Max(0, Math.Min(DocumentHeight - ClientSize.Height, offset + (e.Delta < 0 ? 75 : -75)));
         Invalidate();
     }
@@ -2551,14 +2564,16 @@ function Test-TrayExplorerRecovery {
     }
 }
 
-function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')][string]$Name) {
+function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')][string]$Name) {
     $loopback = $Name -eq 'Mp4LoopbackAudio'
     $missingAudio = $Name -eq 'Mp4MissingAudioDevice'
     if ($loopback -and [StohsVerifyNative]::waveOutGetNumDevs() -eq 0) {
         Add-Check $Name 'BLOCKED' 'The Windows desktop exposes no playback device for a synthetic loopback signal'
         return
     }
-    $recording = $Name -ne 'ScrollingCapture'
+    $recording = $Name -notlike 'Scrolling*'
+    $sticky = $Name -eq 'ScrollingStickyEdges'
+    $stationary = $Name -eq 'ScrollingNoMovement'
     $kind = if ($Name -like 'Gif*') { 'GIF' } else { 'MP4' }
     $switch = switch ($kind) {
         GIF { '-ScreenRecorderGIF' }
@@ -2566,7 +2581,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
             if ($recording) { '-ScreenRecorder' } else { '-ScrollingCapture' }
         }
     }
-    $fixture = [StohsVerifyViewport]::Launch($recording)
+    $fixture = [StohsVerifyViewport]::Launch($recording, $sticky, $stationary)
     $process = $null
     $sound = $null
     $status = 'FAIL'
@@ -2769,6 +2784,17 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                 $status = if ($passed) { 'PASS' } else { 'FAIL' }
                 $detail = "Codec=$($video.codec_name), DecodedFrames=$($video.nb_read_frames), Size=$($video.width)x$($video.height), Duration=$duration, AudioPresent=$([bool]$audio), SignalFrames=$signalFrames"
             }
+        } elseif ($stationary) {
+            $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Scrolling capture interrupted' -TimeoutMs 8500
+            if (-not $errorWindow) { throw 'Stationary viewport did not report an incomplete scrolling capture' }
+            $errorEvidence = Join-Path $OutDir 'scrolling-no-movement.txt'
+            Dump-UiaDescendants $errorWindow $errorEvidence
+            $reported = [bool](Select-String -LiteralPath $errorEvidence -SimpleMatch 'The selected region did not scroll')
+            $untouched = $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
+            $status = if ($reported -and $untouched -and $fixture.WheelEvents -ge 2) { 'PASS' } else { 'FAIL' }
+            $detail = "ReportedNoMovement=$reported, ClipboardUnchanged=$untouched, WheelEvents=$($fixture.WheelEvents)"
+            [StohsVerifyNative]::SetForegroundWindow([IntPtr]$errorWindow.Current.NativeWindowHandle) | Out-Null
+            [StohsVerifyNative]::SendEscape()
         } else {
             for ($attempt = 0; $attempt -lt 160 -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber(); $attempt++) {
                 Start-Sleep -Milliseconds 100
@@ -2779,9 +2805,24 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                     try {
                         $expectedHeight = ($y2 - $y1 + 1) + [StohsVerifyViewport]::DocumentHeight - $rect.Height
                         $passed = $image.Width -eq ($x2 - $x1 + 1) -and $image.Height -eq $expectedHeight
+                        $matchedRows = 0
+                        for ($line = 0; $line -lt $image.Height; $line++) {
+                            $documentY = $line + 12
+                            $row = [Math]::Floor($documentY / 24)
+                            $expected = if ($sticky -and $documentY -lt 30) {
+                                [Drawing.Color]::Maroon
+                            } elseif ($sticky -and $documentY -ge [StohsVerifyViewport]::DocumentHeight - 30) {
+                                [Drawing.Color]::Navy
+                            } else {
+                                [Drawing.Color]::FromArgb(29 + $row * 61 % 199, 37 + $row * 81 % 177, 51 + $row * 41 % 151)
+                            }
+                            if ($image.GetPixel(3, $line).ToArgb() -eq $expected.ToArgb()) { $matchedRows++ }
+                        }
+                        $passed = $passed -and $matchedRows -eq $expectedHeight
                         $status = if ($passed) { 'PASS' } else { 'FAIL' }
-                        $detail = "CapturedSize=$($image.Width)x$($image.Height), ExpectedHeight=$expectedHeight"
-                        $image.Save((Join-Path $OutDir 'scrolling-fixture.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+                        $detail = "CapturedSize=$($image.Width)x$($image.Height), ExpectedHeight=$expectedHeight, OrderedRows=$matchedRows"
+                        $imageName = if ($sticky) { 'scrolling-sticky-edges.png' } else { 'scrolling-fixture.png' }
+                        $image.Save((Join-Path $OutDir $imageName), [System.Drawing.Imaging.ImageFormat]::Png)
                     } finally { $image.Dispose() }
                 }
             } else {
@@ -3002,7 +3043,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     } catch {
         Add-Check 'GalleryCombine' 'FAIL' $_.Exception.Message
     }
-    foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')) {
+    foreach ($viewportTest in @('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')) {
         try {
             Test-CaptureViewport $viewportTest
         } catch {
