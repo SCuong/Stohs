@@ -1562,6 +1562,8 @@ fn screen_color_picker_formats_legacy_numeric_tokens() {
     );
     assert_eq!(
         format_pixel_info("$c100 $k100 $name $☀", [0; 3], 0, 0),
-        "0 100 $name $☀"
+        "0 100 Black $☀"
     );
+    assert_eq!(format_pixel_info("$name", rgb, -12, 0), "Midnight blue");
+    assert_eq!(format_pixel_info("$name", [0, 255, 255], 0, 0), "Aqua");
 }

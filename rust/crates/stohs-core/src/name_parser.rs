@@ -139,13 +139,32 @@ pub fn format_pixel_info(pattern: &str, [r, g, b]: [u8; 3], x: i32, y: i32) -> S
             "x" => x.to_string(),
             "y" => y.to_string(),
             "n" => "\r\n".into(),
-            // shortcut: preserve $name until the legacy palette's name matching is ported.
-            _ => format!("${original}"),
+            "name" => closest_color_name([r, g, b]),
+            _ => unreachable!("unknown validated pixel token"),
         };
         result.push_str(&value);
     }
     result.push_str(rest);
     result
+}
+
+fn closest_color_name([r, g, b]: [u8; 3]) -> String {
+    let closest = crate::named_colors::NAMED_COLORS
+        .iter()
+        .min_by_key(|(_, [cr, cg, cb])| {
+            u16::from(cr.abs_diff(r)) + u16::from(cg.abs_diff(g)) + u16::from(cb.abs_diff(b))
+        })
+        .map_or("Black", |(name, _)| *name);
+    let mut display = String::with_capacity(closest.len());
+    for (index, c) in closest.char_indices() {
+        if index != 0 && c.is_ascii_uppercase() {
+            display.push(' ');
+            display.push(c.to_ascii_lowercase());
+        } else {
+            display.push(c);
+        }
+    }
+    display
 }
 
 /// Expand a filename pattern (single path segment, never allowing directory separators).

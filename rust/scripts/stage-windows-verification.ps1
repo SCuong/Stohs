@@ -79,6 +79,7 @@ $missing | Set-Content (Join-Path $evidenceDir 'notices-needing-review.txt')
 $exe = Get-Item -LiteralPath "$repo/rust/target/release/Stohs.exe"
 Copy-Item -LiteralPath $exe.FullName -Destination $product
 Copy-Item -LiteralPath "$repo/LICENSE.txt", "$repo/NOTICE.md", "$repo/PRIVACY.md", "$repo/Licenses/ShareX_license.txt" -Destination $product
+Copy-Item -LiteralPath "$repo/Licenses/dotnet-known-colors-license.txt" -Destination $noticeRoot
 New-Item -ItemType File (Join-Path $product 'Portable') | Out-Null
 $package = Join-Path $evidenceDir 'Stohs-portable-verification.zip'
 $source = Join-Path $evidenceDir 'Stohs-corresponding-source.zip'

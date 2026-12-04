@@ -9,6 +9,7 @@ pub mod image_effects;
 pub mod image_io;
 pub mod logging;
 pub mod name_parser;
+mod named_colors;
 pub mod paths;
 #[cfg(feature = "sqlite")]
 pub mod profile_import;

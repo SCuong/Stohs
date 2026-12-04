@@ -2258,7 +2258,7 @@ function Test-ScreenColorPicker {
     $cases = @(
         @{ Name = 'ScreenColorPickerDefaultHex'; Ctrl = $false; Expected = '1D2533' },
         @{ Name = 'ScreenColorPickerDefaultCtrlRgb'; Ctrl = $true; Expected = '29, 37, 51' },
-        @{ Name = 'ScreenColorPickerLegacyFormat'; Ctrl = $false; Expected = "rgb=1d2533 @ ${x},${y}"; Legacy = '{"Format":"rgb=$hex @ $x,$y","InfoText":"$r255","ShowMagnifier":false}' },
+        @{ Name = 'ScreenColorPickerLegacyFormat'; Ctrl = $false; Expected = "Midnight blue 1d2533 @ ${x},${y}"; Legacy = '{"Format":"$name $hex @ $x,$y","InfoText":"$r255","ShowMagnifier":false}' },
         @{ Name = 'ScreenColorPickerEmptyFormat'; Ctrl = $false; Expected = 'clipboard sentinel'; Legacy = '{"Format":""}' }
     )
     try {

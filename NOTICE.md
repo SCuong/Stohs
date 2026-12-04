@@ -19,6 +19,9 @@ Third-party components retain their own licences. For the C# edition, see
 directory. The Rust menu translations are built from the existing Stohs
 localization resources. The Rust PE and tray icons are built from the artwork
 and generator under `rust/assets/icons` and `rust/scripts/generate_brand_icons.py`.
+The legacy screen color picker uses the named RGB values from the .NET 10
+[`KnownColorTable`](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Drawing.Primitives/src/System/Drawing/KnownColorTable.cs).
+The [MIT licence](Licenses/dotnet-known-colors-license.txt) accompanies those values.
 
 ShareX, the ShareX logo and the ShareX community links are used only to identify the
 upstream project and to preserve compatibility. Stohs is not endorsed by the ShareX
