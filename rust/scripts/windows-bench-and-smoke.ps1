@@ -202,6 +202,15 @@ public static class StohsVerifyNative {
         finally { keybd_event(0x11, 0, 2, UIntPtr.Zero); }
     }
 
+    public static bool RightClickOwned(IntPtr hwnd, int x, int y) {
+        POINT point = new POINT { X = x, Y = y };
+        if (GetAncestor(WindowFromPoint(point), 2) != hwnd || !SetCursorPos(x, y)) return false;
+        mouse_event(0x0008, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(45);
+        mouse_event(0x0010, 0, 0, UIntPtr.Zero);
+        return true;
+    }
+
     [DllImport("winmm.dll")] public static extern uint waveOutGetNumDevs();
 
     public static void WriteLoopbackTone(string path) {
@@ -2475,8 +2484,8 @@ function Test-ScreenColorPicker {
     }
 }
 
-function Test-GalleryCombine([switch]$Configured) {
-    $prefix = if ($Configured) { 'GalleryLegacyCombine' } else { 'GalleryCombine' }
+function Test-GalleryCombine([switch]$Configured, [switch]$Multiple) {
+    $prefix = if ($Multiple) { 'GalleryMultiCombine' } elseif ($Configured) { 'GalleryLegacyCombine' } else { 'GalleryCombine' }
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot $prefix)).FullName
     $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
     $exe = Join-Path $stage 'Stohs.exe'
@@ -2496,6 +2505,7 @@ function Test-GalleryCombine([switch]$Configured) {
         $r = $fixture.Viewport
         $folder = Join-Path $profile 'Screenshots'
         $captures = @(@{X=30;Y=2;W=71;H=35}, @{X=150;Y=50;W=59;H=53})
+        if ($Multiple) { $captures += @{X=30;Y=98;W=47;H=38} }
         $originals = @{}
         for ($i = 0; $i -lt $captures.Count; $i++) {
             $region = $captures[$i]
@@ -2521,6 +2531,50 @@ function Test-GalleryCombine([switch]$Configured) {
         [StohsVerifyNative]::SetForegroundWindow($mainHandle) | Out-Null
         if ([StohsVerifyNative]::GetForegroundWindow() -ne $mainHandle) { throw 'The gallery did not regain fixture focus' }
         $tree = [System.Windows.Automation.TreeScope]::Descendants
+        if ($Multiple) {
+            foreach ($id in 1..3) {
+                $byCard = [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::AutomationIdProperty, "recent-capture-$id")
+                $card = $null
+                for ($attempt = 0; $attempt -lt 25 -and -not $card; $attempt++) {
+                    $card = $main.FindFirst($tree, $byCard)
+                    if (-not $card) { Start-Sleep -Milliseconds 100 }
+                }
+                if (-not $card) { throw "Gallery capture $id did not appear" }
+                $r = $card.Current.BoundingRectangle
+                $x = [int]($r.Left + $r.Width * 0.5)
+                $y = [int]($r.Top + $r.Height * 0.45)
+                $clicked = if ($id -eq 1) { [StohsVerifyNative]::ClickOwned($mainHandle, $x, $y) } else { [StohsVerifyNative]::CtrlClickOwned($mainHandle, $x, $y) }
+                if (-not $clicked) { throw "Gallery capture $id did not own its selection point" }
+                Start-Sleep -Milliseconds 150
+            }
+            $before = [StohsVerifyNative]::GetClipboardSequenceNumber()
+            if (-not [StohsVerifyNative]::RightClickOwned($mainHandle, $x, $y)) { throw 'Gallery selection context menu did not open' }
+            foreach ($label in @('Combine selected captures', 'Horizontally')) {
+                $clicked = $false
+                for ($attempt = 0; $attempt -lt 20 -and -not $clicked; $attempt++) {
+                    $clicked = Click-OwnedUiaControl $main $label
+                    if (-not $clicked) { Start-Sleep -Milliseconds 100 }
+                }
+                if (-not $clicked) { throw "Missing gallery context action $label" }
+            }
+            for ($attempt = 0; $attempt -lt 35 -and [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before; $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ([StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before) { throw 'Gallery selection did not copy the combined image' }
+            $joined = [System.Windows.Forms.Clipboard]::GetImage()
+            if (-not $joined) { throw 'Gallery selection result was unavailable' }
+            try {
+                $ordered = $joined.Width -eq 177 -and $joined.Height -eq 53 -and
+                    $joined.GetPixel(1, 1).ToArgb() -eq [Drawing.Color]::FromArgb(29, 37, 51).ToArgb() -and
+                    $joined.GetPixel(74, 1).ToArgb() -eq [Drawing.Color]::FromArgb(151, 199, 133).ToArgb() -and
+                    $joined.GetPixel(133, 1).ToArgb() -eq [Drawing.Color]::FromArgb(74, 184, 64).ToArgb()
+                $kept = @(foreach ($path in $originals.Keys) { if ((Get-FileHash -LiteralPath $path).Hash -eq $originals[$path]) { $path } }).Count
+                Add-Check 'GalleryMultiCombine' $(if ($ordered -and $kept -eq 3) { 'PASS' } else { 'FAIL' }) "Size=$($joined.Width)x$($joined.Height), InSelectionOrder=$ordered, SourceHashesUnchanged=$kept/3"
+                $joined.Save((Join-Path $OutDir 'gallery-multi-combine.png'), [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $joined.Dispose() }
+            return
+        }
         $firstId = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'recent-capture-1')
         $secondId = [System.Windows.Automation.PropertyCondition]::new(
@@ -2838,8 +2892,15 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
             }
             if ($recordingHotkeys) {
                 [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
-                if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) {
+                if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd -and
+                    -not [StohsVerifyNative]::ClickOwned($fixture.ViewportHwnd, ($rect.Right - 8), ($rect.Bottom - 8))) {
                     throw 'The synthetic viewport did not own foreground for the recorder hotkeys'
+                }
+                for ($attempt = 0; $attempt -lt 15 -and [StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd; $attempt++) {
+                    Start-Sleep -Milliseconds 50
+                }
+                if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) {
+                    throw 'The renderer controls still own foreground after the viewport click'
                 }
                 Start-Sleep -Milliseconds 450
                 foreach ($expected in @('Resume', 'Pause')) {
@@ -3341,6 +3402,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-GalleryCombine -Configured
     } catch {
         Add-Check 'GalleryLegacyCombine' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-GalleryCombine -Multiple
+    } catch {
+        Add-Check 'GalleryMultiCombine' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4RecordingHotkeys', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')) {
         try {

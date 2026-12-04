@@ -48,7 +48,7 @@ pub struct MainWindowView {
     pub monitors_menu: Vec<MonitorMenuItem>,
     pub recording_devices: Option<RecordingDevices>,
     pub active_dialog: MainWindowDialog,
-    pub selected_card_id: Option<u64>,
+    selected_card_ids: Vec<u64>,
     pub commands: Vec<UiCommand>,
     flyout: NavFlyout,
     app_settings_tab: AppSettingsTab,
@@ -74,7 +74,7 @@ impl MainWindowView {
             monitors_menu: Vec::new(),
             recording_devices: None,
             active_dialog: MainWindowDialog::None,
-            selected_card_id: None,
+            selected_card_ids: Vec::new(),
             commands: Vec::new(),
             flyout: NavFlyout::None,
             app_settings_tab: AppSettingsTab::default(),
@@ -87,7 +87,8 @@ impl MainWindowView {
     }
 
     pub fn push_capture_card(&mut self, card: RecentCaptureCard) {
-        self.selected_card_id = Some(card.card_id);
+        self.selected_card_ids.clear();
+        self.selected_card_ids.push(card.card_id);
         if self.config.show_most_recent_task_first {
             self.session_cards.insert(0, card);
         } else {
@@ -98,15 +99,20 @@ impl MainWindowView {
     pub fn remove_capture_card(&mut self, card_id: u64) {
         self.session_cards.retain(|c| c.card_id != card_id);
         self.card_textures.remove(&card_id);
-        if self.selected_card_id == Some(card_id) {
-            self.selected_card_id = self.session_cards.first().map(|c| c.card_id);
+        let removed_selection = self.selected_card_ids.contains(&card_id);
+        self.selected_card_ids.retain(|id| *id != card_id);
+        if removed_selection
+            && self.selected_card_ids.is_empty()
+            && let Some(first) = self.session_cards.first()
+        {
+            self.selected_card_ids.push(first.card_id);
         }
     }
 
     pub fn clear_cards(&mut self) {
         self.session_cards.clear();
         self.card_textures.clear();
-        self.selected_card_id = None;
+        self.selected_card_ids.clear();
     }
 
     pub fn finish_hotkey_capture(&mut self, key: InputKey, win: bool) -> Option<UiCommand> {
@@ -834,7 +840,7 @@ impl MainWindowView {
                         let (w, h) = (card.width, card.height);
                         let file_path = card.file_path.as_ref();
                         ui.push_id(card_id, |ui| {
-                            let is_selected = self.selected_card_id == Some(card_id);
+                            let is_selected = self.selected_card_ids.contains(&card_id);
                             let frame = egui::Frame::NONE
                                 .fill(tokens.bg_card)
                                 .stroke(Stroke::new(
@@ -949,21 +955,40 @@ impl MainWindowView {
                                 resp.dnd_set_drag_payload(path.clone());
                             }
                             if resp.clicked() {
-                                self.selected_card_id = Some(card_id);
+                                let additive = ui.input(|input| {
+                                    input
+                                        .events
+                                        .iter()
+                                        .rev()
+                                        .find_map(|event| match event {
+                                            egui::Event::PointerButton {
+                                                pos,
+                                                button: egui::PointerButton::Primary,
+                                                pressed: false,
+                                                modifiers,
+                                            } if resp.rect.contains(*pos) => {
+                                                Some(modifiers.command)
+                                            }
+                                            _ => None,
+                                        })
+                                        .unwrap_or(input.modifiers.command)
+                                });
+                                if additive {
+                                    if is_selected {
+                                        self.selected_card_ids.retain(|id| *id != card_id);
+                                    } else {
+                                        self.selected_card_ids.push(card_id);
+                                    }
+                                } else {
+                                    self.selected_card_ids.clear();
+                                    self.selected_card_ids.push(card_id);
+                                }
                             }
                             if resp.double_clicked()
                                 && let Some(p) = file_path
                             {
                                 self.commands.push(UiCommand::OpenFile(p.clone()));
                             }
-                            let combine =
-                                |first: &std::path::Path, second: &std::path::Path, horizontal| {
-                                    UiCommand::CombineCaptures {
-                                        first: first.to_path_buf(),
-                                        second: second.to_path_buf(),
-                                        horizontal,
-                                    }
-                                };
                             if let Some(p) = file_path {
                                 if let Some(source) = resp.dnd_hover_payload::<std::path::PathBuf>()
                                     && source.as_path() != p.as_path()
@@ -1000,30 +1025,49 @@ impl MainWindowView {
                                     let horizontal = ui
                                         .input(|i| i.pointer.interact_pos())
                                         .is_some_and(|pos| pos.x >= resp.rect.center().x);
-                                    self.commands.push(combine(source.as_path(), p, horizontal));
+                                    self.commands.push(UiCommand::CombineCaptures {
+                                        files: vec![source.as_ref().clone(), p.clone()],
+                                        horizontal,
+                                    });
                                 }
                             }
                             resp.context_menu(|ui| {
                                 if let Some(p) = file_path {
-                                    if let Some(other) = self
-                                        .selected_card_id
-                                        .filter(|id| *id != card_id)
-                                        .and_then(|id| {
+                                    let mut files = self
+                                        .selected_card_ids
+                                        .iter()
+                                        .filter_map(|id| {
                                             self.session_cards
                                                 .iter()
-                                                .find(|card| card.card_id == id)
+                                                .find(|card| card.card_id == *id)
                                         })
-                                        .and_then(|card| card.file_path.as_deref())
-                                        .filter(|other| *other != p.as_path())
-                                    {
-                                        ui.menu_button("Combine with selected capture", |ui| {
+                                        .filter_map(|card| card.file_path.as_ref())
+                                        .cloned()
+                                        .collect::<Vec<_>>();
+                                    let selected = files.contains(p);
+                                    if !selected {
+                                        files.push(p.clone());
+                                    }
+                                    if files.len() >= 2 {
+                                        let label = if selected {
+                                            "Combine selected captures"
+                                        } else if files.len() == 2 {
+                                            "Combine with selected capture"
+                                        } else {
+                                            "Combine with selected captures"
+                                        };
+                                        ui.menu_button(label, |ui| {
                                             for (label, horizontal) in
                                                 [("Horizontally", true), ("Vertically", false)]
                                             {
                                                 if ui.button(label).clicked() {
                                                     ui.close();
-                                                    self.commands
-                                                        .push(combine(other, p, horizontal));
+                                                    self.commands.push(
+                                                        UiCommand::CombineCaptures {
+                                                            files: files.clone(),
+                                                            horizontal,
+                                                        },
+                                                    );
                                                 }
                                             }
                                         });

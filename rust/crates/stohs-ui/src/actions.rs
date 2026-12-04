@@ -43,8 +43,7 @@ pub enum UiCommand {
     DeleteHistoryItem(i64),
     ToggleFavoriteHistoryItem(i64),
     CombineCaptures {
-        first: PathBuf,
-        second: PathBuf,
+        files: Vec<PathBuf>,
         horizontal: bool,
     },
     RemoveSessionCard(u64),

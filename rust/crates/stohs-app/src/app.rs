@@ -15,7 +15,7 @@ use stohs_core::config::{
 };
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
-use stohs_core::image_io::{RgbaImage, decode_image_file};
+use stohs_core::image_io::{MAX_IMAGE_BYTES, RgbaImage, decode_image_file};
 use stohs_core::logging;
 use stohs_core::paths::{AppPaths, PathResolutionInput};
 use stohs_ui::{
@@ -1073,13 +1073,21 @@ fn handle_ui_command(
         other => other,
     };
     let job = match &cmd {
-        UiCommand::CombineCaptures {
-            first,
-            second,
-            horizontal,
-        } => {
-            let combined = decode_image_file(first).and_then(|first| {
-                let second = decode_image_file(second)?;
+        UiCommand::CombineCaptures { files, horizontal } => {
+            let combined = (|| {
+                let mut images = Vec::with_capacity(files.len());
+                let mut total_bytes = 0_usize;
+                for path in files {
+                    let image = decode_image_file(path)?;
+                    total_bytes = total_bytes.saturating_add(image.pixels.len());
+                    if total_bytes > MAX_IMAGE_BYTES {
+                        return Err(stohs_core::CoreError::InvalidConfig(
+                            "The combined images exceed the image size limit".into(),
+                        ));
+                    }
+                    images.push(image);
+                }
+                let images = images.iter().collect::<Vec<_>>();
                 let state = bridge.borrow();
                 let options = &state
                     .view
@@ -1087,8 +1095,8 @@ fn handle_ui_command(
                     .default_task_settings
                     .tools_settings
                     .image_combiner_options;
-                RgbaImage::combine_images(&[&first, &second], *horizontal, options)
-            });
+                RgbaImage::combine_images(&images, *horizontal, options)
+            })();
             match combined {
                 Ok(image) => Some(DefaultJob::Image(image)),
                 Err(err) => {
