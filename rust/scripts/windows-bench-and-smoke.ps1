@@ -1456,6 +1456,48 @@ function Test-PhotoEditor {
         $preserved = (Get-FileHash -LiteralPath $source).Hash -eq $original
         $pass = $changed -and $undid -and $preserved
         Add-Check 'PhotoEditorAdjustmentUndo' $(if ($pass) { 'PASS' } else { 'FAIL' }) "InvertedPixel=$changed, UndoRestoredPixel=$undid, SourcePreserved=$preserved"
+
+        $brightness = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Brightness')
+        $slider = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Slider)
+        foreach ($decision in @('Cancel', 'Apply')) {
+            $clipboardBefore = Set-SentinelClipboard 23 17
+            if (-not (Click-OwnedUiaControl $editor 'Brightness / Contrast')) { throw 'Photo Editor brightness control was unavailable' }
+            $control = $null
+            for ($attempt = 0; $attempt -lt 30 -and -not $control; $attempt++) {
+                $control = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                    [System.Windows.Automation.AndCondition]::new($brightness, $slider))
+                if (-not $control) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $control) { throw 'Brightness / Contrast dialog did not open' }
+            $range = $control.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+            $range.SetValue(60)
+            for ($attempt = 0; $attempt -lt 20 -and $range.Current.Value -ne 60; $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ($range.Current.Value -ne 60 -or -not (Click-OwnedUiaControl $editor 'Use legacy')) {
+                throw 'Photo Editor could not set the brightness and legacy mode'
+            }
+            Start-Sleep -Milliseconds 180
+            [StohsVerifyNative]::SaveWindowPng([IntPtr]$editor.Current.NativeWindowHandle,
+                (Join-Path $OutDir "photo-editor-brightness-$decision.png")) | Out-Null
+            $previewSafe = $clipboardBefore -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
+            if (-not (Click-OwnedUiaControl $editor $decision)) { throw "Brightness / Contrast $decision was unavailable" }
+            Start-Sleep -Milliseconds 220
+            $output = Read-EditorClipboardImage $editor
+            try {
+                $expected = if ($decision -eq 'Apply') { [Drawing.Color]::FromArgb(51, 242, 255) } else { [Drawing.Color]::DeepSkyBlue }
+                $pixel = $output.GetPixel(20, 16)
+                $matched = $pixel.ToArgb() -eq $expected.ToArgb() -and $previewSafe -and
+                    (Get-FileHash -LiteralPath $source).Hash -eq $original
+                Add-Check "PhotoEditorBrightness$decision" $(if ($matched) { 'PASS' } else { 'FAIL' }) "Pixel=$pixel, Expected=$expected, PreviewClipboardUnchanged=$previewSafe"
+                $output.Save((Join-Path $OutDir "photo-editor-brightness-$decision-output.png"), [Drawing.Imaging.ImageFormat]::Png)
+            } finally {
+                $output.Dispose()
+            }
+        }
         [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     } finally {
         if (-not $process.HasExited) {

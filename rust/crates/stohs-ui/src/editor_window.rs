@@ -6,13 +6,13 @@ use egui::{
     Color32, ComboBox, CornerRadius, Key, Modifiers, Pos2, Rect, RichText, ScrollArea, Sense,
     Stroke, TextureHandle, TextureOptions, Ui, Vec2,
 };
-use stohs_core::image_effects::Effect;
+use stohs_core::image_effects::{Effect, PhotoBrightnessContrast};
 use stohs_core::image_io::{PixelRect, RgbaImage};
 use stohs_editor::model::{
     AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, EditorTool, Point2f,
     Rect2f, StepType,
 };
-use stohs_editor::render::render_flattened;
+use stohs_editor::render::{render_flattened, render_with_base_lut};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
 use crate::theme::{ThemeTokens, primary_button, rgba_to_color_image};
@@ -76,10 +76,13 @@ pub struct EditorView {
     pub text_draft: String,
     pub sticker_draft: String,
     cursor_stamp: CursorStamp,
-    photo_brightness: Option<f32>,
+    photo_tools: bool,
+    photo_adjustment: Option<PhotoBrightnessContrast>,
+    photo_preview_enabled: bool,
     pending_insert: Option<RgbaImage>,
     revision: u64,
     rendered_revision: u64,
+    rendered_adjustment: Option<PhotoBrightnessContrast>,
     cached_flat: Option<RgbaImage>,
     texture: Option<TextureHandle>,
     drag_start_canvas: Option<Point2f>,
@@ -110,10 +113,13 @@ impl EditorView {
             text_draft: "Note".to_string(),
             sticker_draft: "🙂".to_string(),
             cursor_stamp: CursorStamp::default(),
-            photo_brightness: None,
+            photo_tools: false,
+            photo_adjustment: None,
+            photo_preview_enabled: true,
             pending_insert: None,
             revision: 1,
             rendered_revision: 0,
+            rendered_adjustment: None,
             cached_flat: None,
             texture: None,
             drag_start_canvas: None,
@@ -132,7 +138,7 @@ impl EditorView {
     }
 
     pub fn enable_photo_adjustments(&mut self) {
-        self.photo_brightness = Some(0.0);
+        self.photo_tools = true;
     }
 
     pub fn set_tool(&mut self, tool: EditorTool) {
@@ -208,7 +214,7 @@ impl EditorView {
     }
 
     pub fn render(&mut self, ui: &mut Ui) {
-        if self.pending_insert.is_none() {
+        if self.pending_insert.is_none() && self.photo_adjustment.is_none() {
             self.handle_shortcuts(ui);
         }
         let tokens = ThemeTokens::for_ui(ui);
@@ -349,24 +355,25 @@ impl EditorView {
                     self.mark_dirty();
                 }
             }
-            if let Some(mut brightness) = self.photo_brightness {
+            if self.photo_tools {
                 let effect = ui
                     .horizontal_wrapped(|ui| {
                         ui.label("Adjustments");
                         let invert = ui.button("Invert colors").clicked();
                         let grayscale = ui.button("Grayscale").clicked();
-                        ui.add(egui::Slider::new(&mut brightness, -1.0..=1.0).text("Brightness"));
-                        let brighten = ui.button("Apply brightness").clicked();
+                        if ui.button("Brightness / Contrast").clicked() {
+                            self.photo_adjustment = Some(PhotoBrightnessContrast::default());
+                            self.photo_preview_enabled = true;
+                        }
                         if invert {
                             Some(Effect::Inverse)
                         } else if grayscale {
                             Some(Effect::Grayscale(1.0))
                         } else {
-                            brighten.then_some(Effect::Brightness(brightness))
+                            None
                         }
                     })
                     .inner;
-                self.photo_brightness = Some(brightness);
                 if let Some(effect) = effect {
                     self.session.apply_base_image_effect(effect);
                     self.mark_dirty();
@@ -669,13 +676,50 @@ impl EditorView {
                 self.pending_insert = None;
             }
         }
+        if let Some(draft) = &mut self.photo_adjustment {
+            let previous = (*draft, self.photo_preview_enabled);
+            let result = egui::Modal::new(egui::Id::unique("photo_brightness_contrast")).show(
+                ui.ctx(),
+                |ui| {
+                    ui.heading("Brightness / Contrast");
+                    ui.add(egui::Slider::new(&mut draft.brightness, -150..=150).text("Brightness"));
+                    ui.add(egui::Slider::new(&mut draft.contrast, -50..=100).text("Contrast"));
+                    ui.checkbox(&mut draft.legacy, "Use legacy");
+                    ui.checkbox(&mut self.photo_preview_enabled, "Preview");
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            ui.close();
+                        }
+                        ui.button("Apply").clicked()
+                    })
+                    .inner
+                },
+            );
+            let changed = previous != (*draft, self.photo_preview_enabled);
+            if result.inner {
+                let effect = Effect::PhotoBrightnessContrast(*draft);
+                self.photo_adjustment = None;
+                self.session.apply_base_image_effect(effect);
+                self.mark_dirty();
+            } else if result.should_close() {
+                self.photo_adjustment = None;
+            }
+            if changed || self.photo_adjustment.is_none() {
+                ui.ctx().request_repaint();
+            }
+        }
     }
 
     fn ensure_rendered_texture(&mut self, ctx: &egui::Context) {
-        if self.rendered_revision == self.revision && self.texture.is_some() {
+        let preview = self.photo_adjustment.filter(|_| self.photo_preview_enabled);
+        if self.rendered_revision == self.revision
+            && self.rendered_adjustment == preview
+            && self.texture.is_some()
+        {
             return;
         }
-        if let Ok(flat) = render_flattened(&self.session) {
+        let lut = preview.map(PhotoBrightnessContrast::channel_lut);
+        if let Ok(flat) = render_with_base_lut(&self.session, lut.as_ref()) {
             let ci = Arc::new(rgba_to_color_image(&flat));
             match self.texture {
                 Some(ref mut tex) => tex.set(ci, TextureOptions::LINEAR),
@@ -686,6 +730,7 @@ impl EditorView {
             }
             self.cached_flat = Some(flat);
             self.rendered_revision = self.revision;
+            self.rendered_adjustment = preview;
         }
     }
 

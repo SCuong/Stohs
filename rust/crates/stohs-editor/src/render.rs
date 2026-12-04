@@ -26,8 +26,16 @@ use crate::session::EditorSession;
 /// Render the entire `EditorSession` (annotations -> crop -> optional beautify)
 /// into a deterministic RGBA8888 `RgbaImage`.
 pub fn render_flattened(session: &EditorSession) -> EditorResult<RgbaImage> {
+    render_with_base_lut(session, None)
+}
+
+/// Render an optional base-layer adjustment preview without changing the document.
+pub fn render_with_base_lut(
+    session: &EditorSession,
+    lut: Option<&[u8; 256]>,
+) -> EditorResult<RgbaImage> {
     let base = session.base_image();
-    let mut pixmap = rgba_to_pixmap(base)?;
+    let mut pixmap = rgba_to_pixmap(base, lut)?;
 
     // 1. Render annotations in z-order.
     for ann in &session.annotations {
@@ -47,7 +55,7 @@ pub fn render_flattened(session: &EditorSession) -> EditorResult<RgbaImage> {
     Ok(current)
 }
 
-fn rgba_to_pixmap(img: &RgbaImage) -> EditorResult<Pixmap> {
+fn rgba_to_pixmap(img: &RgbaImage, lut: Option<&[u8; 256]>) -> EditorResult<Pixmap> {
     let mut pixmap =
         Pixmap::new(img.width, img.height).ok_or(stohs_core::CoreError::InvalidImage {
             width: img.width,
@@ -63,16 +71,21 @@ fn rgba_to_pixmap(img: &RgbaImage) -> EditorResult<Pixmap> {
         .iter()
         .zip(dst.as_chunks_mut::<4>().0.iter_mut())
     {
-        let a = u16::from(src[3]);
-        if a == 255 {
-            d.copy_from_slice(src);
-        } else if a == 0 {
+        if src[3] == 0 {
             *d = [0, 0, 0, 0];
-        } else {
-            d[0] = ((u16::from(src[0]) * a + 127) / 255) as u8;
-            d[1] = ((u16::from(src[1]) * a + 127) / 255) as u8;
-            d[2] = ((u16::from(src[2]) * a + 127) / 255) as u8;
-            d[3] = src[3];
+            continue;
+        }
+        *d = *src;
+        if let Some(lut) = lut {
+            for color in &mut d[..3] {
+                *color = lut[usize::from(*color)];
+            }
+        }
+        let a = u16::from(d[3]);
+        if a != 255 {
+            for color in &mut d[..3] {
+                *color = ((u16::from(*color) * a + 127) / 255) as u8;
+            }
         }
     }
     Ok(pixmap)
@@ -718,7 +731,7 @@ fn draw_overlay_image(pixmap: &mut Pixmap, rect: Rect2f, width: u32, height: u32
     let Ok(src_img) = RgbaImage::from_rgba(width, height, rgba.to_vec()) else {
         return;
     };
-    let Ok(src_pm) = rgba_to_pixmap(&src_img) else {
+    let Ok(src_pm) = rgba_to_pixmap(&src_img, None) else {
         return;
     };
     let r = rect.normalized();
@@ -817,7 +830,7 @@ pub fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<Rgb
         rounded.fill_path(&clip, FillRule::Winding, true, Transform::identity());
         mask = Some(rounded);
     }
-    let fg = rgba_to_pixmap(img)?;
+    let fg = rgba_to_pixmap(img, None)?;
     canvas.draw_pixmap(
         pad as i32,
         pad as i32,
