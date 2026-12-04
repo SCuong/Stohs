@@ -71,6 +71,7 @@ public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
@@ -873,12 +874,12 @@ function Test-EditorSource {
     }
 }
 
-function Find-EditorSaveDialog($Editor, [int]$OwnerPid) {
+function Find-EditorOwnedDialog($Editor, [int]$OwnerPid, [string]$Title) {
     $window = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
         [System.Windows.Automation.ControlType]::Window)
     $title = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, 'Save image')
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Title)
     $owner = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $OwnerPid)
     $condition = [System.Windows.Automation.AndCondition]::new($window, $title, $owner)
@@ -912,7 +913,7 @@ function Test-EditorSaveAs {
             if (-not $opened) { Start-Sleep -Milliseconds 100 }
         }
         if (-not $opened) { throw 'Save As could not be invoked through UI Automation' }
-        $dialog = Find-EditorSaveDialog $editor $process.Id
+        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Save image'
         if (-not $dialog) {
             Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-save-as-unresolved.txt')
             throw 'Save As did not open a file dialog'
@@ -931,7 +932,7 @@ function Test-EditorSaveAs {
         Add-Check 'EditorSaveAsCancel' $status "EditorAndSourcePreserved=$cancelled"
 
         if (-not (Invoke-UiaByName $editor 'Save as...')) { throw 'The editor could not reopen Save As' }
-        $dialog = Find-EditorSaveDialog $editor $process.Id
+        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Save image'
         if (-not $dialog) { throw 'The destination dialog did not return for the save attempt' }
         $editType = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -979,6 +980,128 @@ function Test-EditorSaveAs {
     } finally {
         if (-not $process.HasExited) {
             if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(1500)) { $process.Kill() }
+        }
+    }
+}
+
+function Read-EditorClipboardImage($Editor) {
+    $sequence = Set-SentinelClipboard 23 17
+    if (-not (Invoke-UiaByName $Editor 'Copy image')) { throw 'Editor Copy image was unavailable' }
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence) {
+            $image = [System.Windows.Forms.Clipboard]::GetImage()
+            if ($image) { return $image }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'Editor did not write an image to the clipboard'
+}
+
+function Test-EditorCutOutAndClose {
+    $stage = Join-Path $WorkRoot 'EditorCutOut'
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    $exe = Join-Path $stage 'Stohs.exe'
+    $source = Join-Path $stage 'indexed pixels.png'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    $fixture = [Drawing.Bitmap]::new(128, 112)
+    try {
+        for ($y = 0; $y -lt 112; $y++) {
+            for ($x = 0; $x -lt 128; $x++) {
+                $fixture.SetPixel($x, $y, [Drawing.Color]::FromArgb($x, $y, 151))
+            }
+        }
+        $fixture.Save($source, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $fixture.Dispose() }
+    $original = (Get-FileHash -LiteralPath $source).Hash
+    foreach ($direction in @('Columns','Rows')) {
+        $columns = $direction -eq 'Columns'
+        $process = Start-Process -FilePath $exe -ArgumentList '-Silent','-NoHotkeys','-ImageEditor',('"' + $source + '"') -WorkingDirectory $stage -PassThru
+        try {
+            $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 10000
+            if (-not $editor) { throw 'No editor for the indexed fixture' }
+            $hwnd = [IntPtr]$editor.Current.NativeWindowHandle
+            $condition = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Image canvas')
+            $canvas = $null
+            for ($attempt = 0; $attempt -lt 30 -and -not $canvas; $attempt++) {
+                $canvas = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+                if (-not $canvas) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $canvas) { throw 'Image canvas missing from UIA' }
+            $rect = $canvas.Current.BoundingRectangle
+            $cx = [int][Math]::Round($rect.Left + $rect.Width / 2)
+            $cy = [int][Math]::Round($rect.Top + $rect.Height / 2)
+            [StohsVerifyNative]::SetForegroundWindow($hwnd) | Out-Null
+            if ([StohsVerifyNative]::GetForegroundWindow() -ne $hwnd) { throw 'The editor did not acquire fixture focus' }
+            [System.Windows.Forms.SendKeys]::SendWait('u')
+            Start-Sleep -Milliseconds 150
+            if ($columns) {
+                [StohsVerifyNative]::DragRegion(($cx - 10), ($cy - 2), ($cx + 10), ($cy + 2))
+                $expectedWidth = 108; $expectedHeight = 112
+            } else {
+                [StohsVerifyNative]::DragRegion(($cx - 2), ($cy - 10), ($cx + 2), ($cy + 10))
+                $expectedWidth = 128; $expectedHeight = 92
+            }
+            $edited = Read-EditorClipboardImage $editor
+            try {
+                $pixel = if ($columns) { $edited.GetPixel(56, 20) } else { $edited.GetPixel(20, 48) }
+                $matches = if ($columns) { $pixel.R -eq 76 -and $pixel.G -eq 20 } else { $pixel.R -eq 20 -and $pixel.G -eq 68 }
+                $passed = $edited.Width -eq $expectedWidth -and $edited.Height -eq $expectedHeight -and $matches -and $pixel.A -eq 255
+                Add-Check "EditorCutOut$direction" $(if ($passed) { 'PASS' } else { 'FAIL' }) "Output=$($edited.Width)x$($edited.Height), expected $expectedWidth x $expectedHeight, sample=$pixel"
+                $edited.Save((Join-Path $OutDir "editor-cut-$direction.png"), [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $edited.Dispose() }
+            if (-not (Invoke-UiaByName $editor 'Undo')) { throw 'Undo unavailable after cut' }
+            $undone = Read-EditorClipboardImage $editor
+            try {
+                $sample = $undone.GetPixel(56,48)
+                $restored = $undone.Width -eq 128 -and $undone.Height -eq 112 -and $sample.R -eq 56 -and $sample.G -eq 48
+            } finally { $undone.Dispose() }
+            if (-not (Invoke-UiaByName $editor 'Redo')) { throw 'Redo unavailable after undo' }
+            $redone = Read-EditorClipboardImage $editor
+            try {
+                $restored = $restored -and $redone.Width -eq $expectedWidth -and $redone.Height -eq $expectedHeight
+            } finally { $redone.Dispose() }
+            Add-Check "EditorCutOutUndoRedo$direction" $(if ($restored) { 'PASS' } else { 'FAIL' }) "RestoredPixelsAndDimensions=$restored"
+            if ($columns) {
+                [StohsVerifyNative]::SetForegroundWindow($hwnd) | Out-Null
+                if ([StohsVerifyNative]::GetForegroundWindow() -ne $hwnd) { throw 'Editor lost focus before Escape' }
+                [StohsVerifyNative]::SendEscape()
+                $dialog = Find-EditorOwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
+                if (-not $dialog) { throw 'Dirty Escape did not offer Stay' }
+                $dh = [IntPtr]$dialog.Current.NativeWindowHandle
+                if (-not (Invoke-UiaByName $dialog 'Cancel')) { throw 'Stay unavailable' }
+                for ($attempt = 0; $attempt -lt 30 -and [StohsVerifyNative]::IsWindowVisible($dh); $attempt++) {
+                    Start-Sleep -Milliseconds 100
+                }
+                $stayed = -not [StohsVerifyNative]::IsWindowVisible($dh) -and [StohsVerifyNative]::IsWindowVisible($hwnd) -and
+                    ((Get-FileHash -LiteralPath $source).Hash -eq $original)
+                Add-Check 'EditorDirtyStay' $(if ($stayed) { 'PASS' } else { 'FAIL' }) "EditorAndSourcePreserved=$stayed"
+            }
+            if (-not [StohsVerifyNative]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Native editor close unavailable' }
+            $dialog = Find-EditorOwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
+            $button = if ($columns) { 'No' } else { 'Yes' }
+            if (-not $dialog -or -not (Invoke-UiaByName $dialog $button)) { throw "Dirty native close did not offer $button" }
+            for ($attempt = 0; $attempt -lt 40 -and [StohsVerifyNative]::IsWindowVisible($hwnd); $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
+            $closed = -not [StohsVerifyNative]::IsWindowVisible($hwnd)
+            $sameHash = (Get-FileHash -LiteralPath $source).Hash -eq $original
+            if ($columns) {
+                $passed = $closed -and $sameHash
+                Add-Check 'EditorDirtyDiscard' $(if ($passed) { 'PASS' } else { 'FAIL' }) "EditorClosed=$closed, SourceUnchanged=$sameHash"
+            } else {
+                $saved = [Drawing.Bitmap]::new($source)
+                try { $passed = $closed -and -not $sameHash -and $saved.Width -eq 128 -and $saved.Height -eq 92 }
+                finally { $saved.Dispose() }
+                Add-Check 'EditorDirtySave' $(if ($passed) { 'PASS' } else { 'FAIL' }) "EditorClosed=$closed, CutWasSaved=$passed"
+            }
+        } finally {
+            if (-not $process.HasExited) {
+                $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+                $null = $stop.WaitForExit(3000)
+                if (-not $process.WaitForExit(3000)) { $process.Kill() }
+            }
         }
     }
 }
@@ -1122,6 +1245,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-EditorSaveAs
     } catch {
         Add-Check 'EditorSaveAs' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-EditorCutOutAndClose
+    } catch {
+        Add-Check 'EditorCutOutAndClose' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'Mp4Recording')) {
         try {

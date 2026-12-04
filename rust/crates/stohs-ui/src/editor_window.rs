@@ -438,6 +438,7 @@ impl EditorView {
 
             let avail = ui.available_rect_before_wrap();
             let resp = ui.allocate_rect(avail, Sense::click_and_drag());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Image canvas"));
 
             if let Some(ref tex) = self.texture {
                 let img_w = self.cached_flat.as_ref().map(|i| i.width).unwrap_or(1) as f32;
