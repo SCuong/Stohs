@@ -575,8 +575,8 @@ impl EditorView {
         });
         if let Some(image) = &self.pending_insert {
             let size = (image.width, image.height);
-            let choice =
-                egui::Modal::new(egui::Id::new("insert_image_placement")).show(ui.ctx(), |ui| {
+            let choice = egui::Modal::new(egui::Id::unique("stohs_editor_insert_image_placement"))
+                .show(ui.ctx(), |ui| {
                     ui.heading("Insert image");
                     ui.label(format!("{} × {} px", size.0, size.1));
                     let mut placement = None;
