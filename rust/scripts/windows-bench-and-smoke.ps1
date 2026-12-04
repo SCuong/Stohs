@@ -2475,13 +2475,18 @@ function Test-ScreenColorPicker {
     }
 }
 
-function Test-GalleryCombine {
-    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'GalleryCombine')).FullName
+function Test-GalleryCombine([switch]$Configured) {
+    $prefix = if ($Configured) { 'GalleryLegacyCombine' } else { 'GalleryCombine' }
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot $prefix)).FullName
     $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
     $exe = Join-Path $stage 'Stohs.exe'
     Copy-Item -LiteralPath $stagedExe -Destination $exe
     New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
-    '{"ShowStartScreen":false,"DefaultTaskSettings":{"AfterCaptureJob":"SaveImageToFile, CopyImageToClipboard","CaptureSettings":{"ShowCursor":false}}}' |
+    $task = @{ AfterCaptureJob = 'SaveImageToFile, CopyImageToClipboard'; CaptureSettings = @{ ShowCursor = $false } }
+    if ($Configured) {
+        $task.ToolsSettings = @{ ImageCombinerOptions = @{ Alignment = 'RightOrBottom'; Space = 3; AutoFillBackground = $false } }
+    }
+    @{ ShowStartScreen = $false; DefaultTaskSettings = $task } | ConvertTo-Json -Depth 6 |
         Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     $fixture = [StohsVerifyViewport]::Launch($false)
@@ -2547,20 +2552,26 @@ function Test-GalleryCombine {
             $joined = [System.Windows.Forms.Clipboard]::GetImage()
             if (-not $joined) { throw 'The combined image was unavailable' }
             try {
-                $validSize = if ($horizontal) { $joined.Width -eq 130 -and $joined.Height -eq 53 } else { $joined.Width -eq 71 -and $joined.Height -eq 88 }
+                $gap = if ($Configured) { 3 } else { 0 }
+                $validSize = if ($horizontal) { $joined.Width -eq (130 + $gap) -and $joined.Height -eq 53 } else { $joined.Width -eq 71 -and $joined.Height -eq (88 + $gap) }
                 $pixels = $false
                 if ($validSize) {
-                    $origin = $joined.GetPixel(1, 1)
-                    $other = if ($horizontal) { $joined.GetPixel(74, 1) } else { $joined.GetPixel(1, 38) }
+                    $origin = $joined.GetPixel(1, $(if ($horizontal -and $Configured) { 19 } else { 1 }))
+                    $other = if ($horizontal) {
+                        $joined.GetPixel(74 + $gap, 1)
+                    } else {
+                        $joined.GetPixel($(if ($Configured) { 13 } else { 1 }), 38 + $gap)
+                    }
                     $pixels = $origin.ToArgb() -eq [Drawing.Color]::FromArgb(29, 37, 51).ToArgb() -and
                         $other.ToArgb() -eq [Drawing.Color]::FromArgb(151, 199, 133).ToArgb()
                 }
-                Add-Check "GalleryCombine$direction" $(if ($validSize -and $pixels) { 'PASS' } else { 'FAIL' }) "Size=$($joined.Width)x$($joined.Height), OrderedSourcePixels=$pixels"
-                $joined.Save((Join-Path $OutDir "gallery-combine-$direction.png"), [Drawing.Imaging.ImageFormat]::Png)
+                Add-Check "${prefix}$direction" $(if ($validSize -and $pixels) { 'PASS' } else { 'FAIL' }) "Size=$($joined.Width)x$($joined.Height), OrderedSourcePixels=$pixels"
+                $imageName = if ($Configured) { "gallery-combine-legacy-$direction.png" } else { "gallery-combine-$direction.png" }
+                $joined.Save((Join-Path $OutDir $imageName), [Drawing.Imaging.ImageFormat]::Png)
             } finally { $joined.Dispose() }
         }
         $matches = @(foreach ($path in $originals.Keys) { if ((Get-FileHash -LiteralPath $path).Hash -eq $originals[$path]) { $path } }).Count
-        Add-Check 'GalleryCombineKeepsInputs' $(if ($matches -eq 2) { 'PASS' } else { 'FAIL' }) "UnchangedSources=$matches/2"
+        Add-Check "${prefix}KeepsInputs" $(if ($matches -eq 2) { 'PASS' } else { 'FAIL' }) "UnchangedSources=$matches/2"
     } finally {
         $fixture.CloseFixture()
         if (-not $process.HasExited) {
@@ -3325,6 +3336,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-GalleryCombine
     } catch {
         Add-Check 'GalleryCombine' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-GalleryCombine -Configured
+    } catch {
+        Add-Check 'GalleryLegacyCombine' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'ScrollingStickyEdges', 'ScrollingNoMovement', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4RecordingHotkeys', 'Mp4Abort', 'Mp4LoopbackAudio', 'Mp4MissingAudioDevice')) {
         try {

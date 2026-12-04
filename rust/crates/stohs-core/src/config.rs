@@ -1146,6 +1146,48 @@ pub struct TaskSettingsTools {
     pub image_editor_options: ImageEditorOptions,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub screen_color_picker_options: ScreenColorPickerOptions,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub image_combiner_options: ImageCombinerOptions,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum ImageCombinerAlignment {
+    #[default]
+    LeftOrTop,
+    Center,
+    RightOrBottom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct ImageCombinerOptions {
+    #[serde(deserialize_with = "deserialize_combiner_alignment")]
+    pub alignment: ImageCombinerAlignment,
+    pub space: i32,
+    pub wrap_after: i32,
+    pub auto_fill_background: bool,
+}
+
+fn deserialize_combiner_alignment<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ImageCombinerAlignment, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match (value.as_str(), value.as_i64()) {
+        (Some("Center"), _) | (_, Some(1)) => ImageCombinerAlignment::Center,
+        (Some("RightOrBottom"), _) | (_, Some(2)) => ImageCombinerAlignment::RightOrBottom,
+        _ => ImageCombinerAlignment::LeftOrTop,
+    })
+}
+
+impl Default for ImageCombinerOptions {
+    fn default() -> Self {
+        Self {
+            alignment: ImageCombinerAlignment::LeftOrTop,
+            space: 0,
+            wrap_after: 0,
+            auto_fill_background: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

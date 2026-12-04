@@ -1078,8 +1078,17 @@ fn handle_ui_command(
             second,
             horizontal,
         } => {
-            let combined = decode_image_file(first)
-                .and_then(|first| first.combine_with(&decode_image_file(second)?, *horizontal));
+            let combined = decode_image_file(first).and_then(|first| {
+                let second = decode_image_file(second)?;
+                let state = bridge.borrow();
+                let options = &state
+                    .view
+                    .config
+                    .default_task_settings
+                    .tools_settings
+                    .image_combiner_options;
+                RgbaImage::combine_images(&[&first, &second], *horizontal, options)
+            });
             match combined {
                 Ok(image) => Some(DefaultJob::Image(image)),
                 Err(err) => {

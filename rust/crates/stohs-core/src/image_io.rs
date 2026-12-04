@@ -6,7 +6,10 @@ use std::io::{Cursor, ErrorKind, Read, Write};
 use image::ImageDecoder;
 use std::path::Path;
 
-use crate::config::{BmpBitDepth, ImageFormat, PngBitDepth, TaskSettingsImage};
+use crate::config::{
+    BmpBitDepth, ImageCombinerAlignment, ImageCombinerOptions, ImageFormat, PngBitDepth,
+    TaskSettingsImage,
+};
 use crate::{CoreError, CoreResult};
 
 /// Hard dimension guard against integer overflow or OOM from malformed inputs.
@@ -120,7 +123,18 @@ impl RgbaImage {
 
     /// Place another capture beside or below this one, using the first image's corner color.
     pub fn combine_with(&self, other: &Self, horizontal: bool) -> CoreResult<Self> {
-        for image in [self, other] {
+        Self::combine_images(&[self, other], horizontal, &ImageCombinerOptions::default())
+    }
+
+    pub fn combine_images(
+        images: &[&Self],
+        horizontal: bool,
+        options: &ImageCombinerOptions,
+    ) -> CoreResult<Self> {
+        let first = images
+            .first()
+            .ok_or_else(|| CoreError::InvalidConfig("Choose images to combine".into()))?;
+        for image in images {
             if checked_rgba_len(image.width, image.height)? != image.pixels.len() {
                 return Err(CoreError::InvalidImage {
                     width: image.width,
@@ -129,28 +143,56 @@ impl RgbaImage {
                 });
             }
         }
-        let (width, height, second_x, second_y) = if horizontal {
-            (
-                self.width + other.width,
-                self.height.max(other.height),
-                self.width,
-                0,
-            )
-        } else {
-            (
-                self.width.max(other.width),
-                self.height + other.height,
-                0,
-                self.height,
-            )
+        let axes = |image: &Self| {
+            if horizontal {
+                (image.width, image.height)
+            } else {
+                (image.height, image.width)
+            }
         };
+        let gap = options.space.max(0) as u32;
+        let wrap = usize::try_from(options.wrap_after)
+            .ok()
+            .filter(|count| *count > 0)
+            .unwrap_or(images.len());
+        let mut placements = Vec::with_capacity(images.len());
+        let (mut width, mut height, mut cross_start) = (0_u32, 0_u32, 0_u32);
+        for group in images.chunks(wrap) {
+            let cross_size = group
+                .iter()
+                .map(|image| axes(image).1)
+                .max()
+                .unwrap_or_default();
+            let mut start = 0_u32;
+            for &image in group {
+                let (length, breadth) = axes(image);
+                let offset = match options.alignment {
+                    ImageCombinerAlignment::LeftOrTop => 0,
+                    ImageCombinerAlignment::Center => cross_size / 2 - breadth / 2,
+                    ImageCombinerAlignment::RightOrBottom => cross_size - breadth,
+                };
+                let aligned = cross_start.saturating_add(offset);
+                let (x, y) = if horizontal {
+                    (start, aligned)
+                } else {
+                    (aligned, start)
+                };
+                width = width.max(x.saturating_add(image.width));
+                height = height.max(y.saturating_add(image.height));
+                placements.push((image, x, y));
+                start = start.saturating_add(length).saturating_add(gap);
+            }
+            cross_start = cross_start.saturating_add(cross_size).saturating_add(gap);
+        }
         let mut result = Self::new(width, height)?;
-        let background = &self.pixels[self.pixels.len() - 4..];
-        for pixel in result.pixels.as_chunks_mut::<4>().0 {
-            pixel.copy_from_slice(background);
+        if options.auto_fill_background {
+            let background = &first.pixels[first.pixels.len() - 4..];
+            for pixel in result.pixels.as_chunks_mut::<4>().0 {
+                pixel.copy_from_slice(background);
+            }
         }
         let stride = result.width as usize * 4;
-        for (image, x, y) in [(self, 0, 0), (other, second_x, second_y)] {
+        for (image, x, y) in placements {
             for (row, source_row) in image
                 .pixels
                 .chunks_exact(image.width as usize * 4)
