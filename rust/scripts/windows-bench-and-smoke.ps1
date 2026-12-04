@@ -72,6 +72,8 @@ public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
@@ -83,6 +85,8 @@ public static class StohsVerifyNative {
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
 
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
@@ -128,6 +132,15 @@ public static class StohsVerifyNative {
         }
         System.Threading.Thread.Sleep(40);
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+    }
+
+    public static bool ClickOwned(IntPtr hwnd, int x, int y) {
+        POINT point = new POINT { X = x, Y = y };
+        if (GetAncestor(WindowFromPoint(point), 2) != hwnd || !SetCursorPos(x, y)) return false;
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(45);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+        return true;
     }
 
     public static void SendEscape() {
@@ -271,6 +284,20 @@ function Invoke-UiaByName($MainWin, [string]$TargetName) {
         } catch {}
     }
     return $false
+}
+
+function Click-OwnedUiaControl($Window, [string]$Name) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $node = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if (-not $node -or -not $node.Current.IsEnabled) { return $false }
+    $rect = $node.Current.BoundingRectangle
+    if ($rect.IsEmpty) { return $false }
+    $hwnd = [IntPtr]$Window.Current.NativeWindowHandle
+    [StohsVerifyNative]::SetForegroundWindow($hwnd) | Out-Null
+    $x = [int]($rect.Left + $rect.Width * 0.5)
+    $y = [int]($rect.Top + $rect.Height * 0.5)
+    return [StohsVerifyNative]::ClickOwned($hwnd, $x, $y)
 }
 
 function Set-SentinelClipboard([int]$Width = 64, [int]$Height = 48) {
@@ -985,17 +1012,102 @@ function Test-EditorSaveAs {
     }
 }
 
-function Read-EditorClipboardImage($Editor) {
+function Read-EditorClipboardImage($Editor, [switch]$ExpectPng) {
     $sequence = Set-SentinelClipboard 23 17
     if (-not (Invoke-UiaByName $Editor 'Copy image')) { throw 'Editor Copy image was unavailable' }
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
         if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence) {
+            if ($ExpectPng) {
+                $data = [System.Windows.Forms.Clipboard]::GetData('PNG')
+                if ($data -is [IO.Stream]) {
+                    try {
+                        $png = [Drawing.Bitmap]::new($data)
+                        try { return $png.Clone() } finally { $png.Dispose() }
+                    } finally { $data.Dispose() }
+                }
+                throw 'The clipboard did not expose the required PNG with alpha'
+            }
             $image = [System.Windows.Forms.Clipboard]::GetImage()
             if ($image) { return $image }
         }
         Start-Sleep -Milliseconds 100
     }
     throw 'Editor did not write an image to the clipboard'
+}
+
+function Test-EditorInsertImage {
+    $stage = Join-Path $WorkRoot 'EditorInsert'
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    $exe = Join-Path $stage 'Stohs.exe'
+    $source = Join-Path $WorkRoot 'selected image.png'
+    $overlay = Join-Path $stage 'overlay with alpha.png'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    $bitmap = [Drawing.Bitmap]::new(12, 10)
+    try {
+        $bitmap.SetPixel(2, 2, [Drawing.Color]::FromArgb(128, 126, 42, 12))
+        $bitmap.Save($overlay, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
+    $process = Start-Process -FilePath $exe -ArgumentList '-Silent','-NoHotkeys','-ImageEditor',('"' + $source + '"') -WorkingDirectory $stage -PassThru
+    try {
+        $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 10000
+        if (-not $editor) { throw 'No editor for bitmap insertion' }
+        $picked = $false
+        for ($attempt = 0; $attempt -lt 35 -and -not $picked; $attempt++) {
+            $picked = Click-OwnedUiaControl $editor 'Image (I)'
+            if (-not $picked) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $picked) { throw 'The Image tool could not be selected' }
+        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Open image'
+        if (-not $dialog) { throw 'Image tool did not open the native file picker' }
+        if (-not (Invoke-UiaByName $dialog 'Cancel')) { throw 'Open dialog cannot be cancelled' }
+        $dh = [IntPtr]$dialog.Current.NativeWindowHandle
+        for ($attempt = 0; $attempt -lt 35 -and [StohsVerifyNative]::IsWindowVisible($dh); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $base = Read-EditorClipboardImage $editor
+        try { $kept = $base.Width -eq 64 -and $base.Height -eq 48 } finally { $base.Dispose() }
+        Add-Check 'EditorInsertCancel' $(if ($kept) { 'PASS' } else { 'FAIL' }) "BaseDimensionsPreserved=$kept"
+        if (-not (Click-OwnedUiaControl $editor 'Image (I)')) { throw 'Image tool cannot be reopened' }
+        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Open image'
+        if (-not $dialog) { throw 'Open image picker did not return' }
+        $byLabel = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'File name:')
+        $editOnly = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+        $pathNode = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.AndCondition]::new($byLabel, $editOnly))
+        if (-not $pathNode) { throw 'Open dialog file name unavailable' }
+        $dh = [IntPtr]$dialog.Current.NativeWindowHandle
+        [StohsVerifyNative]::SetForegroundWindow($dh) | Out-Null
+        $pathNode.SetFocus()
+        if ([StohsVerifyNative]::GetForegroundWindow() -ne $dh) { throw 'Open dialog lost focus' }
+        [System.Windows.Forms.SendKeys]::SendWait('^a')
+        [System.Windows.Forms.Clipboard]::SetText($overlay)
+        [System.Windows.Forms.SendKeys]::SendWait('^v')
+        if (-not (Invoke-UiaByName $dialog 'Open')) { throw 'Open dialog could not select the bitmap' }
+        $placed = $false
+        for ($attempt = 0; $attempt -lt 40 -and -not $placed; $attempt++) {
+            $placed = Click-OwnedUiaControl $editor 'Right'
+            if (-not $placed) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $placed) { throw 'No placement controls appeared after selecting the PNG' }
+        $result = Read-EditorClipboardImage $editor -ExpectPng
+        try {
+            $colored = $result.GetPixel(66, 2)
+            $clear = $result.GetPixel(64, 3)
+            $passed = $result.Width -eq 76 -and $result.Height -eq 48 -and $colored.A -eq 128 -and
+                [Math]::Abs([int]$colored.R - 126) -le 2 -and $clear.A -eq 0
+            Add-Check 'EditorInsertTransparentPng' $(if ($passed) { 'PASS' } else { 'FAIL' }) "Output=$($result.Width)x$($result.Height), sample=$colored, transparent=$clear"
+            $result.Save((Join-Path $OutDir 'editor-file-insert.png'), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $result.Dispose() }
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(3000)) { $process.Kill() }
+        }
+    }
 }
 
 function Test-EditorCutOutAndClose {
@@ -1173,10 +1285,15 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                     -not (Select-String -LiteralPath (Join-Path $OutDir "$Name-controls.txt") -SimpleMatch 'Starting GIF recording')) {
                     throw 'Abort fixture missed the GIF countdown'
                 }
-                if (-not (Invoke-UiaByName $controls 'Abort')) { throw 'Recording abort button unavailable' }
+                if (-not (Click-OwnedUiaControl $controls 'Abort')) { throw 'Recording abort button unavailable' }
+                $discarded = $false
                 for ($attempt = 0; $attempt -lt 30; $attempt++) {
-                    if (Invoke-UiaByName $controls 'Discard') { break }
+                    if (Click-OwnedUiaControl $controls 'Discard') { $discarded = $true; break }
                     Start-Sleep -Milliseconds 100
+                }
+                if (-not $discarded) {
+                    Dump-UiaDescendants $controls (Join-Path $OutDir "$Name-abort-unresolved.txt")
+                    throw 'Abort did not show confirmation with Discard'
                 }
                 for ($attempt = 0; $attempt -lt 50 -and [StohsVerifyNative]::IsWindowVisible($controlHwnd); $attempt++) {
                     Start-Sleep -Milliseconds 100
@@ -1190,10 +1307,10 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
             }
             if ($Name -eq 'Mp4PauseResume') {
                 Start-Sleep -Milliseconds 550
-                if (-not (Invoke-UiaByName $controls 'Pause')) { throw 'MP4 pause unavailable' }
+                if (-not (Click-OwnedUiaControl $controls 'Pause')) { throw 'MP4 pause unavailable' }
                 Start-Sleep -Milliseconds 3000
                 Dump-UiaDescendants $controls (Join-Path $OutDir 'mp4-paused-controls.txt')
-                if (-not (Invoke-UiaByName $controls 'Resume')) { throw 'MP4 resume unavailable after pause' }
+                if (-not (Click-OwnedUiaControl $controls 'Resume')) { throw 'MP4 resume unavailable after pause' }
                 Start-Sleep -Milliseconds 550
             } else {
                 Start-Sleep -Milliseconds 1250
@@ -1305,6 +1422,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-EditorCutOutAndClose
     } catch {
         Add-Check 'EditorCutOutAndClose' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-EditorInsertImage
+    } catch {
+        Add-Check 'EditorInsertVerification' 'FAIL' $_.Exception.Message
     }
     foreach ($viewportTest in @('ScrollingCapture', 'GifRecording', 'GifCountdownAbort', 'Mp4Recording', 'Mp4PauseResume', 'Mp4Abort')) {
         try {
