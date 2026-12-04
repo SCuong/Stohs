@@ -12,7 +12,7 @@ use stohs_editor::model::{
     Rect2f, StepType,
 };
 use stohs_editor::render::render_flattened;
-use stohs_editor::session::{CutAxis, EditorSession, ResizeHandle};
+use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
 use crate::theme::{ThemeTokens, primary_button, rgba_to_color_image};
 
@@ -24,6 +24,21 @@ pub enum EditorAction {
     SaveAs { image: RgbaImage },
     CopyImage { image: RgbaImage },
     AutoCopy { image: RgbaImage },
+    BrowseImage,
+    PasteImage,
+    InsertCursor { kind: CursorStamp, rect: Rect2f },
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum CursorStamp {
+    #[default]
+    Arrow,
+    Hand,
+    Crosshair,
+    Text,
+    Wait,
+    Help,
+    Move,
 }
 
 pub fn editor_tool_label(tool: EditorTool) -> &'static str {
@@ -59,6 +74,8 @@ pub struct EditorView {
     pub pan: Vec2,
     pub text_draft: String,
     pub sticker_draft: String,
+    cursor_stamp: CursorStamp,
+    pending_insert: Option<RgbaImage>,
     revision: u64,
     rendered_revision: u64,
     cached_flat: Option<RgbaImage>,
@@ -89,7 +106,9 @@ impl EditorView {
             zoom: 1.0,
             pan: Vec2::ZERO,
             text_draft: "Note".to_string(),
-            sticker_draft: "*".to_string(),
+            sticker_draft: "🙂".to_string(),
+            cursor_stamp: CursorStamp::default(),
+            pending_insert: None,
             revision: 1,
             rendered_revision: 0,
             cached_flat: None,
@@ -111,6 +130,33 @@ impl EditorView {
 
     pub fn set_tool(&mut self, tool: EditorTool) {
         self.session.active_tool = tool;
+        if tool == EditorTool::Image {
+            self.pending_actions.push(EditorAction::BrowseImage);
+        }
+    }
+
+    pub fn insert_external_image(&mut self, image: RgbaImage, ask_placement: bool) {
+        if ask_placement {
+            self.pending_insert = Some(image);
+        } else {
+            self.place_external_image(image, ImagePlacement::Center);
+        }
+    }
+
+    fn place_external_image(&mut self, image: RgbaImage, placement: ImagePlacement) {
+        match self.session.insert_image(image, placement) {
+            Ok(()) => {
+                self.session.active_tool = EditorTool::Select;
+                self.status_note = None;
+                self.mark_dirty();
+            }
+            Err(err) => self.set_status_note(format!("Could not insert image. {err}")),
+        }
+    }
+
+    pub fn insert_cursor(&mut self, image: RgbaImage, rect: Rect2f) {
+        self.session.add_image_annotation(image, rect);
+        self.mark_dirty();
     }
 
     pub fn undo(&mut self) -> bool {
@@ -155,7 +201,9 @@ impl EditorView {
     }
 
     pub fn render(&mut self, ui: &mut Ui) {
-        self.handle_shortcuts(ui);
+        if self.pending_insert.is_none() {
+            self.handle_shortcuts(ui);
+        }
         let tokens = ThemeTokens::for_ui(ui);
 
         // 1. Top command bar (Undo/Redo, Z-Order, Zoom, Beautify, Mode footer actions)
@@ -347,6 +395,32 @@ impl EditorView {
                             self.mark_dirty();
                         }
                     }
+                } else if self.session.active_tool == EditorTool::Cursor {
+                    ComboBox::from_label("Cursor shape")
+                        .selected_text(format!("{:?}", self.cursor_stamp))
+                        .show_ui(ui, |ui| {
+                            for (kind, name) in [
+                                (CursorStamp::Arrow, "Arrow"),
+                                (CursorStamp::Hand, "Hand"),
+                                (CursorStamp::Crosshair, "Crosshair"),
+                                (CursorStamp::Text, "Text"),
+                                (CursorStamp::Wait, "Wait"),
+                                (CursorStamp::Help, "Help"),
+                                (CursorStamp::Move, "Move"),
+                            ] {
+                                ui.selectable_value(&mut self.cursor_stamp, kind, name);
+                            }
+                        });
+                } else if self.session.active_tool == EditorTool::Emoji {
+                    let label = ui.label("Emoji");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.sticker_draft).desired_width(120.0),
+                    )
+                    .labelled_by(label.id);
+                } else if self.session.active_tool == EditorTool::Image {
+                    if ui.button("Choose image…").clicked() {
+                        self.pending_actions.push(EditorAction::BrowseImage);
+                    }
                 } else if self.session.active_tool == EditorTool::Arrow {
                     ComboBox::from_label("Arrow")
                         .selected_text(format!("{:?}", self.session.default_style.arrow_style))
@@ -499,6 +573,37 @@ impl EditorView {
                 self.handle_canvas_input(ui, &resp, img_rect);
             }
         });
+        if let Some(image) = &self.pending_insert {
+            let size = (image.width, image.height);
+            let choice =
+                egui::Modal::new(egui::Id::new("insert_image_placement")).show(ui.ctx(), |ui| {
+                    ui.heading("Insert image");
+                    ui.label(format!("{} × {} px", size.0, size.1));
+                    let mut placement = None;
+                    ui.horizontal_wrapped(|ui| {
+                        for (name, option) in [
+                            ("Center", ImagePlacement::Center),
+                            ("Below", ImagePlacement::Below),
+                            ("Right", ImagePlacement::Right),
+                        ] {
+                            if ui.button(name).clicked() {
+                                placement = Some(option);
+                            }
+                        }
+                        if ui.button("Cancel").clicked() {
+                            ui.close();
+                        }
+                    });
+                    placement
+                });
+            if let Some(placement) = choice.inner {
+                if let Some(image) = self.pending_insert.take() {
+                    self.place_external_image(image, placement);
+                }
+            } else if choice.should_close() {
+                self.pending_insert = None;
+            }
+        }
     }
 
     fn ensure_rendered_texture(&mut self, ctx: &egui::Context) {
@@ -547,7 +652,12 @@ impl EditorView {
         let redo_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
         let dup_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
         let copy_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
+        let paste_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::V);
 
+        if ui.input_mut(|i| i.consume_shortcut(&paste_sc)) {
+            self.pending_actions.push(EditorAction::PasteImage);
+            return;
+        }
         if ui.input_mut(|i| i.consume_shortcut(&undo_sc)) {
             self.undo();
             return;
@@ -575,18 +685,18 @@ impl EditorView {
         }
 
         // Single-key tool switching when no modifier held
-        ui.input(|i| {
-            if !i.modifiers.any() {
-                for &tool in &EditorTool::ALL {
-                    if let Some(k) = char_to_egui_key(tool.shortcut_key())
-                        && i.key_pressed(k)
-                    {
-                        self.session.active_tool = tool;
-                        break;
-                    }
-                }
-            }
-        });
+        if let Some(tool) = ui.input(|input| {
+            (!input.modifiers.any())
+                .then(|| {
+                    EditorTool::ALL.iter().copied().find(|tool| {
+                        char_to_egui_key(tool.shortcut_key())
+                            .is_some_and(|key| input.key_pressed(key))
+                    })
+                })
+                .flatten()
+        }) {
+            self.set_tool(tool);
+        }
     }
 
     fn image_origin(&self, img_rect: Rect) -> Pos2 {
@@ -708,6 +818,11 @@ impl EditorView {
             let cp = to_canvas(pos);
             if self.session.active_tool == EditorTool::Select {
                 self.session.select_at(cp, 6.0 / self.zoom);
+            } else if self.session.active_tool == EditorTool::Cursor {
+                self.pending_actions.push(EditorAction::InsertCursor {
+                    kind: self.cursor_stamp,
+                    rect: Rect2f::new(cp.x, cp.y, 32.0, 32.0),
+                });
             }
         }
     }
@@ -761,12 +876,18 @@ impl EditorView {
                 src_origin: Point2f::new((rect.x - 40.0).max(0.0), rect.y),
                 dst_rect: rect,
             },
-            EditorTool::Emoji | EditorTool::Cursor | EditorTool::Image => {
-                AnnotationKind::StickerEmoji {
+            EditorTool::Emoji => AnnotationKind::StickerEmoji {
+                rect,
+                label: self.sticker_draft.clone(),
+            },
+            EditorTool::Cursor => {
+                self.pending_actions.push(EditorAction::InsertCursor {
+                    kind: self.cursor_stamp,
                     rect,
-                    label: self.sticker_draft.clone(),
-                }
+                });
+                return;
             }
+            EditorTool::Image => return,
             EditorTool::Crop => {
                 let _ = self.session.set_crop(PixelRect {
                     x: rect.x.max(0.0) as u32,

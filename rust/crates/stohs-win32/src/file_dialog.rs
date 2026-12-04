@@ -1,4 +1,4 @@
-//! Local filesystem Save dialog shared by capture and the editor.
+//! Native filesystem dialogs for capture and the editor.
 
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
@@ -7,15 +7,45 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
-    Common::COMDLG_FILTERSPEC, FILEOPENDIALOGOPTIONS, FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM,
-    FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_STRICTFILETYPES, FileSaveDialog, IFileSaveDialog,
-    IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    Common::COMDLG_FILTERSPEC, FILEOPENDIALOGOPTIONS, FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST,
+    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_STRICTFILETYPES,
+    FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, IShellItem,
+    SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
 use windows::core::{HRESULT, PCWSTR, w};
 
 use crate::raii::ComStaGuard;
 use crate::single_instance::to_wide;
 use crate::{Win32Error, Win32Result};
+
+pub fn choose_open_image(owner: HWND) -> Win32Result<Option<PathBuf>> {
+    let _com = ComStaGuard::init();
+    let filters = [COMDLG_FILTERSPEC {
+        pszName: w!("Images"),
+        pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"),
+    }];
+    // SAFETY: This modal runs in the caller's GUI STA, with static UTF-16 filter strings.
+    let selected = unsafe {
+        (|| -> windows::core::Result<Option<PathBuf>> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            dialog.SetOptions(
+                dialog.GetOptions()?
+                    | FOS_FORCEFILESYSTEM
+                    | FOS_FILEMUSTEXIST
+                    | FOS_PATHMUSTEXIST
+                    | FOS_DONTADDTORECENT,
+            )?;
+            dialog.SetTitle(w!("Open image"))?;
+            dialog.SetFileTypes(&filters)?;
+            show_file_dialog(&dialog, owner)
+        })()
+    };
+    selected.map_err(|err| Win32Error::Win32 {
+        op: "Open image dialog",
+        detail: err.message(),
+    })
+}
 
 pub fn choose_save_path(
     owner: HWND,
@@ -72,20 +102,26 @@ pub fn choose_save_path(
                     dialog.SetDefaultFolder(&item)?;
                 }
             }
-            match dialog.Show(Some(owner)) {
-                Err(err) if err.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => {
-                    return Ok(None);
-                }
-                other => other?,
-            }
-            let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            let result = PathBuf::from(OsString::from_wide(path.as_wide()));
-            CoTaskMemFree(Some(path.0.cast()));
-            Ok(Some(result))
+            show_file_dialog(&dialog, owner)
         })()
     };
     selected.map_err(|err| Win32Error::Win32 {
         op: "Save file dialog",
         detail: err.message(),
     })
+}
+
+fn show_file_dialog(dialog: &IFileDialog, owner: HWND) -> windows::core::Result<Option<PathBuf>> {
+    // SAFETY: Caller created the dialog in this STA. The shell owns its NUL-terminated result
+    // until the string is copied and freed with the COM allocator.
+    unsafe {
+        match dialog.Show(Some(owner)) {
+            Err(err) if err.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => return Ok(None),
+            other => other?,
+        }
+        let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let result = PathBuf::from(OsString::from_wide(path.as_wide()));
+        CoTaskMemFree(Some(path.0.cast()));
+        Ok(Some(result))
+    }
 }

@@ -32,7 +32,7 @@ pub enum EditorCommand {
         before: Option<PixelRect>,
         after: Option<PixelRect>,
     },
-    CutCanvas {
+    ReplaceCanvas {
         before: Arc<CanvasSnapshot>,
         after: Arc<CanvasSnapshot>,
     },

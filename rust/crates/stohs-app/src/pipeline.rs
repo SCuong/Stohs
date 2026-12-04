@@ -7,8 +7,8 @@ use std::rc::Rc;
 use chrono::Local;
 use sha2::{Digest, Sha256};
 use stohs_core::config::{
-    AfterCaptureTasks, ApplicationConfig, FileExistAction, HotkeyType, ImageFormat, TaskSettings,
-    TaskSettingsImage,
+    AfterCaptureTasks, ApplicationConfig, FileExistAction, HotkeyType, ImageEditorOptions,
+    ImageFormat, TaskSettings, TaskSettingsImage,
 };
 use stohs_core::history::HistoryItem;
 #[cfg(feature = "sqlite")]
@@ -24,6 +24,7 @@ use stohs_core::paths::AppPaths;
 use stohs_core::{CoreError, CoreResult};
 use stohs_editor::model::BeautifyConfig;
 use stohs_editor::render::apply_beautify;
+use stohs_ui::editor_window::CursorStamp;
 use stohs_ui::{AfterCaptureView, EditorAction, EditorView, RecentCaptureCard, apply_stohs_theme};
 use stohs_win32::capture::{capture_screen_rect, cursor_capture_composite};
 use stohs_win32::clipboard::{set_clipboard_file_drop, set_clipboard_image, set_clipboard_text};
@@ -39,8 +40,8 @@ use stohs_win32::toast::{ToastHost, ToastPayload};
 use stohs_win32::uia::UiaCacheManager;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, TranslateMessage, WM_QUIT,
-    WaitMessage,
+    DispatchMessageW, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_SIZEALL, IDC_WAIT,
+    MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, TranslateMessage, WM_QUIT, WaitMessage,
 };
 
 #[derive(Default)]
@@ -465,10 +466,7 @@ fn process_captured_image(
             },
             env.controller_hwnd,
             env.config.theme_options.use_dark_theme,
-            effective
-                .tools_settings
-                .image_editor_options
-                .show_exit_confirmation,
+            &effective.tools_settings.image_editor_options,
         ) {
             Some(edited) => image = edited,
             None => return outcome,
@@ -839,9 +837,7 @@ pub fn open_standalone_editor(
         }),
         controller_hwnd,
         dark_theme,
-        task.tools_settings
-            .image_editor_options
-            .show_exit_confirmation,
+        &task.tools_settings.image_editor_options,
     );
 }
 
@@ -992,7 +988,7 @@ fn run_modal_editor(
     mode: EditorMode<'_>,
     controller_hwnd: HWND,
     dark_theme: bool,
-    confirm_exit: bool,
+    options: &ImageEditorOptions,
 ) -> Option<RgbaImage> {
     struct EdApp(Rc<RefCell<EditorView>>, bool);
     impl EguiAppUi for EdApp {
@@ -1059,8 +1055,63 @@ fn run_modal_editor(
                 EditorAction::ContinueTask { image } => return Some(image),
                 EditorAction::Save { image } => (image, false, false),
                 EditorAction::SaveAs { image } => (image, true, false),
+                EditorAction::BrowseImage => {
+                    let result = stohs_win32::file_dialog::choose_open_image(win.hwnd())
+                        .map_err(|err| err.to_string())
+                        .and_then(|path| {
+                            path.as_deref()
+                                .map(decode_image_file)
+                                .transpose()
+                                .map_err(|err| err.to_string())
+                        });
+                    let mut view = shared.borrow_mut();
+                    match result {
+                        Ok(Some(image)) => view.insert_external_image(
+                            image,
+                            !is_task && options.show_insert_image_dialog,
+                        ),
+                        Ok(None) => {}
+                        Err(err) => view.set_status_note(format!("Could not open image. {err}")),
+                    }
+                    win.request_repaint();
+                    continue;
+                }
+                EditorAction::PasteImage => {
+                    let mut view = shared.borrow_mut();
+                    match stohs_win32::clipboard::read_clipboard_image(controller_hwnd) {
+                        Ok(Some(image)) => view.insert_external_image(
+                            image,
+                            !is_task && options.show_insert_image_dialog,
+                        ),
+                        Ok(None) => view.set_status_note("The clipboard has no image.".into()),
+                        Err(err) => view.set_status_note(format!("Could not paste image. {err}")),
+                    }
+                    win.request_repaint();
+                    continue;
+                }
+                EditorAction::InsertCursor { kind, rect } => {
+                    let resource = match kind {
+                        CursorStamp::Arrow => IDC_ARROW,
+                        CursorStamp::Hand => IDC_HAND,
+                        CursorStamp::Crosshair => IDC_CROSS,
+                        CursorStamp::Text => IDC_IBEAM,
+                        CursorStamp::Wait => IDC_WAIT,
+                        CursorStamp::Help => IDC_HELP,
+                        CursorStamp::Move => IDC_SIZEALL,
+                    };
+                    let mut view = shared.borrow_mut();
+                    if let Some(image) =
+                        stohs_win32::capture::load_system_cursor(resource.0 as usize as u16)
+                    {
+                        view.insert_cursor(image, rect);
+                    } else {
+                        view.set_status_note("This Windows cursor is unavailable.".into());
+                    }
+                    win.request_repaint();
+                    continue;
+                }
                 EditorAction::CancelTask => {
-                    if !confirm_exit {
+                    if !options.show_exit_confirmation {
                         return None;
                     }
                     let (dirty, image) = {

@@ -17,10 +17,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, EnumChildWindows, EnumWindows, GWL_EXSTYLE,
     GetClassNameW, GetClientRect, GetCursorInfo, GetDesktopWindow, GetIconInfo, GetWindowLongPtrW,
-    GetWindowTextW, GetWindowThreadProcessId, ICONINFO, IsIconic, IsWindowVisible,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetWindowTextW, GetWindowThreadProcessId, HCURSOR, ICONINFO, IsIconic, IsWindowVisible,
+    LoadCursorW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PCWSTR, PWSTR};
 
 use crate::dpi::rect_to_screen_rect;
 use crate::overlay_state::{ScreenPoint, ScreenRect};
@@ -243,11 +243,28 @@ pub fn capture_cursor() -> Option<CapturedCursor> {
     }
     let _mask_guard = OwnedGdiObject::new(ii.hbmMask.into());
     let _color_guard = OwnedGdiObject::new(ii.hbmColor.into());
+    Some(CapturedCursor {
+        position: ScreenPoint::new(ci.ptScreenPos.x, ci.ptScreenPos.y),
+        hotspot: ScreenPoint::new(ii.xHotspot as i32, ii.yHotspot as i32),
+        image: rasterize_cursor(ci.hCursor)?,
+    })
+}
 
+pub fn load_system_cursor(resource_id: u16) -> Option<RgbaImage> {
+    if resource_id == 0 {
+        return None;
+    }
+    // SAFETY: A nonzero 16-bit resource ordinal is MAKEINTRESOURCEW. The OS owns the handle.
+    let cursor =
+        unsafe { LoadCursorW(None, PCWSTR(usize::from(resource_id) as *const u16)) }.ok()?;
+    rasterize_cursor(cursor)
+}
+
+fn rasterize_cursor(cursor: HCURSOR) -> Option<RgbaImage> {
     // Render cursor onto black & white 32x32 DIBs to recover true per-pixel alpha cleanly.
     let size = 32i32;
-    let black = draw_icon_on_solid(ci.hCursor, size, 0x0000_0000)?;
-    let white = draw_icon_on_solid(ci.hCursor, size, 0x00FF_FFFF)?;
+    let black = draw_icon_on_solid(cursor, size, 0x0000_0000)?;
+    let white = draw_icon_on_solid(cursor, size, 0x00FF_FFFF)?;
 
     let mut rgba = vec![0u8; (size as usize) * (size as usize) * 4];
     for ((b_px, w_px), dst) in black
@@ -274,12 +291,7 @@ pub fn capture_cursor() -> Option<CapturedCursor> {
         }
     }
 
-    let image = RgbaImage::from_rgba(size as u32, size as u32, rgba).ok()?;
-    Some(CapturedCursor {
-        position: ScreenPoint::new(ci.ptScreenPos.x, ci.ptScreenPos.y),
-        hotspot: ScreenPoint::new(ii.xHotspot as i32, ii.yHotspot as i32),
-        image,
-    })
+    RgbaImage::from_rgba(size as u32, size as u32, rgba).ok()
 }
 
 fn draw_icon_on_solid(

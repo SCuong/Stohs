@@ -152,6 +152,19 @@ impl EditorSession {
     }
 
     pub fn add_annotation(&mut self, kind: AnnotationKind, style: Option<AnnotationStyle>) -> u64 {
+        let index = self.annotations.len();
+        let annotation = self.append_annotation(kind, style);
+        let id = annotation.id;
+        self.history
+            .push(EditorCommand::AddAnnotation { index, annotation });
+        id
+    }
+
+    fn append_annotation(
+        &mut self,
+        kind: AnnotationKind,
+        style: Option<AnnotationStyle>,
+    ) -> Annotation {
         let id = self.next_id;
         self.next_id += 1;
         let annotation = Annotation {
@@ -159,12 +172,75 @@ impl EditorSession {
             style: style.unwrap_or_else(|| self.default_style.clone()),
             kind,
         };
-        let index = self.annotations.len();
         self.annotations.push(annotation.clone());
         self.selected_id = Some(id);
+        annotation
+    }
+
+    pub fn add_image_annotation(&mut self, image: RgbaImage, rect: Rect2f) {
+        self.add_annotation(image_annotation(image, rect), None);
+    }
+
+    pub fn insert_image(
+        &mut self,
+        image: RgbaImage,
+        placement: ImagePlacement,
+    ) -> EditorResult<()> {
+        let canvas = self.crop.unwrap_or(PixelRect {
+            x: 0,
+            y: 0,
+            width: self.base_image.width,
+            height: self.base_image.height,
+        });
+        let (w, h) = (image.width, image.height);
+        if placement == ImagePlacement::Center {
+            let x = canvas.x as f32 + (canvas.width as f32 - w as f32) * 0.5;
+            let y = canvas.y as f32 + (canvas.height as f32 - h as f32) * 0.5;
+            self.add_image_annotation(image, Rect2f::new(x, y, w as f32, h as f32));
+            return Ok(());
+        }
+        let (width, height, x, y) = if placement == ImagePlacement::Below {
+            (canvas.width.max(w), canvas.height + h, 0, canvas.height)
+        } else {
+            (canvas.width + w, canvas.height.max(h), canvas.width, 0)
+        };
+        let mut expanded = RgbaImage::new(width, height)?;
+        let base = &self.base_image;
+        let source_stride = base.width as usize * 4;
+        let target_stride = width as usize * 4;
+        let row_bytes = canvas.width as usize * 4;
+        for (source, dest) in base
+            .pixels
+            .chunks_exact(source_stride)
+            .skip(canvas.y as usize)
+            .take(canvas.height as usize)
+            .zip(expanded.pixels.chunks_exact_mut(target_stride))
+        {
+            let start = canvas.x as usize * 4;
+            dest[..row_bytes].copy_from_slice(&source[start..start + row_bytes]);
+        }
+        let before = Arc::new(self.snapshot());
+        if self.crop.take().is_some() {
+            self.annotations.retain_mut(|item| {
+                let rect = item.bounding_rect().normalized();
+                if rect.x >= (canvas.x + canvas.width) as f32
+                    || rect.y >= (canvas.y + canvas.height) as f32
+                    || rect.x + rect.width <= canvas.x as f32
+                    || rect.y + rect.height <= canvas.y as f32
+                {
+                    return false;
+                }
+                item.translate(-(canvas.x as f32), -(canvas.y as f32));
+                true
+            });
+        }
+        self.base_image = Arc::new(expanded);
+        let rect = Rect2f::new(x as f32, y as f32, w as f32, h as f32);
+        self.append_annotation(image_annotation(image, rect), None);
+        let after = Arc::new(self.snapshot());
         self.history
-            .push(EditorCommand::AddAnnotation { index, annotation });
-        id
+            .push(EditorCommand::ReplaceCanvas { before, after });
+        Ok(())
     }
 
     pub fn allocate_step_number(&mut self) -> u32 {
@@ -421,7 +497,7 @@ impl EditorSession {
         }
         let after = Arc::new(self.snapshot());
         self.history
-            .push(EditorCommand::CutCanvas { before, after });
+            .push(EditorCommand::ReplaceCanvas { before, after });
         Ok(())
     }
 
@@ -487,7 +563,7 @@ impl EditorSession {
                 }
             }
             EditorCommand::SetCrop { before, .. } => self.crop = before,
-            EditorCommand::CutCanvas { before, .. } => self.restore(&before),
+            EditorCommand::ReplaceCanvas { before, .. } => self.restore(&before),
             EditorCommand::SetBeautify { before, .. } => self.beautify = before,
         }
         true
@@ -522,10 +598,26 @@ impl EditorSession {
                 }
             }
             EditorCommand::SetCrop { after, .. } => self.crop = after,
-            EditorCommand::CutCanvas { after, .. } => self.restore(&after),
+            EditorCommand::ReplaceCanvas { after, .. } => self.restore(&after),
             EditorCommand::SetBeautify { after, .. } => self.beautify = after,
         }
         true
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImagePlacement {
+    Center,
+    Below,
+    Right,
+}
+
+fn image_annotation(image: RgbaImage, rect: Rect2f) -> AnnotationKind {
+    AnnotationKind::OverlayImage {
+        rect,
+        width: image.width,
+        height: image.height,
+        rgba: image.pixels.into(),
     }
 }
 

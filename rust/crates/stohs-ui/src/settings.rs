@@ -27,6 +27,7 @@ pub enum TaskSettingsTab {
     FileNaming,
     Capture,
     RegionCapture,
+    ImageEditor,
 }
 
 /// Render Application Settings panel (`ApplicationConfig`).
@@ -199,6 +200,7 @@ pub fn show_task_settings(
             ui.selectable_value(tab, TaskSettingsTab::FileNaming, "File naming");
             ui.selectable_value(tab, TaskSettingsTab::Capture, "Capture");
             ui.selectable_value(tab, TaskSettingsTab::RegionCapture, "Region capture");
+            ui.selectable_value(tab, TaskSettingsTab::ImageEditor, "Image editor");
         });
         ui.separator();
 
@@ -456,6 +458,21 @@ pub fn show_task_settings(
                         ui.checkbox(
                             &mut capture.screen_record_ask_confirmation_on_abort,
                             "Confirm before discarding a recording",
+                        );
+                    }
+                    TaskSettingsTab::ImageEditor => {
+                        let editor = &mut task.tools_settings.image_editor_options;
+                        ui.checkbox(
+                            &mut editor.show_exit_confirmation,
+                            "Confirm closing an edited image",
+                        );
+                        ui.checkbox(
+                            &mut editor.show_insert_image_dialog,
+                            "Ask where to insert an image",
+                        );
+                        ui.checkbox(
+                            &mut editor.auto_copy_image_to_clipboard,
+                            "Copy image after an edit",
                         );
                     }
                     TaskSettingsTab::RegionCapture => {

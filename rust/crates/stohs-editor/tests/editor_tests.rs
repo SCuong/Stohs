@@ -7,7 +7,7 @@ use stohs_editor::model::{
     EditorTool, Point2f, Rect2f, StepType,
 };
 use stohs_editor::render::render_flattened;
-use stohs_editor::session::{CutAxis, EditorSession, ResizeHandle};
+use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
 fn solid_image(w: u32, h: u32, r: u8, g: u8, b: u8) -> RgbaImage {
     let mut img = RgbaImage::new(w, h).unwrap();
@@ -531,7 +531,7 @@ fn overlay_image_and_all_arrow_styles_render_without_error() {
             rect: Rect2f::new(85.0, 20.0, 16.0, 16.0),
             width: sticker.width,
             height: sticker.height,
-            rgba: sticker.pixels,
+            rgba: sticker.pixels.into(),
         },
         None,
     );
@@ -802,4 +802,21 @@ fn text_exports_vietnamese_accents_and_line_breaks() {
         })
         .collect();
     assert!(ink_rows.windows(2).any(|rows| rows[1] - rows[0] > 2));
+}
+
+#[test]
+fn inserted_image_expands_in_one_undoable_step_and_preserves_alpha() {
+    let base = solid_image(8, 6, 10, 20, 30);
+    let pasted = RgbaImage::from_rgba(2, 1, vec![200, 30, 10, 128, 0, 0, 0, 0]).unwrap();
+    let mut editor = EditorSession::new(base.clone());
+    editor.insert_image(pasted, ImagePlacement::Right).unwrap();
+    let expanded = render_flattened(&editor).unwrap();
+    assert_eq!((expanded.width, expanded.height), (10, 6));
+    assert_eq!(&expanded.pixels[0..4], &[10, 20, 30, 255]);
+    assert_eq!(&expanded.pixels[35..36], &[128]);
+    assert_eq!(&expanded.pixels[36..40], &[0, 0, 0, 0]);
+    assert!(editor.undo());
+    assert_eq!(render_flattened(&editor).unwrap(), base);
+    assert!(editor.redo());
+    assert_eq!(render_flattened(&editor).unwrap(), expanded);
 }

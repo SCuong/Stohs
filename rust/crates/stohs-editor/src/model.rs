@@ -1,5 +1,7 @@
 //! Annotation types, styles, and all 21 editor tools matching `Stohs.ImageEditor`.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 /// All 21 tools from `Stohs.ImageEditor.Core.Annotations.EditorTool`.
@@ -374,7 +376,7 @@ pub enum AnnotationKind {
         rect: Rect2f,
         width: u32,
         height: u32,
-        rgba: Vec<u8>,
+        rgba: Arc<[u8]>,
     },
 }
 
