@@ -5,32 +5,30 @@
 
 use std::sync::OnceLock;
 
-use stohs_core::image_io::RgbaImage;
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use stohs_core::image_io::{MAX_IMAGE_BYTES, MAX_IMAGE_DIM, RgbaImage};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, DIB_RGB_COLORS, EndPaint, HALFTONE,
-    InvalidateRect, PAINTSTRUCT, SRCCOPY, SetStretchBltMode, StretchDIBits,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_ESCAPE};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    GWLP_USERDATA, GetClientRect, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HTCAPTION,
-    IDC_ARROW, LWA_ALPHA, LoadCursorW, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN,
-    TrackPopupMenuEx, WM_COMMAND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL,
-    WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, HTCAPTION, IDC_ARROW, LoadCursorW,
+    MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW,
+    ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenuEx, ULW_ALPHA,
+    UpdateLayeredWindow, WM_COMMAND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
-use crate::Win32Result;
-use crate::capture::rgba_to_bgra_bottom_up;
 use crate::clipboard;
 use crate::overlay_state::ScreenPoint;
-use crate::raii::last_win32_error;
+use crate::raii::{OwnedCompatibleDc, OwnedGdiObject, last_win32_error};
 use crate::single_instance::to_wide;
+use crate::{Win32Error, Win32Result};
 
 const PIN_CLASS_NAME: &str = "StohsPinToScreenWindow";
 const CMD_COPY: u32 = 1001;
@@ -58,18 +56,16 @@ impl Default for PinWindowOptions {
 
 struct PinWindowState {
     image: RgbaImage,
-    /// Pre-converted bottom-up BGRA buffer for zero-allocation `StretchDIBits` paints.
-    bgra_bottom_up: Vec<u8>,
+    surface: Option<PinSurface>,
     scale_percent: i32,
     opacity: u8,
 }
 
 impl PinWindowState {
     fn new(image: RgbaImage, opacity: u8) -> Self {
-        let bgra_bottom_up = rgba_to_bgra_bottom_up(&image);
         Self {
             image,
-            bgra_bottom_up,
+            surface: None,
             scale_percent: 100,
             opacity,
         }
@@ -80,15 +76,135 @@ impl PinWindowState {
         let h = ((self.image.height as i64 * i64::from(self.scale_percent)) / 100).max(24) as i32;
         (w, h)
     }
+
+    fn set_appearance(&mut self, hwnd: HWND, scale: i32, opacity: u8) {
+        let old = (self.scale_percent, self.opacity);
+        (self.scale_percent, self.opacity) = (scale, opacity);
+        if self.present(hwnd).is_err() {
+            (self.scale_percent, self.opacity) = old;
+        }
+    }
+
+    fn present(&mut self, hwnd: HWND) -> Win32Result<()> {
+        let (width, height) = self.scaled_dimensions();
+        if self
+            .surface
+            .as_ref()
+            .is_none_or(|surface| surface.size.cx != width || surface.size.cy != height)
+        {
+            self.surface = Some(PinSurface::new(&self.image, width, height)?);
+        }
+        let Some(surface) = &self.surface else {
+            return Err(Win32Error::CaptureFailed(
+                "The pin surface is unavailable".into(),
+            ));
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: self.opacity,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        // SAFETY: The surface holds a selected 32-bpp premultiplied DIB and lives through the call.
+        unsafe {
+            UpdateLayeredWindow(
+                hwnd,
+                None,
+                None,
+                Some(&surface.size),
+                Some(surface.dc.0),
+                Some(&POINT::default()),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            )
+        }
+        .map_err(|error| Win32Error::Win32 {
+            op: "display the pinned image",
+            detail: error.message(),
+        })
+    }
+}
+
+struct PinSurface {
+    // The memory DC drops first, releasing the selected bitmap.
+    dc: OwnedCompatibleDc,
+    _bitmap: OwnedGdiObject,
+    size: SIZE,
+}
+
+impl PinSurface {
+    fn new(image: &RgbaImage, width: i32, height: i32) -> Win32Result<Self> {
+        let mut bgra = image.clone();
+        for pixel in bgra.pixels.as_chunks_mut::<4>().0 {
+            let [r, g, b, a] = *pixel;
+            let premultiply = |value: u8| ((u16::from(value) * u16::from(a) + 127) / 255) as u8;
+            *pixel = [premultiply(b), premultiply(g), premultiply(r), a];
+        }
+        if (bgra.width, bgra.height) != (width as u32, height as u32) {
+            bgra = bgra.resize_bilinear(width as u32, height as u32)?;
+        }
+        // SAFETY: Uses a memory DC compatible with the current screen.
+        let dc = OwnedCompatibleDc::new(unsafe { CreateCompatibleDC(None) })
+            .ok_or_else(|| last_win32_error("CreateCompatibleDC for pin"))?;
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: DIB dimensions match the validated 32-bpp buffer and `bits` is writable.
+        let bitmap =
+            unsafe { CreateDIBSection(Some(dc.0), &info, DIB_RGB_COLORS, &mut bits, None, 0) }
+                .map_err(|error| Win32Error::Win32 {
+                    op: "create a pin bitmap",
+                    detail: error.message(),
+                })?;
+        let bitmap =
+            OwnedGdiObject::new(bitmap.into()).ok_or_else(|| last_win32_error("pin bitmap"))?;
+        if bits.is_null() {
+            return Err(Win32Error::CaptureFailed(
+                "The pin bitmap has no writable buffer".into(),
+            ));
+        }
+        // SAFETY: GDI allocated width * height * 4 bytes and no other code accesses this DIB.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bgra.pixels.as_ptr(), bits.cast(), bgra.pixels.len());
+            if SelectObject(dc.0, bitmap.0).is_invalid() {
+                return Err(last_win32_error("select the pin bitmap"));
+            }
+        }
+        Ok(Self {
+            dc,
+            _bitmap: bitmap,
+            size: SIZE {
+                cx: width,
+                cy: height,
+            },
+        })
+    }
 }
 
 /// Spawn a non-blocking Pin-to-Screen topmost floating image window owned by its message loop.
 ///
 /// The returned window lives on the calling GUI thread's message pump and frees its resources on close.
 pub fn show_pin_window(image: RgbaImage, options: PinWindowOptions) -> Win32Result<isize> {
-    if image.width == 0 || image.height == 0 || image.pixels.is_empty() {
+    if image.width == 0
+        || image.height == 0
+        || image.width > MAX_IMAGE_DIM
+        || image.height > MAX_IMAGE_DIM
+        || image.pixels.len() > MAX_IMAGE_BYTES
+        || image.pixels.len() as u64 != u64::from(image.width) * u64::from(image.height) * 4
+    {
         return Err(crate::Win32Error::CaptureFailed(
-            "cannot pin empty image".into(),
+            "The pinned image has invalid dimensions or pixel data".into(),
         ));
     }
     ensure_class_registered()?;
@@ -100,14 +216,13 @@ pub fn show_pin_window(image: RgbaImage, options: PinWindowOptions) -> Win32Resu
     let w = image.width.max(24) as i32;
     let h = image.height.max(24) as i32;
 
-    let state = Box::new(PinWindowState::new(image, options.opacity.max(30)));
-    let state_ptr = Box::into_raw(state);
+    let mut state = Box::new(PinWindowState::new(image, options.opacity.max(30)));
 
     let class_wide = to_wide(PIN_CLASS_NAME);
     let title_wide = to_wide("Stohs Pin");
     let ex_style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
 
-    // SAFETY: Registers `state_ptr` in `lpParam` / `GWLP_USERDATA`; freed in `WM_NCDESTROY`.
+    // SAFETY: The class and title are static, NUL-terminated Win32 strings for this GUI thread.
     let hwnd = unsafe {
         CreateWindowExW(
             ex_style,
@@ -124,16 +239,18 @@ pub fn show_pin_window(image: RgbaImage, options: PinWindowOptions) -> Win32Resu
             None,
         )
     }
-    .map_err(|_| {
-        // SAFETY: Window creation failed; reclaim boxed state before returning error.
-        unsafe { drop(Box::from_raw(state_ptr)) };
-        last_win32_error("CreateWindowExW(Pin)")
-    })?;
+    .map_err(|_| last_win32_error("CreateWindowExW(Pin)"))?;
+    if let Err(error) = state.present(hwnd) {
+        // SAFETY: The window is owned by this thread and has no attached state yet.
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        return Err(error);
+    }
 
     // SAFETY: Associates `state_ptr` exclusively with `hwnd` until `WM_NCDESTROY`.
     unsafe {
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), options.opacity.max(30), LWA_ALPHA);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
 
@@ -176,56 +293,6 @@ unsafe extern "system" fn pin_wnd_proc(
     let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut PinWindowState;
 
     match msg {
-        WM_PAINT => {
-            let mut ps = PAINTSTRUCT::default();
-            // SAFETY: Matches `EndPaint` below on the same `hwnd`.
-            let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-            if !state_ptr.is_null() {
-                // SAFETY: `state_ptr` is owned by `hwnd` until `WM_NCDESTROY`.
-                let state = unsafe { &*state_ptr };
-                let mut client = RECT::default();
-                // SAFETY: Queries current client size.
-                unsafe {
-                    let _ = GetClientRect(hwnd, &mut client);
-                    let _ = SetStretchBltMode(hdc, HALFTONE);
-                }
-                let bmi = BITMAPINFO {
-                    bmiHeader: BITMAPINFOHEADER {
-                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                        biWidth: state.image.width as i32,
-                        biHeight: state.image.height as i32, // positive => bottom-up DIB
-                        biPlanes: 1,
-                        biBitCount: 32,
-                        biCompression: BI_RGB.0,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                };
-                // SAFETY: `bgra_bottom_up` contains exactly `width * height * 4` bytes.
-                unsafe {
-                    let _ = StretchDIBits(
-                        hdc,
-                        0,
-                        0,
-                        (client.right - client.left).max(1),
-                        (client.bottom - client.top).max(1),
-                        0,
-                        0,
-                        state.image.width as i32,
-                        state.image.height as i32,
-                        Some(state.bgra_bottom_up.as_ptr().cast()),
-                        &bmi,
-                        DIB_RGB_COLORS,
-                        SRCCOPY,
-                    );
-                }
-            }
-            // SAFETY: Ends paint begun above.
-            unsafe {
-                let _ = EndPaint(hwnd, &ps);
-            }
-            LRESULT(0)
-        }
         WM_LBUTTONDOWN => {
             // SAFETY: Standard Win32 caption-drag forwarding for borderless windows.
             unsafe {
@@ -259,46 +326,24 @@ unsafe extern "system" fn pin_wnd_proc(
         WM_MOUSEWHEEL => {
             if !state_ptr.is_null() {
                 let delta = ((wparam.0 >> 16) as u16) as i16;
-                // SAFETY: Checks whether Ctrl is held during mouse wheel zoom/opacity.
-                let ctrl_down =
-                    unsafe { (GetKeyState(VK_CONTROL.0 as i32) & (0x8000u16 as i16)) != 0 };
-                if ctrl_down {
-                    let new_opacity = {
-                        // SAFETY: `state_ptr` is alive until `WM_NCDESTROY`; borrow ends before Win32 call.
-                        let state = unsafe { &mut *state_ptr };
-                        let step = if delta > 0 { 15i16 } else { -15i16 };
-                        state.opacity = (i16::from(state.opacity) + step).clamp(30, 255) as u8;
-                        state.opacity
-                    };
-                    // SAFETY: Updates window alpha opacity cleanly.
-                    unsafe {
-                        let _ =
-                            SetLayeredWindowAttributes(hwnd, COLORREF(0), new_opacity, LWA_ALPHA);
-                    }
+                // SAFETY: The state belongs to the GUI thread; GetKeyState reads this input queue.
+                let (state, ctrl_down) = unsafe {
+                    (
+                        &mut *state_ptr,
+                        (GetKeyState(VK_CONTROL.0 as i32) & i16::MIN) != 0,
+                    )
+                };
+                let (scale, opacity) = if ctrl_down {
+                    let step = if delta > 0 { 15 } else { -15 };
+                    (
+                        state.scale_percent,
+                        (i16::from(state.opacity) + step).clamp(30, 255) as u8,
+                    )
                 } else {
-                    let (w, h) = {
-                        // SAFETY: `state_ptr` is alive until `WM_NCDESTROY`; borrow ends before `SetWindowPos`.
-                        let state = unsafe { &mut *state_ptr };
-                        let step = if delta > 0 { 10 } else { -10 };
-                        state.scale_percent = (state.scale_percent + step).clamp(25, 500);
-                        state.scaled_dimensions()
-                    };
-                    let mut rc = RECT::default();
-                    // SAFETY: Resizes window preserving top-left position.
-                    unsafe {
-                        let _ = GetWindowRect(hwnd, &mut rc);
-                        let _ = SetWindowPos(
-                            hwnd,
-                            None,
-                            rc.left,
-                            rc.top,
-                            w,
-                            h,
-                            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                        );
-                        let _ = InvalidateRect(Some(hwnd), None, false);
-                    }
-                }
+                    let step = if delta > 0 { 10 } else { -10 };
+                    ((state.scale_percent + step).clamp(25, 500), state.opacity)
+                };
+                state.set_appearance(hwnd, scale, opacity);
             }
             LRESULT(0)
         }
@@ -313,27 +358,9 @@ unsafe extern "system" fn pin_wnd_proc(
                 let state = unsafe { &mut *state_ptr };
                 match cmd {
                     CMD_COPY => {
-                        let _ = clipboard::set_clipboard_image(hwnd, &state.image, false, false);
+                        let _ = clipboard::set_clipboard_image(hwnd, &state.image, false, true);
                     }
-                    CMD_RESET => {
-                        state.scale_percent = 100;
-                        state.opacity = 255;
-                        let (w, h) = state.scaled_dimensions();
-                        // SAFETY: Restores 1:1 pixel dimensions and full opacity.
-                        unsafe {
-                            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
-                            let _ = SetWindowPos(
-                                hwnd,
-                                None,
-                                0,
-                                0,
-                                w,
-                                h,
-                                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                            );
-                            let _ = InvalidateRect(Some(hwnd), None, false);
-                        }
-                    }
+                    CMD_RESET => state.set_appearance(hwnd, 100, 255),
                     CMD_CLOSE => {
                         // SAFETY: User requested closing pinned window.
                         unsafe {
