@@ -29,9 +29,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, IDC_HAND, KillTimer, LWA_ALPHA, LoadCursorW, RegisterClassW, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE,
-    WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_LBUTTONUP, WM_MBUTTONUP,
+    WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -105,6 +105,11 @@ impl ToastHost {
 
         ensure_toast_class()?;
         let hwnd = self.ensure_window()?;
+        let accessible_title = to_wide(&format!("Stohs — {}", payload.title));
+        // SAFETY: SetWindowText copies the visible heading for Windows accessibility.
+        unsafe {
+            let _ = SetWindowTextW(hwnd, PCWSTR(accessible_title.as_ptr()));
+        }
 
         let w = payload.settings.toast_window_size.width.clamp(240, 640);
         let h = payload

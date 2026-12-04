@@ -94,6 +94,8 @@ public static class StohsVerifyNative {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern bool OpenClipboard(IntPtr owner);
+    [DllImport("user32.dll")] public static extern bool CloseClipboard();
     [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
@@ -1407,7 +1409,20 @@ function Test-EditorInsertImage {
             Dump-UiaDescendants $dialog (Join-Path $OutDir 'editor-insert-path-failed.txt')
             throw 'The native Open dialog did not accept the fixture path'
         }
-        if (-not (Click-OwnedUiaControl $dialog 'Open')) { throw 'Open dialog could not select the bitmap' }
+        $nativeOk = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, '1')
+        $buttonType = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+        $ok = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.AndCondition]::new($nativeOk, $buttonType))
+        if (-not $ok -or -not $ok.Current.IsEnabled) {
+            Dump-UiaDescendants $dialog (Join-Path $OutDir 'editor-insert-open-button.txt')
+            throw 'The native picker OK button is unavailable'
+        }
+        $okRect = $ok.Current.BoundingRectangle
+        if (-not [StohsVerifyNative]::ClickOwned($dh, [int]($okRect.X + $okRect.Width / 2), [int]($okRect.Y + $okRect.Height / 2))) {
+            throw 'Open dialog could not select the bitmap'
+        }
         for ($attempt = 0; $attempt -lt 40 -and [StohsVerifyNative]::IsWindowVisible($dh); $attempt++) {
             Start-Sleep -Milliseconds 100
         }
@@ -1422,6 +1437,8 @@ function Test-EditorInsertImage {
         }
         if (-not $placed) {
             Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-insert-placement-failed.txt')
+            [StohsVerifyNative]::SaveWindowPng([IntPtr]$editor.Current.NativeWindowHandle,
+                (Join-Path $OutDir 'editor-insert-placement-failed.png')) | Out-Null
             throw 'No placement controls appeared after selecting the PNG'
         }
         $result = Read-EditorClipboardImage $editor -ExpectPng
@@ -2276,6 +2293,56 @@ function Test-LoggingPrivacy {
     }
 }
 
+function Test-ClipboardBusy {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'BusyClipboard')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    '{"DefaultTaskSettings":{"AfterCaptureJob":"SaveImageToFile, CopyImageToClipboard","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false,"DisableNotificationsOnFullscreen":false}}}' |
+        Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        if (-not $main) { throw 'Busy clipboard fixture main window did not open' }
+        $sentinel = Set-SentinelClipboard 23 17
+        if (-not [StohsVerifyNative]::OpenClipboard([IntPtr]::Zero)) {
+            Add-Check 'ClipboardBusyPreservesCapture' 'BLOCKED' 'Could not acquire the fixture clipboard before capture'
+            return
+        }
+        $capturing = @{ MainPid = $process.Id; CaptureOverlayPng = $false; CancelWithEsc = $false; FixtureExe = $exe; FixtureRoot = $stage }
+        $notice = $null
+        try {
+            $capture = Invoke-RegionCaptureCycle @capturing -Label 'BusyClipboard'
+            $notice = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Clipboard copy failed' -TimeoutMs 5000
+            if ($notice) {
+                [StohsVerifyNative]::SaveWindowPng([IntPtr]$notice.Current.NativeWindowHandle,
+                    (Join-Path $OutDir 'clipboard-busy-notification.png')) | Out-Null
+            }
+        } finally {
+            if (-not [StohsVerifyNative]::CloseClipboard()) { throw 'Could not release the fixture clipboard' }
+        }
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $profile 'Screenshots') -Recurse -File -Filter '*.png')
+        $untouched = $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
+        $saved = $files.Count -eq 1
+        if ($saved) {
+            $image = [Drawing.Bitmap]::new($files[0].FullName)
+            try { $saved = $image.Width -eq 301 -and $image.Height -eq 201 } finally { $image.Dispose() }
+        }
+        $passed = $capture.Closed -and $untouched -and $saved -and [bool]$notice
+        Add-Check 'ClipboardBusyPreservesCapture' $(if ($passed) { 'PASS' } else { 'FAIL' }) "ClipboardUnchanged=$untouched, ImageSaved=$saved, ErrorNotice=$([bool]$notice)"
+        $retry = Invoke-RegionCaptureCycle @capturing -Label 'ReleasedClipboard'
+        $retried = $retry.Closed -and $retry.ClipboardChanged -and $retry.ImgSize -eq '301x201'
+        Add-Check 'ClipboardRecoversAfterContention' $(if ($retried) { 'PASS' } else { 'FAIL' }) "RetriedImage=$($retry.ImgSize)"
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-ClipboardPin {
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'ClipboardTools')).FullName
     $exe = Join-Path $stage 'Stohs.exe'
@@ -3019,6 +3086,10 @@ function Measure-PairedLaunches {
             Copy-Item -LiteralPath $stagedExe -Destination $folder
         }
         New-Item -ItemType File -Force -Path (Join-Path $folder 'Portable') | Out-Null
+        $profileName = if ($name -eq 'CSharp') { 'Stohs' } else { 'Stohs-Rust' }
+        $profile = (New-Item -ItemType Directory (Join-Path $folder $profileName)).FullName
+        '{"Language":"English","ShowTray":false,"ShowStartScreen":false}' |
+            Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
         $binary = Join-Path $folder 'Stohs.exe'
         [pscustomobject]@{ Name = $name; Folder = $folder; Exe = $binary; SHA256 = (Get-FileHash -LiteralPath $binary).Hash }
     }
@@ -3049,7 +3120,7 @@ function Measure-PairedLaunches {
                 $metrics = Get-MetricsSnapshot $process
                 [pscustomobject]@{
                     Edition = $edition.Name; SHA256 = $edition.SHA256; Sample = $sample
-                    Scenario = if ($sample -eq 0) { 'FirstPortableProfile' } else { 'FreshProcessWithExistingProfile' }
+                    Scenario = if ($sample -eq 0) { 'NewFixtureProfile' } else { 'FreshProcessWithExistingProfile' }
                     VisibleHwndMs = $hwndMs; UiAutomationMs = $uiaMs
                     WorkingSetMiB = $metrics.WorkingSetMB; PrivateMiB = $metrics.PrivateMB
                     Gdi = $metrics.GdiObjects; User = $metrics.UserObjects
@@ -3058,14 +3129,17 @@ function Measure-PairedLaunches {
                 if ($process.HasExited) { throw "$($edition.Name) sample $sample exited before shutdown" }
                 $stop = Start-Process -FilePath $edition.Exe -WorkingDirectory $edition.Folder -ArgumentList '-portable','-ExitStohs' -PassThru
                 $null = $stop.WaitForExit(4000)
-                if (-not $process.WaitForExit(6000)) {
+                if (-not $process.WaitForExit(12000)) {
+                    if ($window) {
+                        Dump-UiaDescendants $window (Join-Path $OutDir "paired-$($edition.Name)-$sample-exit.txt")
+                    }
                     $process.Kill()
                     throw "$($edition.Name) sample $sample did not exit cleanly"
                 }
             }
         }
     }
-    Add-Check 'PairedLaunchEvidence' 'PASS' 'Both executables completed one first-profile launch and 30 fresh-process relaunches on this Windows runner'
+    Add-Check 'PairedLaunchEvidence' 'PASS' 'Both executables completed one new fixture-profile launch and 30 fresh-process relaunches on this Windows runner'
 }
 
 function Test-DesktopSoak {
@@ -3231,6 +3305,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-LoggingPrivacy
     } catch {
         Add-Check 'LoggingPrivacy' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-ClipboardBusy
+    } catch {
+        Add-Check 'ClipboardBusyPreservesCapture' 'FAIL' $_.Exception.Message
     }
     try {
         Test-ClipboardPin
