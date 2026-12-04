@@ -2146,6 +2146,100 @@ function Test-LoggingPrivacy {
     }
 }
 
+function Test-ClipboardPinAndColor {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'ClipboardTools')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+    $fixture = $null
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        if (-not $main) { throw 'Clipboard tools main window did not open' }
+        $image = [Drawing.Bitmap]::new(64, 48)
+        $stream = [IO.MemoryStream]::new()
+        try {
+            for ($y = 12; $y -lt 36; $y++) {
+                for ($x = 12; $x -lt 48; $x++) { $image.SetPixel($x, $y, [Drawing.Color]::FromArgb(194, 32, 54)) }
+            }
+            $image.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            $stream.Position = 0
+            $data = [System.Windows.Forms.DataObject]::new()
+            $data.SetData('PNG', $false, $stream)
+            [System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
+        } finally {
+            $image.Dispose()
+            $stream.Dispose()
+        }
+        $formats = [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats($false)
+        if ('PNG' -notin $formats -or 'DeviceIndependentBitmap' -in $formats) { throw 'The test clipboard is not PNG-only' }
+        $opened = $false
+        for ($attempt = 0; $attempt -lt 25 -and -not $opened; $attempt++) {
+            $opened = Click-OwnedUiaControl $main 'Tools'
+            if (-not $opened) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $opened) { throw 'Tools menu did not open' }
+        Start-Sleep -Milliseconds 250
+        if (-not (Click-OwnedUiaControl $main 'Pin from clipboard')) { throw 'Pin from clipboard action unavailable' }
+        $pin = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs Pin' -TimeoutMs 8000
+        if (-not $pin) { throw 'The executable did not read and pin the PNG-only clipboard' }
+        $handle = [IntPtr]$pin.Current.NativeWindowHandle
+        $fixture = [StohsVerifyViewport]::Launch($false)
+        [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
+        if (-not (Wait-ViewportBackground $fixture)) { throw 'Pinned image background fixture was not visible' }
+        $left = $fixture.Viewport.Left + 38
+        $top = $fixture.Viewport.Top + 4
+        if (-not [StohsVerifyNative]::MoveWindow($handle, $left, $top, 64, 48, $true)) { throw 'Could not position the pinned fixture' }
+        Start-Sleep -Milliseconds 300
+        $sample = [Drawing.Bitmap]::new(64, 48)
+        $graphics = [Drawing.Graphics]::FromImage($sample)
+        try {
+            $graphics.CopyFromScreen($left, $top, 0, 0, $sample.Size)
+            $opaque = $sample.GetPixel(24, 17)
+            $transparent = $sample.GetPixel(4, 4)
+            $match = $opaque.ToArgb() -eq [Drawing.Color]::FromArgb(194, 32, 54).ToArgb() -and
+                $transparent.ToArgb() -eq [Drawing.Color]::FromArgb(29, 37, 51).ToArgb()
+            Add-Check 'PinPngOnlyAndTransparentPixels' $(if ($match) { 'PASS' } else { 'FAIL' }) "Opaque=$opaque, BackdropThroughTransparentPixel=$transparent"
+            $sample.Save((Join-Path $OutDir 'pinned-png-only.png'), [Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $graphics.Dispose()
+            $sample.Dispose()
+        }
+        [StohsVerifyNative]::SetForegroundWindow($handle) | Out-Null
+        [StohsVerifyNative]::SendEscape()
+        for ($attempt = 0; $attempt -lt 35 -and [StohsVerifyNative]::IsWindowVisible($handle); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $closed = -not [StohsVerifyNative]::IsWindowVisible($handle) -and -not $process.HasExited
+        Add-Check 'PinEscapeClosesOnlyPin' $(if ($closed) { 'PASS' } else { 'FAIL' }) "PinClosedAndApplicationAlive=$closed"
+        if (-not $closed) { return }
+
+        [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
+        if (-not (Wait-ViewportBackground $fixture)) { throw 'The color picker fixture was not visible' }
+        $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ScreenColorPicker' -PassThru
+        $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 8000
+        if (-not $overlay) { throw 'The screen color picker did not open' }
+        $null = $request.WaitForExit(3000)
+        $x = $fixture.Viewport.Left + 25
+        $y = $fixture.Viewport.Top + 5
+        $oh = [IntPtr]$overlay.Current.NativeWindowHandle
+        if (-not [StohsVerifyNative]::ClickOwned($oh, $x, $y)) { throw 'The screen picker did not own the fixture point' }
+        $color = ''
+        for ($attempt = 0; $attempt -lt 35 -and -not $color; $attempt++) {
+            $color = [System.Windows.Forms.Clipboard]::GetText()
+            if (-not $color) { Start-Sleep -Milliseconds 100 }
+        }
+        Add-Check 'ScreenColorPickerCopiesHex' $(if ($color -ceq '#1D2533') { 'PASS' } else { 'FAIL' }) "Clipboard=$color, Expected=#1D2533"
+    } finally {
+        if ($fixture) { $fixture.CloseFixture() }
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-GalleryCombine {
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'GalleryCombine')).FullName
     $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
@@ -2708,6 +2802,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-LoggingPrivacy
     } catch {
         Add-Check 'LoggingPrivacy' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-ClipboardPinAndColor
+    } catch {
+        Add-Check 'ClipboardPinAndColor' 'FAIL' $_.Exception.Message
     }
     try {
         Test-GalleryCombine
