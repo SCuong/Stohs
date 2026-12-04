@@ -128,6 +128,10 @@ impl EditorView {
         self.status_note = Some(message);
     }
 
+    pub fn open_beautify(&mut self) {
+        self.session.beautify.enabled = true;
+    }
+
     pub fn set_tool(&mut self, tool: EditorTool) {
         self.session.active_tool = tool;
         if tool == EditorTool::Image {
@@ -307,6 +311,41 @@ impl EditorView {
                     }
                 }
             });
+            if self.session.beautify.enabled {
+                let mut frame = self.session.beautify.clone();
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::Slider::new(&mut frame.padding, 0..=512).text("Padding"));
+                    ui.add(
+                        egui::Slider::new(&mut frame.corner_radius, 0.0..=128.0)
+                            .text("Corner radius"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut frame.shadow_alpha, 0..=255).text("Shadow opacity"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut frame.shadow_offset_y, -64..=64)
+                            .text("Shadow offset"),
+                    );
+                    for (name, color) in [
+                        ("Background start", &mut frame.bg_color_start),
+                        ("Background end", &mut frame.bg_color_end),
+                    ] {
+                        let label = ui.label(name);
+                        let mut rgba = [color.r, color.g, color.b, color.a];
+                        if ui
+                            .color_edit_button_srgba_unmultiplied(&mut rgba)
+                            .labelled_by(label.id)
+                            .changed()
+                        {
+                            *color = ColorRgba::new(rgba[0], rgba[1], rgba[2], rgba[3]);
+                        }
+                    }
+                });
+                if frame != self.session.beautify {
+                    self.session.set_beautify(frame);
+                    self.mark_dirty();
+                }
+            }
             ui.add_space(4.0);
         });
 

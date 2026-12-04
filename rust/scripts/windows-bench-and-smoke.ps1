@@ -1243,6 +1243,67 @@ function Test-EditorInsertImage {
     }
 }
 
+function Test-AfterCaptureBeautify {
+    $config = Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json'
+    $savedConfig = [IO.File]::ReadAllBytes($config)
+    Set-AfterCaptureJobConfig 'BeautifyImage, CopyImageToClipboard'
+    $process = $null
+    try {
+        $process = (Launch-StohsAndWaitReady @('-NoHotkeys')).Process
+        foreach ($decision in @('Cancel', 'Continue')) {
+            $sequence = Set-SentinelClipboard 23 17
+            $capture = Invoke-RegionCaptureCycle -MainPid $process.Id -Label "Beautify$decision" -CaptureOverlayPng $false -CancelWithEsc $false
+            $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 10000
+            if (-not $capture.Closed -or -not $editor) { throw 'Beautify did not open a task editor after capture' }
+            if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence) {
+                throw 'Clipboard changed before the Beautify decision'
+            }
+            $padding = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Padding')
+            $sliderType = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Slider)
+            $control = $null
+            for ($attempt = 0; $attempt -lt 30 -and -not $control; $attempt++) {
+                $control = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                    [System.Windows.Automation.AndCondition]::new($padding, $sliderType))
+                if (-not $control) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $control) { throw 'Beautify padding control did not appear' }
+            if ($decision -eq 'Continue') {
+                $range = $control.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+                $range.SetValue(20)
+                for ($attempt = 0; $attempt -lt 20 -and $range.Current.Value -ne 20; $attempt++) {
+                    Start-Sleep -Milliseconds 100
+                }
+                if ($range.Current.Value -ne 20) { throw 'Beautify did not retain the selected padding' }
+                [StohsVerifyNative]::SaveWindowPng([IntPtr]$editor.Current.NativeWindowHandle, (Join-Path $OutDir 'after-capture-beautify.png')) | Out-Null
+            }
+            $handle = [IntPtr]$editor.Current.NativeWindowHandle
+            if (-not (Click-OwnedUiaControl $editor $decision)) { throw "Beautify $decision was unavailable" }
+            for ($attempt = 0; $attempt -lt 30 -and [StohsVerifyNative]::IsWindowVisible($handle); $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ([StohsVerifyNative]::IsWindowVisible($handle)) { throw "Beautify $decision did not dismiss the editor" }
+            if ($decision -eq 'Cancel') {
+                $unchanged = [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $sequence
+                Add-Check 'AfterCaptureBeautifyCancel' $(if ($unchanged) { 'PASS' } else { 'FAIL' }) "ClipboardUnchanged=$unchanged"
+            } else {
+                for ($attempt = 0; $attempt -lt 35 -and [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $sequence; $attempt++) {
+                    Start-Sleep -Milliseconds 100
+                }
+                $result = [System.Windows.Forms.Clipboard]::GetImage()
+                try {
+                    $matches = $result -and $result.Width -eq 341 -and $result.Height -eq 241
+                    Add-Check 'AfterCaptureBeautifyContinue' $(if ($matches) { 'PASS' } else { 'FAIL' }) "SelectedPadding=20, Clipboard=$($result.Width)x$($result.Height)"
+                } finally { if ($result) { $result.Dispose() } }
+            }
+        }
+    } finally {
+        if ($process -and -not (Stop-StohsInstance $process)) { $process.Kill() }
+        [IO.File]::WriteAllBytes($config, $savedConfig)
+    }
+}
+
 function Test-EditorCutOutAndClose {
     $stage = Join-Path $WorkRoot 'EditorCutOut'
     New-Item -ItemType Directory -Path $stage | Out-Null
@@ -1919,6 +1980,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-EditorInsertImage
     } catch {
         Add-Check 'EditorInsertVerification' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-AfterCaptureBeautify
+    } catch {
+        Add-Check 'AfterCaptureBeautify' 'FAIL' $_.Exception.Message
     }
     try {
         Test-LocalizedNavigation

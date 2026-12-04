@@ -22,8 +22,6 @@ use stohs_core::name_parser::{
 };
 use stohs_core::paths::AppPaths;
 use stohs_core::{CoreError, CoreResult};
-use stohs_editor::model::BeautifyConfig;
-use stohs_editor::render::apply_beautify;
 use stohs_ui::editor_window::CursorStamp;
 use stohs_ui::{AfterCaptureView, EditorAction, EditorView, RecentCaptureCard, apply_stohs_theme};
 use stohs_win32::capture::{capture_screen_rect, cursor_capture_composite};
@@ -440,12 +438,19 @@ fn process_captured_image(
 
     // 2. Optional Beautify image pass
     if jobs.contains(AfterCaptureTasks::BEAUTIFY_IMAGE) {
-        let cfg = BeautifyConfig {
-            enabled: true,
-            ..Default::default()
-        };
-        if let Ok(beautified) = apply_beautify(&image, &cfg) {
-            image = beautified;
+        match run_modal_editor(
+            image,
+            EditorMode::Task {
+                auto_copy: false,
+                suppress_auto_copy: true,
+                beautify: true,
+            },
+            env.controller_hwnd,
+            crate::app::resolved_dark_theme(&env.config.theme_options),
+            &effective.tools_settings.image_editor_options,
+        ) {
+            Some(beautified) => image = beautified,
+            None => return outcome,
         }
     }
 
@@ -463,6 +468,7 @@ fn process_captured_image(
             EditorMode::Task {
                 auto_copy,
                 suppress_auto_copy,
+                beautify: false,
             },
             env.controller_hwnd,
             crate::app::resolved_dark_theme(&env.config.theme_options),
@@ -972,6 +978,7 @@ enum EditorMode<'a> {
     Task {
         auto_copy: bool,
         suppress_auto_copy: bool,
+        beautify: bool,
     },
     Standalone(EditorFileTarget<'a>),
 }
@@ -1005,12 +1012,13 @@ fn run_modal_editor(
         }
     }
 
-    let (mut file_target, is_task, auto_copy, suppress_auto_copy) = match mode {
+    let (mut file_target, is_task, auto_copy, suppress_auto_copy, beautify) = match mode {
         EditorMode::Task {
             auto_copy,
             suppress_auto_copy,
-        } => (None, true, auto_copy, suppress_auto_copy),
-        EditorMode::Standalone(target) => (Some(target), false, false, false),
+            beautify,
+        } => (None, true, auto_copy, suppress_auto_copy, beautify),
+        EditorMode::Standalone(target) => (Some(target), false, false, false, false),
     };
     let shared = Rc::new(RefCell::new(EditorView::new(
         image,
@@ -1018,6 +1026,9 @@ fn run_modal_editor(
         auto_copy,
         suppress_auto_copy,
     )));
+    if beautify {
+        shared.borrow_mut().open_beautify();
+    }
     let win = EguiD3D11Window::create(
         HostWindowOptions {
             title: "Stohs - Image editor".to_string(),

@@ -11,10 +11,10 @@ use skrifa::{
     instance::Size,
     outline::{DrawSettings, OutlinePen},
 };
-use stohs_core::image_io::RgbaImage;
+use stohs_core::image_io::{MAX_IMAGE_BYTES, MAX_IMAGE_DIM, RgbaImage};
 use tiny_skia::{
-    BlendMode, Color, FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap,
-    Point, SpreadMode, Stroke, StrokeDash, Transform,
+    BlendMode, Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder,
+    Pixmap, Point, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
 use crate::EditorResult;
@@ -742,6 +742,17 @@ pub fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<Rgb
     let pad = cfg.padding.min(512);
     let out_w = img.width.saturating_add(pad * 2);
     let out_h = img.height.saturating_add(pad * 2);
+    if out_w > MAX_IMAGE_DIM
+        || out_h > MAX_IMAGE_DIM
+        || u64::from(out_w) * u64::from(out_h) * 4 > MAX_IMAGE_BYTES as u64
+    {
+        return Err(stohs_core::CoreError::InvalidImage {
+            width: out_w,
+            height: out_h,
+            reason: "beautified image exceeds the supported size",
+        }
+        .into());
+    }
     let mut canvas = Pixmap::new(out_w, out_h).ok_or(stohs_core::CoreError::InvalidImage {
         width: out_w,
         height: out_h,
@@ -791,6 +802,21 @@ pub fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<Rgb
         );
     }
 
+    let mut mask = None;
+    if cfg.corner_radius > 0.0
+        && let Some(clip) = rounded_rect_path(
+            Rect2f::new(pad as f32, pad as f32, img.width as f32, img.height as f32),
+            cfg.corner_radius,
+        )
+    {
+        let mut rounded = Mask::new(out_w, out_h).ok_or(stohs_core::CoreError::InvalidImage {
+            width: out_w,
+            height: out_h,
+            reason: "failed to allocate the rounded corner mask",
+        })?;
+        rounded.fill_path(&clip, FillRule::Winding, true, Transform::identity());
+        mask = Some(rounded);
+    }
     let fg = rgba_to_pixmap(img)?;
     canvas.draw_pixmap(
         pad as i32,
@@ -798,7 +824,7 @@ pub fn apply_beautify(img: &RgbaImage, cfg: &BeautifyConfig) -> EditorResult<Rgb
         fg.as_ref(),
         &tiny_skia::PixmapPaint::default(),
         Transform::identity(),
-        None,
+        mask.as_ref(),
     );
     pixmap_to_rgba(&canvas)
 }
