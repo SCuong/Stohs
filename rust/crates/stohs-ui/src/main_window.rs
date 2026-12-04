@@ -844,7 +844,7 @@ impl MainWindowView {
                                 .corner_radius(CornerRadius::same(8))
                                 .inner_margin(egui::Margin::same(10));
 
-                            let inner = frame.show(ui, |ui| {
+                            let thumbnail = frame.show(ui, |ui| {
                                 ui.vertical(|ui| {
                                     ui.set_width(card_inner_w);
                                     let (stage_rect, _) = ui.allocate_exact_size(
@@ -921,11 +921,13 @@ impl MainWindowView {
                                             }
                                         }
                                     });
-                                });
+                                    stage_rect
+                                })
+                                .inner
                             });
 
                             let resp = ui.interact(
-                                inner.response.rect,
+                                thumbnail.inner,
                                 ui.make_persistent_id(("card_click", card_id)),
                                 Sense::click_and_drag(),
                             );

@@ -16,7 +16,7 @@ use stohs_core::{
 };
 use stohs_win32::audio_capture::{PCM_CHANNELS, PCM_RATE, PcmSource};
 use stohs_win32::capture::{capture_cursor, capture_screen_rect, cursor_capture_composite};
-use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions};
+use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions, WM_APP_WAKE};
 use stohs_win32::overlay_state::ScreenRect;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -81,13 +81,27 @@ impl ActiveRecording {
         let (sender, response) = mpsc::sync_channel(1);
         let thread_state = Arc::clone(&state);
         let wake = owner.0 as isize;
+        let controls_hwnd = controls.as_ref().map(|window| window.hwnd().0 as isize);
         let worker = thread::Builder::new()
             .name("stohs-recording".into())
             .spawn(move || {
+                let first_frame = || {
+                    if let Some(hwnd) = controls_hwnd {
+                        // SAFETY: The controls HWND is held by the session until the worker joins.
+                        unsafe {
+                            let _ = PostMessageW(
+                                Some(HWND(hwnd as *mut _)),
+                                WM_APP_WAKE,
+                                WPARAM(0),
+                                LPARAM(0),
+                            );
+                        }
+                    }
+                };
                 let result = if mp4 {
-                    record_mp4(bounds, options, target, &thread_state, policy)
+                    record_mp4(bounds, options, target, &thread_state, policy, first_frame)
                 } else {
-                    record_gif(bounds, options, target, &thread_state, policy)
+                    record_gif(bounds, options, target, &thread_state, policy, first_frame)
                 }
                 .map_err(|err| err.to_string());
                 let _ = sender.send(result);
@@ -286,6 +300,7 @@ fn record_gif(
     target: PathBuf,
     state: &AtomicU8,
     policy: FileExistAction,
+    first_frame: impl FnOnce(),
 ) -> Result<Option<PreparedRecording>, Box<dyn std::error::Error>> {
     if !start_after_countdown(&options, state) {
         return Ok(None);
@@ -297,7 +312,7 @@ fn record_gif(
     let written = {
         let mut encoder = gif::Encoder::new(file.as_file_mut(), width, height, &[])?;
         encoder.set_repeat(gif::Repeat::Infinite)?;
-        let count = capture_recording_frames(bounds, &options, state, fps, |tick| {
+        let count = capture_recording_frames(bounds, &options, state, fps, first_frame, |tick| {
             if let RecordingTick::Frame(mut image, start, period) = tick {
                 let mut frame = gif::Frame::from_rgba_speed(width, height, &mut image.pixels, 10);
                 let frame_time = start.elapsed().max(period);
@@ -325,6 +340,7 @@ fn record_mp4(
     target: PathBuf,
     state: &AtomicU8,
     policy: FileExistAction,
+    first_frame: impl FnOnce(),
 ) -> Result<Option<PreparedRecording>, Box<dyn std::error::Error>> {
     if !start_after_countdown(&options, state) {
         return Ok(None);
@@ -360,34 +376,41 @@ fn record_mp4(
     let mut video_frames = 0_usize;
     let mut mixed = Vec::new();
     let mut samples = Vec::new();
-    let written = capture_recording_frames(bounds, &options, state, u64::from(fps), |tick| {
-        match tick {
-            RecordingTick::Frame(image, _, _) => {
-                writer.append(&image)?;
-                if !audio.is_empty() {
-                    let start = video_frames * PCM_RATE / fps as usize;
-                    let end = (video_frames + 1) * PCM_RATE / fps as usize;
-                    mixed.resize((end - start) * PCM_CHANNELS, 0_i32);
-                    mixed.fill(0);
-                    for source in &mut audio {
-                        source.mix_into(&mut mixed)?;
+    let written = capture_recording_frames(
+        bounds,
+        &options,
+        state,
+        u64::from(fps),
+        first_frame,
+        |tick| {
+            match tick {
+                RecordingTick::Frame(image, _, _) => {
+                    writer.append(&image)?;
+                    if !audio.is_empty() {
+                        let start = video_frames * PCM_RATE / fps as usize;
+                        let end = (video_frames + 1) * PCM_RATE / fps as usize;
+                        mixed.resize((end - start) * PCM_CHANNELS, 0_i32);
+                        mixed.fill(0);
+                        for source in &mut audio {
+                            source.mix_into(&mut mixed)?;
+                        }
+                        samples.clear();
+                        samples.extend(mixed.iter().map(|&value| {
+                            value.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
+                        }));
+                        writer.append_audio(&samples)?;
                     }
-                    samples.clear();
-                    samples.extend(mixed.iter().map(|&value| {
-                        value.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
-                    }));
-                    writer.append_audio(&samples)?;
+                    video_frames += 1;
                 }
-                video_frames += 1;
-            }
-            RecordingTick::Pause(paused) => {
-                for source in &mut audio {
-                    source.set_paused(paused)?;
+                RecordingTick::Pause(paused) => {
+                    for source in &mut audio {
+                        source.set_paused(paused)?;
+                    }
                 }
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     drop(audio);
     if state.load(Ordering::Acquire) == ABORTING || written == 0 {
         return Ok(None);
@@ -421,6 +444,7 @@ fn capture_recording_frames(
     options: &TaskSettingsCapture,
     state: &AtomicU8,
     fps: u64,
+    first_frame: impl FnOnce(),
     mut encode: impl FnMut(RecordingTick) -> Result<(), Box<dyn std::error::Error>>,
 ) -> Result<u32, Box<dyn std::error::Error>> {
     let period = Duration::from_micros(1_000_000 / fps);
@@ -430,6 +454,7 @@ fn capture_recording_frames(
     let mut written = 0_u32;
     let mut elapsed = Duration::ZERO;
     let mut paused = false;
+    let mut first_frame = Some(first_frame);
     while state.load(Ordering::Acquire) < FINISHING {
         let now_paused = state.load(Ordering::Acquire) == PAUSED;
         if now_paused != paused {
@@ -449,9 +474,12 @@ fn capture_recording_frames(
         }
         encode(RecordingTick::Frame(image, started, period))?;
         written += 1;
-        if written == 1 {
-            let _ =
-                state.compare_exchange(PREPARING, CAPTURING, Ordering::AcqRel, Ordering::Acquire);
+        if let Some(first_frame) = first_frame.take()
+            && state
+                .compare_exchange(PREPARING, CAPTURING, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            first_frame();
         }
         elapsed += started.elapsed().max(period);
         if limit.is_some_and(|limit| elapsed >= limit) {

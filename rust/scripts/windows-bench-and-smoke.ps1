@@ -363,6 +363,24 @@ function Set-SentinelClipboard([int]$Width = 64, [int]$Height = 48) {
     throw "Failed to set sentinel clipboard image."
 }
 
+function Wait-ViewportBackground($Fixture) {
+    $expected = [Drawing.Color]::FromArgb(29, 37, 51).ToArgb()
+    $sample = [Drawing.Bitmap]::new(1, 1)
+    $graphics = [Drawing.Graphics]::FromImage($sample)
+    try {
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            $graphics.CopyFromScreen($Fixture.Viewport.Left + 25, $Fixture.Viewport.Top + 5, 0, 0, $sample.Size)
+            if ([StohsVerifyNative]::GetForegroundWindow() -eq $Fixture.ViewportHwnd -and
+                $sample.GetPixel(0, 0).ToArgb() -eq $expected) { return $true }
+            Start-Sleep -Milliseconds 100
+        }
+        return $false
+    } finally {
+        $graphics.Dispose()
+        $sample.Dispose()
+    }
+}
+
 function Get-MetricsSnapshot($Proc) {
     $Proc.Refresh()
     $gdi = [StohsVerifyNative]::GetGuiResources($Proc.Handle, 0)
@@ -1424,7 +1442,7 @@ function Test-LegacyEffectPreset {
     $fixture = [StohsVerifyViewport]::Launch($false)
     try {
         [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
-        if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) { throw 'Effect fixture did not get focus' }
+        if (-not (Wait-ViewportBackground $fixture)) { throw 'The synthetic effect fixture was not visibly rendered before capture' }
         $before = Set-SentinelClipboard 23 17
         $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-RectangleRegion' -PassThru
         $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
@@ -2102,7 +2120,7 @@ function Test-GalleryCombine {
         for ($i = 0; $i -lt $captures.Count; $i++) {
             $region = $captures[$i]
             [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
-            if ([StohsVerifyNative]::GetForegroundWindow() -ne $fixture.ViewportHwnd) { throw 'Gallery capture fixture did not get focus' }
+            if (-not (Wait-ViewportBackground $fixture)) { throw 'The synthetic gallery fixture was not visibly rendered before capture' }
             $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-RectangleRegion' -PassThru
             $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
             if (-not $overlay) { throw 'Gallery capture overlay did not open' }
@@ -2330,6 +2348,8 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'GifRecording', '
                     }
                     $errorWindow = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Recording interrupted' -TimeoutMs 1200
                     if ($errorWindow) { Dump-UiaDescendants $errorWindow (Join-Path $OutDir "$Name-start-error.txt") }
+                    Get-ChildItem -LiteralPath $outFolder -File -Force -Recurse -ErrorAction SilentlyContinue |
+                        Select-Object Name,Length | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutDir "$Name-staging.json")
                     throw "No first $kind frame was reported as ready"
                 }
             }
