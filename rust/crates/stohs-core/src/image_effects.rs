@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::config::TaskSettingsImage;
-use crate::image_io::RgbaImage;
+use crate::image_io::{PixelRect, RgbaImage};
 use crate::{CoreError, CoreResult};
 
 pub enum Effect {
@@ -52,12 +52,7 @@ impl PhotoBrightnessContrast {
 }
 
 impl Effect {
-    fn from_legacy(entry: &Value) -> CoreResult<Self> {
-        let name = entry["$type"]
-            .as_str()
-            .and_then(|qualified| qualified.split(',').next())
-            .and_then(|qualified| qualified.rsplit('.').next())
-            .ok_or_else(|| CoreError::InvalidConfig("A preset effect has no type".into()))?;
+    fn from_legacy(name: &str, entry: &Value) -> CoreResult<Self> {
         let number =
             |field: &str, default| entry[field].as_f64().map_or(default, |value| value as f32);
         let strength = || number("Value", 1.0);
@@ -163,6 +158,46 @@ impl Effect {
     }
 }
 
+enum PreparedEffect {
+    Pixel(Effect),
+    Crop(PixelRect),
+}
+
+fn crop_margins(margin: &Value) -> CoreResult<[u32; 4]> {
+    let invalid = || CoreError::InvalidConfig("Crop margins require one or four integers".into());
+    let margins = match margin {
+        Value::Null => [0; 4],
+        Value::String(text) => {
+            let values = text
+                .split([',', ';'])
+                .map(|part| part.trim().parse::<i32>().map_err(|_| invalid()))
+                .collect::<CoreResult<Vec<_>>>()?;
+            match values.as_slice() {
+                [all] => [*all; 4],
+                &[left, top, right, bottom] => [left, top, right, bottom],
+                _ => return Err(invalid()),
+            }
+        }
+        Value::Object(fields) => {
+            let mut result = [0; 4];
+            for (index, name) in ["Left", "Top", "Right", "Bottom"].iter().enumerate() {
+                if let Some(value) = fields.get(*name) {
+                    result[index] = value
+                        .as_i64()
+                        .and_then(|number| i32::try_from(number).ok())
+                        .ok_or_else(invalid)?;
+                }
+            }
+            result
+        }
+        _ => return Err(invalid()),
+    };
+    if margins.iter().any(|&margin| margin < 0) {
+        return Ok([0; 4]);
+    }
+    Ok(margins.map(|margin| margin as u32))
+}
+
 pub fn selected_preset(settings: &TaskSettingsImage) -> Option<usize> {
     let count = settings.image_effect_presets.len();
     if count > 0
@@ -184,23 +219,68 @@ pub fn apply_preset(image: &mut RgbaImage, preset: &Value) -> CoreResult<()> {
         .as_array()
         .ok_or_else(|| CoreError::InvalidConfig("The preset effect list is invalid".into()))?;
     // Validate the entire sequence first so an unsupported effect cannot partially change the image.
-    let effects = entries
+    let mut effects = Vec::with_capacity(entries.len());
+    let (mut width, mut height) = (image.width, image.height);
+    for entry in entries
         .iter()
         .filter(|entry| entry["Enabled"].as_bool() != Some(false))
-        .map(Effect::from_legacy)
-        .collect::<CoreResult<Vec<_>>>()?;
+    {
+        let name = entry["$type"]
+            .as_str()
+            .and_then(|qualified| qualified.split(',').next())
+            .and_then(|qualified| qualified.rsplit('.').next())
+            .ok_or_else(|| CoreError::InvalidConfig("A preset effect has no type".into()))?;
+        if name == "Crop" {
+            let [left, top, right, bottom] = crop_margins(&entry["Margin"])?;
+            if [left, top, right, bottom] == [0; 4] {
+                continue;
+            }
+            width = width.saturating_sub(left).saturating_sub(right);
+            height = height.saturating_sub(top).saturating_sub(bottom);
+            if width == 0 || height == 0 {
+                return Err(CoreError::InvalidConfig(
+                    "Crop margins remove the entire image".into(),
+                ));
+            }
+            effects.push(PreparedEffect::Crop(PixelRect {
+                x: left,
+                y: top,
+                width,
+                height,
+            }));
+        } else {
+            effects.push(PreparedEffect::Pixel(Effect::from_legacy(name, entry)?));
+        }
+    }
     for effect in effects {
-        effect.apply(image);
+        match effect {
+            PreparedEffect::Pixel(effect) => effect.apply(image),
+            PreparedEffect::Crop(rect) => {
+                let source_stride = image.width as usize * 4;
+                let cropped_stride = rect.width as usize * 4;
+                for row in 0..rect.height as usize {
+                    let start = (rect.y as usize + row) * source_stride + rect.x as usize * 4;
+                    image
+                        .pixels
+                        .copy_within(start..start + cropped_stride, row * cropped_stride);
+                }
+                image.pixels.truncate(cropped_stride * rect.height as usize);
+                image.width = rect.width;
+                image.height = rect.height;
+            }
+        }
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    use super::*;
+
     #[test]
     fn photo_brightness_uses_the_legacy_offset_and_the_modern_curve() {
-        use super::PhotoBrightnessContrast;
-
         let modern = PhotoBrightnessContrast {
             brightness: 60,
             ..Default::default()
@@ -215,10 +295,6 @@ mod tests {
         assert_eq!(modern.channel_lut()[0], 0);
         assert_eq!(modern.channel_lut()[255], 255);
     }
-    use serde_json::json;
-
-    use super::*;
-
     #[test]
     fn legacy_preset_maintains_order_alpha_and_disabled_effects() -> CoreResult<()> {
         let mut image = RgbaImage::from_rgba(2, 1, vec![12, 50, 100, 128, 112, 70, 50, 255])?;
@@ -234,6 +310,29 @@ mod tests {
         let invalid = json!({"Effects": [{"$type": "Inverse"}, {"$type": "UnknownEffect"}]});
         assert!(apply_preset(&mut image, &invalid).is_err());
         assert_eq!(image, unchanged);
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_crops_preserve_order_and_validate_the_full_chain() -> CoreResult<()> {
+        let pixels = (1..=6).flat_map(|red| [red, 20, 30, 255]).collect();
+        let mut image = RgbaImage::from_rgba(3, 2, pixels)?;
+        let original = image.clone();
+        let invalid = json!({"Effects": [
+            {"$type": "Inverse"},
+            {"$type": "Crop", "Margin": "1, 0, 0, 0"},
+            {"$type": "Crop", "Margin": {"Right": 2}}
+        ]});
+        assert!(apply_preset(&mut image, &invalid).is_err());
+        assert_eq!(image, original);
+        let valid = json!({"Effects": [
+            {"$type": "Flip", "Horizontally": true},
+            {"$type": "Crop", "Margin": "1; 0; 0; 0"},
+            {"$type": "Crop", "Margin": {"Bottom": 1}}
+        ]});
+        apply_preset(&mut image, &valid)?;
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(image.pixels, [2, 20, 30, 255, 1, 20, 30, 255]);
         Ok(())
     }
 }

@@ -1535,9 +1535,10 @@ function Test-LegacyEffectPreset {
     "ImageEffectOnlyRegionCapture":true,
     "ImageEffectPresets":[
       {"Name":"Unselected","Effects":[]},
-      {"Name":"Inverse and vertical flip","Effects":[
+      {"Name":"Inverse, vertical flip and crop","Effects":[
         {"$type":"Stohs.ImageEffectsLib.Inverse, Stohs.ImageEffectsLib"},
-        {"$type":"Stohs.ImageEffectsLib.Flip, Stohs.ImageEffectsLib","Vertically":true}
+        {"$type":"Stohs.ImageEffectsLib.Flip, Stohs.ImageEffectsLib","Vertically":true},
+        {"$type":"Stohs.ImageEffectsLib.Crop, Stohs.ImageEffectsLib","Margin":"3, 5, 7, 2"}
       ]}
     ]
   }
@@ -1560,13 +1561,13 @@ function Test-LegacyEffectPreset {
         }
         $result = [System.Windows.Forms.Clipboard]::GetImage()
         try {
-            $new = $result -and $result.Width -eq 61 -and $result.Height -eq 61
-            if (-not $new) { throw 'The effect fixture did not produce a new 61x61 image' }
+            $new = $result -and $result.Width -eq 51 -and $result.Height -eq 54
+            if (-not $new) { throw 'The legacy crop did not produce a new 51x54 image' }
             $top = $result.GetPixel(30, 0)
-            $bottom = $result.GetPixel(30, 60)
+            $bottom = $result.GetPixel(30, 53)
             $matched = $top.ToArgb() -eq [Drawing.Color]::FromArgb(104, 56, 122).ToArgb() -and
                 $bottom.ToArgb() -eq [Drawing.Color]::FromArgb(226, 218, 204).ToArgb()
-            Add-Check 'LegacyEffectPresetCapture' $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Top=$top, Bottom=$bottom"
+            Add-Check 'LegacyEffectPresetCapture' $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Cropped=$($result.Width)x$($result.Height), Top=$top, Bottom=$bottom"
             $result.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
         } finally { if ($result) { $result.Dispose() } }
         $activate = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-OpenMainWindow' -PassThru
@@ -1592,7 +1593,8 @@ function Test-LegacyEffectPreset {
             if ($config.DefaultTaskSettings.ImageSettings.SelectedImageEffectPreset -eq 0) { $saved = $config.DefaultTaskSettings.ImageSettings }
             if (-not $saved) { Start-Sleep -Milliseconds 100 }
         }
-        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 2
+        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 3 -and
+            $saved.ImageEffectPresets[1].Effects[2].Margin -eq '3, 5, 7, 2'
         Add-Check 'LegacyEffectPresetSelectionPersists' $(if ($persisted) { 'PASS' } else { 'FAIL' }) "UiSelectedPresetAndPreservedEffects=$persisted"
     } finally {
         $fixture.CloseFixture()
