@@ -1568,14 +1568,21 @@ function Test-PhotoEditor {
     }
 }
 
-function Test-LegacyEffectPreset {
-    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'LegacyEffectPreset')).FullName
-    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+function Test-LegacyEffectPreset([switch]$CSharp) {
+    $name = if ($CSharp) { 'CSharpLegacyEffectPreset' } else { 'LegacyEffectPreset' }
+    $profileName = if ($CSharp) { 'Stohs' } else { 'Stohs-Rust' }
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot $name)).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage $profileName)).FullName
     $exe = Join-Path $stage 'Stohs.exe'
-    Copy-Item -LiteralPath $stagedExe -Destination $exe
-    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    if ($CSharp) {
+        $baseline = Split-Path (Resolve-Path -LiteralPath $CSharpExe).Path
+        Get-ChildItem -LiteralPath $baseline | Where-Object Name -ne 'Stohs' | Copy-Item -Destination $stage -Recurse
+    } else {
+        Copy-Item -LiteralPath $stagedExe -Destination $exe
+    }
+    New-Item -ItemType File -Force -Path (Join-Path $stage 'Portable') | Out-Null
     @'
-{"Language":"English","DefaultTaskSettings":{
+{"Language":"English","ShowTray":false,"ShowStartScreen":false,"AutoCheckUpdate":false,"DefaultTaskSettings":{
   "AfterCaptureJob":"AddImageEffects, CopyImageToClipboard",
   "ImageSettings":{
     "SelectedImageEffectPreset":1,
@@ -1588,19 +1595,22 @@ function Test-LegacyEffectPreset {
         {"$type":"Stohs.ImageEffectsLib.Crop, Stohs.ImageEffectsLib","Margin":"3, 5, 7, 2"},
         {"$type":"Stohs.ImageEffectsLib.Hue, Stohs.ImageEffectsLib","Angle":90},
         {"$type":"Stohs.ImageEffectsLib.Polaroid, Stohs.ImageEffectsLib"},
-        {"$type":"Stohs.ImageEffectsLib.MatrixColor, Stohs.ImageEffectsLib","Rr":0,"Rb":1,"Br":1,"Bb":0}
+        {"$type":"Stohs.ImageEffectsLib.MatrixColor, Stohs.ImageEffectsLib","Rr":0,"Rb":1,"Br":1,"Bb":0},
+        {"$type":"Stohs.ImageEffectsLib.Colorize, Stohs.ImageEffectsLib","Color":"128, 20, 40, 60","Value":1.0},
+        {"$type":"Stohs.ImageEffectsLib.ReplaceColor, Stohs.ImageEffectsLib","SourceColor":"20, 40, 60","TargetColor":"Orange"},
+        {"$type":"Stohs.ImageEffectsLib.SelectiveColor, Stohs.ImageEffectsLib","PaletteSize":4}
       ]}
     ]
   }
 }}
 '@ | Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
-    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys','-silent' -PassThru
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-portable','-NoHotkeys','-silent' -PassThru
     $fixture = [StohsVerifyViewport]::Launch($false)
     try {
         [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
         if (-not (Wait-ViewportBackground $fixture)) { throw 'The synthetic effect fixture was not visibly rendered before capture' }
         $before = Set-SentinelClipboard 23 17
-        $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-RectangleRegion' -PassThru
+        $request = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-portable','-RectangleRegion' -PassThru
         $overlay = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Region capture' -TimeoutMs 10000
         if (-not $overlay) { throw 'Effect fixture capture did not open' }
         $null = $request.WaitForExit(3000)
@@ -1615,11 +1625,13 @@ function Test-LegacyEffectPreset {
             if (-not $new) { throw 'The legacy crop did not produce a new 51x54 image' }
             $top = $result.GetPixel(30, 0)
             $bottom = $result.GetPixel(30, 53)
-            $matched = $top.ToArgb() -eq [Drawing.Color]::FromArgb(36, 86, 160).ToArgb() -and
-                $bottom.ToArgb() -eq [Drawing.Color]::FromArgb(255, 255, 255).ToArgb()
-            Add-Check 'LegacyEffectPresetCapture' $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Cropped=$($result.Width)x$($result.Height), Top=$top, Bottom=$bottom"
-            $result.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
+            $matched = $top.ToArgb() -eq [Drawing.Color]::FromArgb(0, 0, 0).ToArgb() -and
+                $bottom.ToArgb() -eq [Drawing.Color]::FromArgb(170, 170, 170).ToArgb()
+            Add-Check "${name}Capture" $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Cropped=$($result.Width)x$($result.Height), Top=$top, Bottom=$bottom"
+            $imageName = if ($CSharp) { 'csharp-legacy-effect-preset.png' } else { 'legacy-effect-preset.png' }
+            $result.Save((Join-Path $OutDir $imageName), [Drawing.Imaging.ImageFormat]::Png)
         } finally { if ($result) { $result.Dispose() } }
+        if ($CSharp) { return }
         $activate = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-OpenMainWindow' -PassThru
         $null = $activate.WaitForExit(3000)
         $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 5000
@@ -1643,15 +1655,17 @@ function Test-LegacyEffectPreset {
             if ($config.DefaultTaskSettings.ImageSettings.SelectedImageEffectPreset -eq 0) { $saved = $config.DefaultTaskSettings.ImageSettings }
             if (-not $saved) { Start-Sleep -Milliseconds 100 }
         }
-        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 6 -and
+        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 9 -and
             $saved.ImageEffectPresets[1].Effects[2].Margin -eq '3, 5, 7, 2' -and
             $saved.ImageEffectPresets[1].Effects[3].Angle -eq 90 -and
-            $saved.ImageEffectPresets[1].Effects[5].Rb -eq 1
+            $saved.ImageEffectPresets[1].Effects[5].Rb -eq 1 -and
+            $saved.ImageEffectPresets[1].Effects[6].Color -eq '128, 20, 40, 60' -and
+            $saved.ImageEffectPresets[1].Effects[8].PaletteSize -eq 4
         Add-Check 'LegacyEffectPresetSelectionPersists' $(if ($persisted) { 'PASS' } else { 'FAIL' }) "UiSelectedPresetAndPreservedEffects=$persisted"
     } finally {
         $fixture.CloseFixture()
         if (-not $process.HasExited) {
-            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-portable','-ExitStohs' -PassThru
             $null = $stop.WaitForExit(3000)
             if (-not $process.WaitForExit(3000)) { $process.Kill() }
         }
@@ -3360,6 +3374,13 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-LegacyEffectPreset
     } catch {
         Add-Check 'LegacyEffectPresetCapture' 'FAIL' $_.Exception.Message
+    }
+    if ($CSharpExe) {
+        try {
+            Test-LegacyEffectPreset -CSharp
+        } catch {
+            Add-Check 'CSharpLegacyEffectPresetCapture' 'FAIL' $_.Exception.Message
+        }
     }
     try {
         Test-PhotoEditor
