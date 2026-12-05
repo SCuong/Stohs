@@ -205,9 +205,9 @@ public static class StohsVerifyNative {
     public static bool RightClickOwned(IntPtr hwnd, int x, int y) {
         POINT point = new POINT { X = x, Y = y };
         if (GetAncestor(WindowFromPoint(point), 2) != hwnd || !SetCursorPos(x, y)) return false;
-        mouse_event(0x0008, 0, 0, UIntPtr.Zero);
+        mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero);
         Thread.Sleep(45);
-        mouse_event(0x0010, 0, 0, UIntPtr.Zero);
+        mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero);
         return true;
     }
 
