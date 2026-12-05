@@ -131,8 +131,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_sticker_keeps_color_and_transparency() {
-        let image = render_sticker("🙂", 80.0, 48.0).unwrap();
+    fn windows_sticker_keeps_color_and_transparency() -> Result<(), &'static str> {
+        let image = render_sticker("🙂", 80.0, 48.0).ok_or("could not rasterize Segoe UI Emoji")?;
         assert_eq!((image.width, image.height), (80, 48));
         assert_eq!(&image.pixels[..4], &[0, 0, 0, 0]);
         assert!(image.pixels.as_chunks::<4>().0.iter().any(|pixel| {
@@ -141,5 +141,6 @@ mod tests {
                 && pixel[0].saturating_sub(pixel[2]) > 30
                 && pixel[3] == 255
         }));
+        Ok(())
     }
 }

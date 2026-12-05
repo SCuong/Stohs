@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use proptest::prelude::*;
+use stohs_core::image_effects::{PhotoAdjustment, PhotoLevels};
 use stohs_core::image_io::{PixelRect, RgbaImage};
 use stohs_editor::model::{
     AnnotationKind, AnnotationStyle, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba,
@@ -8,6 +9,33 @@ use stohs_editor::model::{
 };
 use stohs_editor::render::render_flattened;
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
+
+#[test]
+fn photo_identity_crop_and_undo_preserve_straight_rgba() {
+    let original = RgbaImage::from_rgba(2, 1, vec![57, 121, 203, 127, 13, 25, 37, 0]).unwrap();
+    let mut session = EditorSession::new(original.clone());
+    assert_eq!(render_flattened(&session).unwrap(), original);
+
+    session.apply_photo_adjustment(PhotoAdjustment::Levels([PhotoLevels::default(); 4]));
+    assert!(!session.is_dirty());
+    session.apply_photo_adjustment(PhotoAdjustment::Invert);
+    assert_ne!(render_flattened(&session).unwrap(), original);
+    assert!(session.undo());
+    assert_eq!(render_flattened(&session).unwrap(), original);
+
+    session
+        .set_crop(PixelRect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        })
+        .unwrap();
+    assert_eq!(
+        render_flattened(&session).unwrap().pixels,
+        original.pixels[..4]
+    );
+}
 
 fn solid_image(w: u32, h: u32, r: u8, g: u8, b: u8) -> RgbaImage {
     let mut img = RgbaImage::new(w, h).unwrap();

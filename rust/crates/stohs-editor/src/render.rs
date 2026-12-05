@@ -36,6 +36,12 @@ pub fn render_with_photo_preview(
     preview: Option<&PreparedPhotoAdjustment>,
 ) -> EditorResult<RgbaImage> {
     let base = session.base_image();
+    if preview.is_none() && session.annotations.is_empty() && !session.beautify.enabled {
+        return match session.crop {
+            Some(rect) => Ok(base.crop(rect)?),
+            None => Ok(base.clone()),
+        };
+    }
     let mut pixmap = rgba_to_pixmap(base, preview)?;
 
     // 1. Render annotations in z-order.

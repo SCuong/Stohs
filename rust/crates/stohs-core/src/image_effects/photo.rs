@@ -243,7 +243,11 @@ impl PhotoAdjustment {
             for channel in &mut premultiplied[..3] {
                 *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
             }
+            let before = premultiplied;
             prepared.apply_premultiplied(&mut premultiplied);
+            if premultiplied == before {
+                continue;
+            }
             for (channel, value) in pixel[..3].iter_mut().zip(premultiplied) {
                 *channel = ((u16::from(value) * 255 + alpha / 2) / alpha).min(255) as u8;
             }
