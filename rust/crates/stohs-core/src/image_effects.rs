@@ -17,6 +17,7 @@ pub enum Effect {
     BlackWhite,
     Gamma(f32),
     PhotoBrightnessContrast(PhotoBrightnessContrast),
+    ColorMatrix([[f32; 5]; 4]),
     Flip { horizontal: bool, vertical: bool },
 }
 
@@ -69,6 +70,54 @@ impl Effect {
             "Sepia" => Self::Sepia(strength()),
             "BlackWhite" => Self::BlackWhite,
             "Gamma" => Self::Gamma(strength()),
+            "MatrixColor" => {
+                let keys = [
+                    ["Rr", "Rg", "Rb", "Ra", "Ro"],
+                    ["Gr", "Gg", "Gb", "Ga", "Go"],
+                    ["Br", "Bg", "Bb", "Ba", "Bo"],
+                    ["Ar", "Ag", "Ab", "Aa", "Ao"],
+                ];
+                Self::ColorMatrix(std::array::from_fn(|row| {
+                    std::array::from_fn(|column| {
+                        number(keys[row][column], if row == column { 1.0 } else { 0.0 })
+                    })
+                }))
+            }
+            "Polaroid" => Self::ColorMatrix([
+                [1.438, -0.122, -0.016, 0.0, -0.03],
+                [-0.062, 1.378, -0.016, 0.0, 0.05],
+                [-0.062, -0.122, 1.483, 0.0, -0.02],
+                [0.0, 0.0, 0.0, 1.0, 0.0],
+            ]),
+            "Hue" => {
+                let [r, g, b] = [0.212671, 0.715160, 0.072169];
+                let (s, c) = number("Angle", 0.0).to_radians().sin_cos();
+                let mix = 1.0 - c;
+                Self::ColorMatrix([
+                    [
+                        r * (mix - s) + c,
+                        g * (mix - s),
+                        b * mix + (1.0 - b) * s,
+                        0.0,
+                        0.0,
+                    ],
+                    [
+                        r * mix + 0.143 * s,
+                        g * mix + c + 0.14 * s,
+                        b * mix - 0.283 * s,
+                        0.0,
+                        0.0,
+                    ],
+                    [
+                        r * mix - (1.0 - r) * s,
+                        g * (mix + s),
+                        b * (mix + s) + c,
+                        0.0,
+                        0.0,
+                    ],
+                    [0.0, 0.0, 0.0, 1.0, 0.0],
+                ])
+            }
             "Flip" => Self::Flip {
                 horizontal: entry["Horizontally"].as_bool().unwrap_or_default(),
                 vertical: entry["Vertically"].as_bool().unwrap_or_default(),
@@ -149,6 +198,11 @@ impl Effect {
                 Self::Gamma(_) | Self::PhotoBrightnessContrast(_) => pixel[..3]
                     .iter_mut()
                     .for_each(|channel| *channel = lut[usize::from(*channel)]),
+                Self::ColorMatrix(matrix) => {
+                    *pixel = matrix.map(|[red, green, blue, alpha, offset]| {
+                        byte(r * red + g * green + b * blue + a * alpha + 255.0 * offset)
+                    });
+                }
                 Self::Flip { .. } => {}
             }
             if pixel[3] == 0 {
@@ -295,6 +349,28 @@ mod tests {
         assert_eq!(modern.channel_lut()[0], 0);
         assert_eq!(modern.channel_lut()[255], 255);
     }
+    #[test]
+    fn legacy_color_matrices_preserve_column_order_and_normalized_offsets() -> CoreResult<()> {
+        for (name, fields, expected) in [
+            (
+                "MatrixColor",
+                serde_json::json!({"Rr":0,"Rb":1,"Br":1,"Bb":0,"Ao":-0.25}),
+                [200, 150, 100, 191],
+            ),
+            ("Hue", serde_json::json!({"Angle":90}), [200, 122, 186, 255]),
+            ("Polaroid", serde_json::json!({}), [115, 210, 255, 255]),
+        ] {
+            let mut image = RgbaImage {
+                width: 1,
+                height: 1,
+                pixels: vec![100, 150, 200, 255],
+            };
+            Effect::from_legacy(name, &fields)?.apply(&mut image);
+            assert_eq!(image.pixels, expected, "{name}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn legacy_preset_maintains_order_alpha_and_disabled_effects() -> CoreResult<()> {
         let mut image = RgbaImage::from_rgba(2, 1, vec![12, 50, 100, 128, 112, 70, 50, 255])?;

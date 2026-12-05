@@ -1582,10 +1582,13 @@ function Test-LegacyEffectPreset {
     "ImageEffectOnlyRegionCapture":true,
     "ImageEffectPresets":[
       {"Name":"Unselected","Effects":[]},
-      {"Name":"Inverse, vertical flip and crop","Effects":[
+      {"Name":"Inverse, vertical flip, crop and color matrices","Effects":[
         {"$type":"Stohs.ImageEffectsLib.Inverse, Stohs.ImageEffectsLib"},
         {"$type":"Stohs.ImageEffectsLib.Flip, Stohs.ImageEffectsLib","Vertically":true},
-        {"$type":"Stohs.ImageEffectsLib.Crop, Stohs.ImageEffectsLib","Margin":"3, 5, 7, 2"}
+        {"$type":"Stohs.ImageEffectsLib.Crop, Stohs.ImageEffectsLib","Margin":"3, 5, 7, 2"},
+        {"$type":"Stohs.ImageEffectsLib.Hue, Stohs.ImageEffectsLib","Angle":90},
+        {"$type":"Stohs.ImageEffectsLib.Polaroid, Stohs.ImageEffectsLib"},
+        {"$type":"Stohs.ImageEffectsLib.MatrixColor, Stohs.ImageEffectsLib","Rr":0,"Rb":1,"Br":1,"Bb":0}
       ]}
     ]
   }
@@ -1612,8 +1615,8 @@ function Test-LegacyEffectPreset {
             if (-not $new) { throw 'The legacy crop did not produce a new 51x54 image' }
             $top = $result.GetPixel(30, 0)
             $bottom = $result.GetPixel(30, 53)
-            $matched = $top.ToArgb() -eq [Drawing.Color]::FromArgb(104, 56, 122).ToArgb() -and
-                $bottom.ToArgb() -eq [Drawing.Color]::FromArgb(226, 218, 204).ToArgb()
+            $matched = $top.ToArgb() -eq [Drawing.Color]::FromArgb(36, 86, 160).ToArgb() -and
+                $bottom.ToArgb() -eq [Drawing.Color]::FromArgb(255, 255, 255).ToArgb()
             Add-Check 'LegacyEffectPresetCapture' $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Cropped=$($result.Width)x$($result.Height), Top=$top, Bottom=$bottom"
             $result.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
         } finally { if ($result) { $result.Dispose() } }
@@ -1640,8 +1643,10 @@ function Test-LegacyEffectPreset {
             if ($config.DefaultTaskSettings.ImageSettings.SelectedImageEffectPreset -eq 0) { $saved = $config.DefaultTaskSettings.ImageSettings }
             if (-not $saved) { Start-Sleep -Milliseconds 100 }
         }
-        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 3 -and
-            $saved.ImageEffectPresets[1].Effects[2].Margin -eq '3, 5, 7, 2'
+        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 6 -and
+            $saved.ImageEffectPresets[1].Effects[2].Margin -eq '3, 5, 7, 2' -and
+            $saved.ImageEffectPresets[1].Effects[3].Angle -eq 90 -and
+            $saved.ImageEffectPresets[1].Effects[5].Rb -eq 1
         Add-Check 'LegacyEffectPresetSelectionPersists' $(if ($persisted) { 'PASS' } else { 'FAIL' }) "UiSelectedPresetAndPreservedEffects=$persisted"
     } finally {
         $fixture.CloseFixture()
