@@ -11,6 +11,41 @@ use stohs_editor::render::render_flattened;
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
 #[test]
+fn photo_layers_composite_and_adjust_only_the_active_raster() {
+    let mut session = EditorSession::new(solid_image(8, 8, 0, 191, 255));
+    assert!(session.import_photo_layer(solid_image(4, 4, 255, 0, 0), "Top".into()));
+    assert_eq!(
+        &render_flattened(&session).unwrap().pixels[72..76],
+        &[255, 0, 0, 255]
+    );
+    session.apply_photo_adjustment(PhotoAdjustment::Invert);
+    let edited = render_flattened(&session).unwrap();
+    assert_eq!(&edited.pixels[72..76], &[0, 255, 255, 255]);
+    assert_eq!(&edited.pixels[..4], &[0, 191, 255, 255]);
+    assert!(session.undo());
+    assert_eq!(
+        &render_flattened(&session).unwrap().pixels[72..76],
+        &[255, 0, 0, 255]
+    );
+    assert!(session.edit_photo_layers(|project| {
+        project.layers[1].lock_all = true;
+        project.layers[1].visible = false;
+        true
+    }));
+    assert!(!session.can_adjust_photo_layer());
+    session.apply_photo_adjustment(PhotoAdjustment::Invert);
+    assert_eq!(
+        &render_flattened(&session).unwrap().pixels[72..76],
+        &[0, 191, 255, 255]
+    );
+    assert!(session.undo());
+    assert_eq!(
+        &render_flattened(&session).unwrap().pixels[72..76],
+        &[255, 0, 0, 255]
+    );
+}
+
+#[test]
 fn photo_identity_crop_and_undo_preserve_straight_rgba() {
     let original = RgbaImage::from_rgba(2, 1, vec![57, 121, 203, 127, 13, 25, 37, 0]).unwrap();
     let mut session = EditorSession::new(original.clone());

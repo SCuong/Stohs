@@ -8,6 +8,7 @@ use crate::history::{CanvasSnapshot, EditorCommand, EditorHistory};
 use crate::model::{
     Annotation, AnnotationKind, AnnotationStyle, BeautifyConfig, EditorTool, Point2f, Rect2f,
 };
+use crate::photo_project::{PhotoLayer, PhotoProject};
 use crate::{EditorError, EditorResult};
 
 /// The 8 resize handles around a selected annotation.
@@ -83,6 +84,8 @@ impl ResizeHandle {
 pub struct EditorSession {
     base_image: Arc<RgbaImage>,
     original_image: Arc<RgbaImage>,
+    photo_project: Option<Arc<PhotoProject>>,
+    original_photo_project: Option<Arc<PhotoProject>>,
     pub active_tool: EditorTool,
     pub default_style: AnnotationStyle,
     pub annotations: Vec<Annotation>,
@@ -104,6 +107,8 @@ impl EditorSession {
         Self {
             original_image: Arc::clone(&base_image),
             base_image,
+            photo_project: None,
+            original_photo_project: None,
             active_tool: EditorTool::Rectangle,
             default_style: AnnotationStyle::default(),
             annotations: Vec::new(),
@@ -124,10 +129,82 @@ impl EditorSession {
         &self.base_image
     }
 
+    pub fn open_photo_project(&mut self, project: PhotoProject) {
+        let project = Arc::new(project);
+        self.original_photo_project = Some(Arc::clone(&project));
+        self.photo_project = Some(project);
+    }
+
+    pub fn photo_project(&self) -> Option<&PhotoProject> {
+        self.photo_project.as_deref()
+    }
+
+    pub fn select_photo_layer(&mut self, index: usize) {
+        if let Some(project) = &mut self.photo_project
+            && index < project.layers.len()
+            && index != project.active
+        {
+            Arc::make_mut(project).active = index;
+        }
+    }
+
+    pub fn edit_photo_layers(&mut self, apply: impl FnOnce(&mut PhotoProject) -> bool) -> bool {
+        let before = Arc::new(self.snapshot());
+        let active = self.photo_project.get_or_insert_with(|| {
+            Arc::new(PhotoProject::from_image(Arc::clone(&self.base_image)))
+        });
+        if !apply(Arc::make_mut(active)) {
+            self.restore(&before);
+            return false;
+        }
+        let after = Arc::new(self.snapshot());
+        self.history
+            .push(EditorCommand::ReplaceCanvas { before, after });
+        true
+    }
+
+    pub fn import_photo_layer(&mut self, image: RgbaImage, name: String) -> bool {
+        self.edit_photo_layers(|project| {
+            let bytes: usize = project
+                .layers
+                .iter()
+                .map(|layer| layer.image.pixels.len())
+                .sum();
+            if project.layers.len() >= crate::photo_project::MAX_LAYERS
+                || bytes.saturating_add(image.pixels.len()) > stohs_core::image_io::MAX_IMAGE_BYTES
+            {
+                return false;
+            }
+            let mut layer = PhotoLayer::new(name, Arc::new(image));
+            layer.x = (project.width as i32 - layer.image.width as i32) / 2;
+            layer.y = (project.height as i32 - layer.image.height as i32) / 2;
+            project.active += 1;
+            project.layers.insert(project.active, layer);
+            true
+        })
+    }
+
+    pub fn photo_adjustment_image(&self) -> &RgbaImage {
+        self.photo_project
+            .as_ref()
+            .map_or(&self.base_image, |project| {
+                &project.layers[project.active].image
+            })
+    }
+
+    pub fn can_adjust_photo_layer(&self) -> bool {
+        self.photo_project.as_ref().is_none_or(|project| {
+            let layer = &project.layers[project.active];
+            layer.visible && !layer.lock_all && !layer.lock_pixels
+        })
+    }
+
     /// Replace the backing screenshot (used when reusing `RegionCaptureWindow` + `EditorView`).
     pub fn reset_with_image(&mut self, base_image: RgbaImage) {
         self.base_image = Arc::new(base_image);
         self.original_image = Arc::clone(&self.base_image);
+        self.photo_project = None;
+        self.original_photo_project = None;
         self.annotations.clear();
         self.selected_id = None;
         self.crop = None;
@@ -142,6 +219,11 @@ impl EditorSession {
         !self.annotations.is_empty()
             || self.crop.is_some()
             || !Arc::ptr_eq(&self.original_image, &self.base_image)
+            || self.photo_project.as_deref().map(|project| &project.layers)
+                != self
+                    .original_photo_project
+                    .as_deref()
+                    .map(|project| &project.layers)
             || ((self.beautify.enabled || self.initial_beautify.enabled)
                 && self.beautify != self.initial_beautify)
     }
@@ -156,6 +238,22 @@ impl EditorSession {
         &mut self,
         adjustment: stohs_core::image_effects::PhotoAdjustment,
     ) {
+        if !self.can_adjust_photo_layer() {
+            return;
+        }
+        if self.photo_project.is_some() {
+            self.edit_photo_layers(|project| {
+                let layer = &mut project.layers[project.active];
+                let mut output = layer.image.as_ref().clone();
+                adjustment.apply(&mut output);
+                if output == *layer.image {
+                    return false;
+                }
+                layer.image = Arc::new(output);
+                true
+            });
+            return;
+        }
         let mut adjusted = self.base_image.as_ref().clone();
         adjustment.apply(&mut adjusted);
         if adjusted == *self.base_image {
@@ -213,6 +311,9 @@ impl EditorSession {
         image: RgbaImage,
         placement: ImagePlacement,
     ) -> EditorResult<()> {
+        if self.photo_project.is_some() && placement != ImagePlacement::Center {
+            return Err(EditorError::LayeredCanvasOperation);
+        }
         let canvas = self.crop.unwrap_or(PixelRect {
             x: 0,
             y: 0,
@@ -449,6 +550,9 @@ impl EditorSession {
     }
 
     pub fn cut_out(&mut self, axis: CutAxis, start: u32, end: u32) -> EditorResult<()> {
+        if self.photo_project.is_some() {
+            return Err(EditorError::LayeredCanvasOperation);
+        }
         let base = &self.base_image;
         let limit = if axis == CutAxis::Columns {
             base.width
@@ -534,6 +638,7 @@ impl EditorSession {
             annotations: self.annotations.clone(),
             crop: self.crop,
             selected_id: self.selected_id,
+            photo_project: self.photo_project.clone(),
         }
     }
 
@@ -542,6 +647,7 @@ impl EditorSession {
         self.annotations.clone_from(&state.annotations);
         self.crop = state.crop;
         self.selected_id = state.selected_id;
+        self.photo_project.clone_from(&state.photo_project);
     }
 
     pub fn set_beautify(&mut self, cfg: BeautifyConfig) {

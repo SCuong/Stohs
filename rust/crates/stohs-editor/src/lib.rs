@@ -2,6 +2,7 @@
 
 pub mod history;
 pub mod model;
+pub mod photo_project;
 pub mod render;
 pub mod session;
 
@@ -14,6 +15,9 @@ pub enum EditorError {
 
     #[error("Select a strip that leaves part of the canvas intact")]
     InvalidCut,
+
+    #[error("This canvas operation is unavailable while editing an SXPE layer stack.")]
+    LayeredCanvasOperation,
 
     #[error("Invalid crop rectangle: width={width}, height={height}")]
     InvalidCrop { width: i32, height: i32 },

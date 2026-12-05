@@ -19,10 +19,26 @@ use crate::single_instance::to_wide;
 use crate::{Win32Error, Win32Result};
 
 pub fn choose_open_image(owner: HWND) -> Win32Result<Option<PathBuf>> {
+    choose_editor_file(owner, false)
+}
+
+pub fn choose_open_photo(owner: HWND) -> Win32Result<Option<PathBuf>> {
+    choose_editor_file(owner, true)
+}
+
+fn choose_editor_file(owner: HWND, photo: bool) -> Win32Result<Option<PathBuf>> {
     let _com = ComGuard::sta();
     let filters = [COMDLG_FILTERSPEC {
-        pszName: w!("Images"),
-        pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"),
+        pszName: if photo {
+            w!("Images and Photo Editor projects")
+        } else {
+            w!("Images")
+        },
+        pszSpec: if photo {
+            w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.sxpe")
+        } else {
+            w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp")
+        },
     }];
     // SAFETY: This modal runs in the caller's GUI STA, with static UTF-16 filter strings.
     let selected = unsafe {

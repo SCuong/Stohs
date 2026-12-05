@@ -36,13 +36,53 @@ pub fn render_with_photo_preview(
     preview: Option<&PreparedPhotoAdjustment>,
 ) -> EditorResult<RgbaImage> {
     let base = session.base_image();
-    if preview.is_none() && session.annotations.is_empty() && !session.beautify.enabled {
+    let photo = session.photo_project();
+    if preview.is_none()
+        && photo.is_none()
+        && session.annotations.is_empty()
+        && !session.beautify.enabled
+    {
         return match session.crop {
             Some(rect) => Ok(base.crop(rect)?),
             None => Ok(base.clone()),
         };
     }
-    let mut pixmap = rgba_to_pixmap(base, preview)?;
+    let mut pixmap = if let Some(project) = photo {
+        let mut canvas = Pixmap::new(project.width, project.height).ok_or(
+            stohs_core::CoreError::InvalidImage {
+                width: project.width,
+                height: project.height,
+                reason: "failed to allocate photo project canvas",
+            },
+        )?;
+        for (index, layer) in project.layers.iter().enumerate() {
+            if layer.visible
+                && layer.opacity > 0.0
+                && i64::from(layer.x) + i64::from(layer.image.width) > 0
+                && i64::from(layer.y) + i64::from(layer.image.height) > 0
+                && i64::from(layer.x) < i64::from(project.width)
+                && i64::from(layer.y) < i64::from(project.height)
+            {
+                let adjustment = preview.filter(|_| index == project.active);
+                let source = rgba_to_pixmap(&layer.image, adjustment)?;
+                let paint = tiny_skia::PixmapPaint {
+                    opacity: layer.opacity,
+                    ..Default::default()
+                };
+                canvas.draw_pixmap(
+                    layer.x,
+                    layer.y,
+                    source.as_ref(),
+                    &paint,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
+        canvas
+    } else {
+        rgba_to_pixmap(base, preview)?
+    };
 
     // 1. Render annotations in z-order.
     for ann in &session.annotations {

@@ -1729,6 +1729,85 @@ function Test-PhotoEditor {
     }
 }
 
+function Test-PhotoEditorRasterProject {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'PhotoRasterProject')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File (Join-Path $stage 'Portable') | Out-Null
+    $project = Join-Path $stage 'Raster pair.sxpe'
+    $manifest = @{Version=1; Width=64; Height=48; Resolution=144; ActiveLayerIndex=1; Layers=@()}
+    $archive = [IO.Compression.ZipFile]::Open($project, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($layer in @(@{Name='Lower cyan'; W=64; H=48; X=0; Y=0; Color=[Drawing.Color]::DeepSkyBlue},
+                             @{Name='Upper red'; W=16; H=12; X=6; Y=8; Color=[Drawing.Color]::Red})) {
+            $entry = 'layers/{0:0000}.png' -f $manifest.Layers.Count
+            $manifest.Layers += @{Kind='Raster'; Name=$layer.Name; Pixels=$entry; OffsetX=$layer.X; OffsetY=$layer.Y;
+                Visible=$true; Opacity=1; FillOpacity=1; BlendMode='Normal'; Clipped=$false; LockAll=$false;
+                LockTransparency=$false; LockPixels=$false; LockPosition=$false; Background=$false}
+            $image = [Drawing.Bitmap]::new($layer.W, $layer.H)
+            $graphics = [Drawing.Graphics]::FromImage($image)
+            $stream = $archive.CreateEntry($entry).Open()
+            try {
+                $graphics.Clear($layer.Color)
+                $image.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $stream.Dispose(); $graphics.Dispose(); $image.Dispose() }
+        }
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry('document.json').Open())
+        try { $writer.Write(($manifest | ConvertTo-Json -Depth 6)) } finally { $writer.Dispose() }
+    } finally { $archive.Dispose() }
+    $original = (Get-FileHash -LiteralPath $project).Hash
+    $process = Start-Process -FilePath $exe -ArgumentList '-Silent','-NoHotkeys','-PhotoEditor',('"' + $project + '"') -WorkingDirectory $stage -PassThru
+    try {
+        $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Photo editor' -TimeoutMs 10000
+        if (-not $editor) { throw 'SXPE was not opened in Photo Editor' }
+        $before = Read-EditorClipboardImage $editor
+        try {
+            $beforeMatches = $before.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::Red.ToArgb() -and
+                $before.GetPixel(1,1).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
+        } finally { $before.Dispose() }
+        if (-not (Click-OwnedUiaControl $editor 'Layers')) { throw 'Could not open layer controls' }
+        Start-Sleep -Milliseconds 180
+        if (-not (Click-OwnedUiaControl $editor 'Visible')) { throw 'Could not hide the active upper layer' }
+        $hidden = Read-EditorClipboardImage $editor
+        try { $hid = $hidden.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb() }
+        finally { $hidden.Dispose() }
+        if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw 'Layer visibility could not be undone' }
+        if (-not (Click-OwnedUiaControl $editor 'Invert colors')) { throw 'Layer adjustment was unavailable' }
+        $after = Read-EditorClipboardImage $editor
+        try {
+            $isolated = $after.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() -and
+                $after.GetPixel(1,1).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
+            $after.Save((Join-Path $OutDir 'photo-raster-project-preview.png'))
+        } finally { $after.Dispose() }
+        if ((Get-FileHash -LiteralPath $project).Hash -ne $original) { throw 'The source project changed before Save' }
+        if (-not (Click-OwnedUiaControl $editor 'Save')) { throw 'SXPE Save unavailable' }
+        for ($attempt = 0; $attempt -lt 35 -and (Get-FileHash -LiteralPath $project).Hash -eq $original; $attempt++) { Start-Sleep -Milliseconds 100 }
+        $archive = [IO.Compression.ZipFile]::OpenRead($project)
+        try {
+            $reader = [IO.StreamReader]::new($archive.GetEntry('document.json').Open())
+            try { $saved = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            $stream = $archive.GetEntry($saved.Layers[1].Pixels).Open()
+            $top = [Drawing.Bitmap]::new($stream)
+            try { $topPx = $top.GetPixel(0,0).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() }
+            finally { $top.Dispose(); $stream.Dispose() }
+            $kept = $saved.Layers.Count -eq 2 -and $saved.ActiveLayerIndex -eq 1 -and $saved.Resolution -eq 144 -and
+                $saved.Layers[1].Name -eq 'Upper red' -and $saved.Layers[1].OffsetX -eq 6 -and $saved.Layers[1].OffsetY -eq 8 -and $topPx
+        } finally { $archive.Dispose() }
+        Add-Check 'PhotoEditorRasterProject' $(if ($beforeMatches -and $hid -and $isolated -and $kept) {'PASS'} else {'FAIL'}) `
+            "OriginalComposite=$beforeMatches, Visibility=$hid, ActiveLayerOnly=$isolated, PreservedLayerMetadata=$kept"
+        Copy-Item $project (Join-Path $OutDir 'photo-raster-project-after.sxpe')
+        [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+        Start-Sleep -Milliseconds 350
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+            $null = $stop.WaitForExit(3000)
+            if (-not $process.WaitForExit(5000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-LegacyEffectPreset([switch]$CSharp) {
     $name = if ($CSharp) { 'CSharpLegacyEffectPreset' } else { 'LegacyEffectPreset' }
     $profileName = if ($CSharp) { 'Stohs' } else { 'Stohs-Rust' }
@@ -3558,6 +3637,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-PhotoEditor
     } catch {
         Add-Check 'PhotoEditorAdjustmentUndo' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-PhotoEditorRasterProject
+    } catch {
+        Add-Check 'PhotoEditorRasterProject' 'FAIL' $_.Exception.Message
     }
     try {
         Test-LocalizedNavigation

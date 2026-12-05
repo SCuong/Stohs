@@ -8,6 +8,7 @@ use std::sync::Arc;
 use stohs_core::image_io::{PixelRect, RgbaImage};
 
 use crate::model::{Annotation, BeautifyConfig};
+use crate::photo_project::PhotoProject;
 
 #[derive(Debug, Clone)]
 pub enum EditorCommand {
@@ -48,6 +49,7 @@ pub struct CanvasSnapshot {
     pub(crate) annotations: Vec<Annotation>,
     pub(crate) crop: Option<PixelRect>,
     pub(crate) selected_id: Option<u64>,
+    pub(crate) photo_project: Option<Arc<PhotoProject>>,
 }
 
 #[derive(Debug, Default)]

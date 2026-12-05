@@ -1633,10 +1633,12 @@ dependencies = [
  "parley",
  "proptest",
  "serde",
+ "serde_json",
  "skrifa",
  "stohs-core",
  "thiserror",
  "tiny-skia",
+ "zip",
 ]
 
 [[package]]

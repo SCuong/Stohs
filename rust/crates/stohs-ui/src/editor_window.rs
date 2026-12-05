@@ -29,6 +29,8 @@ pub enum EditorAction {
     AutoCopy { image: RgbaImage },
     BrowseImage,
     PasteImage,
+    BrowsePhotoLayer,
+    ExportFlat { image: RgbaImage },
     InsertCursor { kind: CursorStamp, rect: Rect2f },
     InsertSticker { label: String, rect: Rect2f },
 }
@@ -80,6 +82,8 @@ pub struct EditorView {
     pub sticker_draft: String,
     cursor_stamp: CursorStamp,
     photo_tools: bool,
+    photo_layers_open: bool,
+    layer_name_edit: Option<String>,
     photo_adjustment: Option<PhotoAdjustment>,
     photo_preview_enabled: bool,
     photo_adjustment_channel: usize,
@@ -119,6 +123,8 @@ impl EditorView {
             sticker_draft: "🙂".to_string(),
             cursor_stamp: CursorStamp::default(),
             photo_tools: false,
+            photo_layers_open: false,
+            layer_name_edit: None,
             photo_adjustment: None,
             photo_preview_enabled: true,
             photo_adjustment_channel: 0,
@@ -149,13 +155,19 @@ impl EditorView {
     }
 
     fn open_photo_adjustment(&mut self, adjustment: PhotoAdjustment) {
+        if !self.session.can_adjust_photo_layer() {
+            self.set_status_note(
+                "Show and unlock this layer before applying an adjustment.".into(),
+            );
+            return;
+        }
         self.photo_adjustment_channel =
             usize::from(matches!(adjustment, PhotoAdjustment::ColorBalance { .. }));
         self.photo_histogram = matches!(
             adjustment,
             PhotoAdjustment::Levels(_) | PhotoAdjustment::Threshold(_)
         )
-        .then(|| Box::new(photo_histogram(self.session.base_image())));
+        .then(|| Box::new(photo_histogram(self.session.photo_adjustment_image())));
         self.photo_adjustment = Some(adjustment);
         self.photo_preview_enabled = true;
     }
@@ -189,6 +201,17 @@ impl EditorView {
     pub fn insert_overlay(&mut self, image: RgbaImage, rect: Rect2f) {
         self.session.add_image_annotation(image, rect);
         self.mark_dirty();
+    }
+
+    pub fn import_photo_layer(&mut self, image: RgbaImage, name: String) {
+        if self.session.import_photo_layer(image, name) {
+            self.layer_name_edit = None;
+            self.mark_dirty();
+        } else {
+            self.set_status_note(
+                "The combined layer pixel data exceeds the supported limit.".into(),
+            );
+        }
     }
 
     pub fn insert_sticker_outline(&mut self, label: String, rect: Rect2f) {
@@ -382,6 +405,14 @@ impl EditorView {
             }
             if self.photo_tools {
                 ui.horizontal_wrapped(|ui| {
+                    ui.toggle_value(&mut self.photo_layers_open, "Layers");
+                    if self.session.photo_project().is_some()
+                        && ui.button("Export image…").clicked()
+                        && let Some(image) = self.flatten_current()
+                    {
+                        self.pending_actions
+                            .push(EditorAction::ExportFlat { image });
+                    }
                     ui.label("Adjustments");
                     if ui.button("Invert colors").clicked() {
                         self.session.apply_photo_adjustment(PhotoAdjustment::Invert);
@@ -655,6 +686,15 @@ impl EditorView {
                         }
                     });
             });
+
+        if self.photo_layers_open {
+            egui::Panel::right("photo_layers")
+                .default_size(156.0)
+                .resizable(false)
+                .show(ui, |ui| {
+                    self.render_photo_layers(ui);
+                });
+        }
 
         // 4. Central interactive canvas
         egui::CentralPanel::default().show(ui, |ui| {
@@ -1044,6 +1084,111 @@ impl EditorView {
             self.cached_flat = Some(flat);
             self.rendered_revision = self.revision;
             self.rendered_adjustment = preview;
+        }
+    }
+
+    fn render_photo_layers(&mut self, ui: &mut Ui) {
+        ui.heading("Layers");
+        if ui.button("Add image layer…").clicked() {
+            self.pending_actions.push(EditorAction::BrowsePhotoLayer);
+        }
+        ui.separator();
+        let Some(project) = self.session.photo_project() else {
+            ui.label("Background");
+            return;
+        };
+        let mut selected = project.active;
+        ScrollArea::vertical()
+            .max_height((ui.available_height() * 0.40).max(40.0))
+            .show(ui, |ui| {
+                for (index, layer) in project.layers.iter().enumerate().rev() {
+                    if ui
+                        .selectable_label(index == selected, &layer.name)
+                        .clicked()
+                    {
+                        selected = index;
+                    }
+                }
+            });
+        let layer = &project.layers[selected];
+        let mut visible = layer.visible;
+        let mut opacity = (layer.opacity * 100.0).round() as u8;
+        let mut locked = layer.lock_all;
+        if selected != project.active {
+            self.layer_name_edit = None;
+        }
+        let name = self
+            .layer_name_edit
+            .get_or_insert_with(|| layer.name.clone());
+        let response = ui.add(egui::TextEdit::singleline(name).hint_text("Layer name"));
+        let rename = response.lost_focus().then(|| name.trim().to_owned());
+        let can_move_up = selected + 1 < project.layers.len();
+        let can_move_down = selected > 0;
+        let can_delete = project.layers.len() > 1 && !locked;
+        self.session.select_photo_layer(selected);
+        let visibility_changed = ui.checkbox(&mut visible, "Visible").changed();
+        let locked_changed = ui.checkbox(&mut locked, "Lock layer").changed();
+        let alpha = ui.add(egui::Slider::new(&mut opacity, 0..=100).text("Opacity"));
+        let opacity_change = alpha.changed() || alpha.drag_stopped();
+        let (mut movement, mut delete) = (0, false);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(can_move_up, egui::Button::new("Move up"))
+                .clicked()
+            {
+                movement = 1;
+            }
+            if ui
+                .add_enabled(can_move_down, egui::Button::new("Move down"))
+                .clicked()
+            {
+                movement = -1;
+            }
+            delete = ui
+                .add_enabled(can_delete, egui::Button::new("Delete layer"))
+                .clicked();
+        });
+        if (visibility_changed
+            || locked_changed
+            || opacity_change
+            || rename.is_some()
+            || movement != 0
+            || delete)
+            && self.session.edit_photo_layers(|project| {
+                let active = project.active;
+                if delete {
+                    project.layers.remove(active);
+                    project.active = active.saturating_sub(1);
+                    return true;
+                }
+                let layer = &mut project.layers[active];
+                let name_changed = rename
+                    .as_ref()
+                    .is_some_and(|name| !name.is_empty() && name != &layer.name);
+                if let Some(name) = rename.filter(|_| name_changed) {
+                    layer.name = name;
+                }
+                layer.visible = visible;
+                layer.lock_all = locked;
+                if opacity_change {
+                    layer.opacity = f32::from(opacity) / 100.0;
+                }
+                if movement != 0 {
+                    let target = active.saturating_add_signed(movement);
+                    project.layers.swap(active, target);
+                    project.active = target;
+                }
+                visibility_changed
+                    || locked_changed
+                    || opacity_change
+                    || name_changed
+                    || movement != 0
+            })
+        {
+            if delete {
+                self.layer_name_edit = None;
+            }
+            self.mark_dirty();
         }
     }
 

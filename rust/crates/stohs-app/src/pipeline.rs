@@ -97,7 +97,7 @@ pub fn execute_capture_job(
             return PipelineOutcome::default();
         }
         HotkeyType::PhotoEditor => {
-            match stohs_win32::file_dialog::choose_open_image(env.controller_hwnd) {
+            match stohs_win32::file_dialog::choose_open_photo(env.controller_hwnd) {
                 Ok(Some(path)) => open_standalone_editor(
                     EditorSource::PhotoFile(&path),
                     env.controller_hwnd,
@@ -888,16 +888,33 @@ pub fn open_standalone_editor(
     config: &mut ApplicationConfig,
     task_override: Option<&TaskSettings>,
 ) {
-    let selected = match source {
-        EditorSource::File(path) | EditorSource::PhotoFile(path) => {
-            decode_image_file(path).map_err(|err| err.to_string())
+    use stohs_editor::photo_project::PhotoProject;
+    let project = match source {
+        EditorSource::PhotoFile(path) if is_photo_project(path) => match PhotoProject::open(path) {
+            Ok(project) => Some(project),
+            Err(error) => {
+                show_image_open_error(controller_hwnd, &error.to_string());
+                return;
+            }
+        },
+        _ => None,
+    };
+    let selected = if let Some(project) = &project {
+        RgbaImage::new(project.width, project.height).map_err(|error| error.to_string())
+    } else {
+        match source {
+            EditorSource::File(path) | EditorSource::PhotoFile(path) => {
+                decode_image_file(path).map_err(|err| err.to_string())
+            }
+            EditorSource::Clipboard => {
+                stohs_win32::clipboard::read_clipboard_image(controller_hwnd)
+                    .map_err(|err| err.to_string())
+                    .and_then(|img| {
+                        img.ok_or_else(|| "The clipboard does not contain an image.".to_string())
+                    })
+            }
+            EditorSource::Empty => RgbaImage::new(800, 500).map_err(|err| err.to_string()),
         }
-        EditorSource::Clipboard => stohs_win32::clipboard::read_clipboard_image(controller_hwnd)
-            .map_err(|err| err.to_string())
-            .and_then(|img| {
-                img.ok_or_else(|| "The clipboard does not contain an image.".to_string())
-            }),
-        EditorSource::Empty => RgbaImage::new(800, 500).map_err(|err| err.to_string()),
     };
     let base = match selected {
         Ok(img) => img,
@@ -951,6 +968,7 @@ pub fn open_standalone_editor(
                 suggested,
                 settings: &task.image_settings,
                 sandbox: paths.sandbox,
+                project,
             },
             workspace,
         ),
@@ -1109,6 +1127,7 @@ struct EditorFileTarget<'a> {
     suggested: PathBuf,
     settings: &'a TaskSettingsImage,
     sandbox: bool,
+    project: Option<stohs_editor::photo_project::PhotoProject>,
 }
 
 fn run_modal_editor(
@@ -1150,7 +1169,16 @@ fn run_modal_editor(
     match workspace {
         EditorWorkspace::Annotation => {}
         EditorWorkspace::Beautify => shared.borrow_mut().session.enable_initial_beautify(),
-        EditorWorkspace::Photo => shared.borrow_mut().enable_photo_adjustments(),
+        EditorWorkspace::Photo => {
+            let mut view = shared.borrow_mut();
+            view.enable_photo_adjustments();
+            if let Some(project) = file_target
+                .as_mut()
+                .and_then(|target| target.project.take())
+            {
+                view.session.open_photo_project(project);
+            }
+        }
     }
     let win = EguiD3D11Window::create(
         HostWindowOptions {
@@ -1195,6 +1223,41 @@ fn run_modal_editor(
                 EditorAction::ContinueTask { image } => return Some(image),
                 EditorAction::Save { image } => (image, false, false),
                 EditorAction::SaveAs { image } => (image, true, false),
+                EditorAction::ExportFlat { image } => {
+                    if let Some(target) = &file_target {
+                        let status = match save_editor_image(win.hwnd(), &image, target, true) {
+                            Ok(Some(path)) => format!("Exported {}", path.display()),
+                            Ok(None) => "Export cancelled".into(),
+                            Err(error) => format!("Could not export image. {error}"),
+                        };
+                        shared.borrow_mut().set_status_note(status);
+                    }
+                    win.request_repaint();
+                    continue;
+                }
+                EditorAction::BrowsePhotoLayer => {
+                    match stohs_win32::file_dialog::choose_open_image(win.hwnd()) {
+                        Ok(Some(path)) => match decode_image_file(&path) {
+                            Ok(image) => {
+                                let name = path
+                                    .file_stem()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .into_owned();
+                                shared.borrow_mut().import_photo_layer(image, name);
+                            }
+                            Err(error) => shared
+                                .borrow_mut()
+                                .set_status_note(format!("Could not open layer image. {error}")),
+                        },
+                        Ok(None) => {}
+                        Err(error) => shared
+                            .borrow_mut()
+                            .set_status_note(format!("Could not open layer file picker. {error}")),
+                    }
+                    win.request_repaint();
+                    continue;
+                }
                 EditorAction::BrowseImage => {
                     let result = stohs_win32::file_dialog::choose_open_image(win.hwnd())
                         .map_err(|err| err.to_string())
@@ -1274,6 +1337,7 @@ fn run_modal_editor(
                             previous => {
                                 let image = view.flatten_current();
                                 let dirty = match (&image, previous) {
+                                    (_, Some(_)) if view.session.photo_project().is_some() => true,
                                     (Some(image), Some((_, digest))) => {
                                         editor_image_digest(image) != digest
                                     }
@@ -1324,7 +1388,31 @@ fn run_modal_editor(
 
             if let Some(target) = &mut file_target {
                 let revision = shared.borrow().revision();
-                let message = match save_editor_image(win.hwnd(), &image, target, save_as) {
+                let project = {
+                    let view = shared.borrow();
+                    view.session.photo_project().map(|project| {
+                        if !view.session.annotations.is_empty() || view.session.beautify.enabled {
+                            Err("This version cannot preserve annotations or Beautify in SXPE. Use Export image to save a separate flat copy.")
+                        } else {
+                            let mut project = project.clone();
+                            if let Some(crop) = view.session.crop {
+                                project.width = crop.width;
+                                project.height = crop.height;
+                                for layer in &mut project.layers {
+                                    layer.x = layer.x.saturating_sub(crop.x as i32);
+                                    layer.y = layer.y.saturating_sub(crop.y as i32);
+                                }
+                            }
+                            Ok(project)
+                        }
+                    })
+                };
+                let saved = match project {
+                    Some(Ok(project)) => save_editor_project(win.hwnd(), &project, target, save_as),
+                    Some(Err(error)) => Err(error.into()),
+                    None => save_editor_image(win.hwnd(), &image, target, save_as),
+                };
+                let message = match saved {
                     Ok(Some(path)) => {
                         checkpoint = Some((revision, editor_image_digest(&image)));
                         let message = format!("Saved {}", path.display());
@@ -1360,6 +1448,45 @@ fn editor_file_format(path: &Path) -> Option<ImageFormat> {
         "bmp" => Some(ImageFormat::Bmp),
         _ => None,
     }
+}
+
+fn is_photo_project(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("sxpe"))
+}
+
+fn save_editor_project(
+    owner: HWND,
+    project: &stohs_editor::photo_project::PhotoProject,
+    target: &EditorFileTarget<'_>,
+    save_as: bool,
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    if target.sandbox {
+        return Err("Open the editor in a regular session to save to disk.".into());
+    }
+    let existing = target
+        .current
+        .as_deref()
+        .filter(|path| is_photo_project(path));
+    let (path, action) = if let Some(path) = existing.filter(|_| !save_as) {
+        (path.to_owned(), FileExistAction::Overwrite)
+    } else {
+        let suggested = target
+            .current
+            .as_deref()
+            .unwrap_or(&target.suggested)
+            .with_extension("sxpe");
+        let Some(path) = stohs_win32::file_dialog::choose_save_path(owner, &suggested, &["sxpe"])?
+        else {
+            return Ok(None);
+        };
+        (path, FileExistAction::Ask)
+    };
+    if !is_photo_project(&path) {
+        return Err("Choose the SXPE extension to save layers.".into());
+    }
+    Ok(save_image_bytes(owner, &path, &project.encode()?, action)?)
 }
 
 fn save_editor_image(
