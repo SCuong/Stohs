@@ -1467,6 +1467,89 @@ function Test-EditorInsertImage {
             Add-Check 'EditorInsertTransparentPng' $(if ($passed) { 'PASS' } else { 'FAIL' }) "Output=$($result.Width)x$($result.Height), sample=$colored, transparent=$clear"
             $result.Save((Join-Path $OutDir 'editor-file-insert.png'), [Drawing.Imaging.ImageFormat]::Png)
         } finally { $result.Dispose() }
+
+        $hwnd = [IntPtr]$editor.Current.NativeWindowHandle
+        if (-not (Invoke-UiaByName $editor 'Undo')) { throw 'Could not restore the canvas after inserting on the right' }
+        $canvasName = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Image canvas')
+        foreach ($placement in @('Center', 'Below')) {
+            $stream = [IO.MemoryStream]::new([IO.File]::ReadAllBytes($overlay))
+            try {
+                $data = [System.Windows.Forms.DataObject]::new()
+                $data.SetData('PNG', $false, $stream)
+                [System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
+            } finally { $stream.Dispose() }
+            $formats = [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats($false)
+            if ('PNG' -notin $formats -or 'DeviceIndependentBitmap' -in $formats) { throw 'Editor paste fixture is not PNG-only' }
+            [StohsVerifyNative]::SetForegroundWindow($hwnd) | Out-Null
+            $canvas = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $canvasName)
+            if (-not $canvas) { throw 'Could not focus the fixture canvas for paste' }
+            $rect = $canvas.Current.BoundingRectangle
+            if (-not [StohsVerifyNative]::ClickOwned($hwnd, [int]($rect.Left + $rect.Width / 2), [int]($rect.Top + $rect.Height / 2)) -or
+                [StohsVerifyNative]::GetForegroundWindow() -ne $hwnd) {
+                throw 'Editor did not acquire fixture keyboard focus for paste'
+            }
+            [System.Windows.Forms.SendKeys]::SendWait('^v')
+            $placed = $false
+            for ($attempt = 0; $attempt -lt 35 -and -not $placed; $attempt++) {
+                $placed = Click-OwnedUiaControl $editor $placement
+                if (-not $placed) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $placed) {
+                Dump-UiaDescendants $editor (Join-Path $OutDir "editor-paste-$placement-failed.txt")
+                throw "PNG-only clipboard paste did not offer $placement"
+            }
+            $paste = Read-EditorClipboardImage $editor -ExpectPng
+            try {
+                if ($placement -eq 'Center') {
+                    $sample = $paste.GetPixel(28,21)
+                    $same = $paste.Width -eq 64 -and $paste.Height -eq 48 -and
+                        [Math]::Abs([int]$sample.R - 63) -le 1 -and [Math]::Abs([int]$sample.G - 116) -le 1 -and
+                        [Math]::Abs([int]$sample.B - 133) -le 1 -and $sample.A -eq 255
+                } else {
+                    $sample = if ($paste.Height -gt 50) { $paste.GetPixel(2,50) } else { [Drawing.Color]::Empty }
+                    $same = $paste.Width -eq 64 -and $paste.Height -eq 58 -and $sample.A -eq 128 -and
+                        [Math]::Abs([int]$sample.R - 126) -le 2 -and $paste.GetPixel(13,51).A -eq 0
+                }
+                Add-Check "EditorPastePng$placement" $(if ($same) { 'PASS' } else { 'FAIL' }) "Size=$($paste.Width)x$($paste.Height), Pixel=$sample, PNGOnly=True"
+                $paste.Save((Join-Path $OutDir "editor-paste-$placement.png"), [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $paste.Dispose() }
+            if (-not (Invoke-UiaByName $editor 'Undo')) { throw "Undo unavailable after paste $placement" }
+        }
+        if (-not (Invoke-UiaByName $editor 'Cursor (K)')) { throw 'Cursor tool is unavailable' }
+        $canvas = $null
+        for ($attempt = 0; $attempt -lt 25 -and -not $canvas; $attempt++) {
+            $canvas = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $canvasName)
+            if (-not $canvas) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $canvas) { throw 'The editor canvas is unavailable for the cursor fixture' }
+        Start-Sleep -Milliseconds 220
+        $rect = $canvas.Current.BoundingRectangle
+        if (-not [StohsVerifyNative]::ClickOwned($hwnd, [int]($rect.Left + $rect.Width / 2), [int]($rect.Top + $rect.Height / 2))) {
+            throw 'Could not click the fixture canvas'
+        }
+        $cursorImage = Read-EditorClipboardImage $editor -ExpectPng
+        $unedited = [Drawing.Bitmap]::new($source)
+        try {
+            $changes = 0
+            $outside = 0
+            for ($y=0; $y -lt $unedited.Height; $y++) {
+                for ($x=0; $x -lt $unedited.Width; $x++) {
+                    if ($cursorImage.GetPixel($x,$y).ToArgb() -ne $unedited.GetPixel($x,$y).ToArgb()) {
+                        $changes++
+                        if ($x -lt 30 -or $y -lt 22) { $outside++ }
+                    }
+                }
+            }
+            $passed = $cursorImage.Width -eq 64 -and $cursorImage.Height -eq 48 -and $changes -gt 10 -and $outside -eq 0
+            Add-Check 'EditorNativeCursorStamp' $(if ($passed) { 'PASS' } else { 'FAIL' }) "ChangedPixels=$changes, OutsideExpectedArea=$outside"
+            $cursorImage.Save((Join-Path $OutDir 'editor-cursor-stamp.png'), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $unedited.Dispose(); $cursorImage.Dispose() }
+        if (-not (Invoke-UiaByName $editor 'Undo')) { throw 'Undo unavailable after cursor insertion' }
+        [StohsVerifyNative]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        for ($attempt = 0; $attempt -lt 20 -and [StohsVerifyNative]::IsWindowVisible($hwnd); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
     } finally {
         if (-not $process.HasExited) {
             $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
