@@ -152,9 +152,12 @@ impl EditorSession {
         self.initial_beautify = self.beautify.clone();
     }
 
-    pub fn apply_base_image_effect(&mut self, effect: stohs_core::image_effects::Effect) {
+    pub fn apply_photo_adjustment(
+        &mut self,
+        adjustment: stohs_core::image_effects::PhotoAdjustment,
+    ) {
         let mut adjusted = self.base_image.as_ref().clone();
-        effect.apply(&mut adjusted);
+        adjustment.apply(&mut adjusted);
         if adjusted == *self.base_image {
             return;
         }

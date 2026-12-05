@@ -11,6 +11,7 @@ use skrifa::{
     instance::Size,
     outline::{DrawSettings, OutlinePen},
 };
+use stohs_core::image_effects::PreparedPhotoAdjustment;
 use stohs_core::image_io::{MAX_IMAGE_BYTES, MAX_IMAGE_DIM, RgbaImage};
 use tiny_skia::{
     BlendMode, Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder,
@@ -26,16 +27,16 @@ use crate::session::EditorSession;
 /// Render the entire `EditorSession` (annotations -> crop -> optional beautify)
 /// into a deterministic RGBA8888 `RgbaImage`.
 pub fn render_flattened(session: &EditorSession) -> EditorResult<RgbaImage> {
-    render_with_base_lut(session, None)
+    render_with_photo_preview(session, None)
 }
 
 /// Render an optional base-layer adjustment preview without changing the document.
-pub fn render_with_base_lut(
+pub fn render_with_photo_preview(
     session: &EditorSession,
-    lut: Option<&[u8; 256]>,
+    preview: Option<&PreparedPhotoAdjustment>,
 ) -> EditorResult<RgbaImage> {
     let base = session.base_image();
-    let mut pixmap = rgba_to_pixmap(base, lut)?;
+    let mut pixmap = rgba_to_pixmap(base, preview)?;
 
     // 1. Render annotations in z-order.
     for ann in &session.annotations {
@@ -55,7 +56,10 @@ pub fn render_with_base_lut(
     Ok(current)
 }
 
-fn rgba_to_pixmap(img: &RgbaImage, lut: Option<&[u8; 256]>) -> EditorResult<Pixmap> {
+fn rgba_to_pixmap(
+    img: &RgbaImage,
+    preview: Option<&PreparedPhotoAdjustment>,
+) -> EditorResult<Pixmap> {
     let mut pixmap =
         Pixmap::new(img.width, img.height).ok_or(stohs_core::CoreError::InvalidImage {
             width: img.width,
@@ -76,16 +80,14 @@ fn rgba_to_pixmap(img: &RgbaImage, lut: Option<&[u8; 256]>) -> EditorResult<Pixm
             continue;
         }
         *d = *src;
-        if let Some(lut) = lut {
-            for color in &mut d[..3] {
-                *color = lut[usize::from(*color)];
-            }
-        }
         let a = u16::from(d[3]);
         if a != 255 {
             for color in &mut d[..3] {
                 *color = ((u16::from(*color) * a + 127) / 255) as u8;
             }
+        }
+        if let Some(preview) = preview {
+            preview.apply_premultiplied(d);
         }
     }
     Ok(pixmap)

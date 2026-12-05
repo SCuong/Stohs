@@ -1558,6 +1558,47 @@ function Test-PhotoEditor {
                 $output.Dispose()
             }
         }
+        if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw 'Could not restore the fixture after Brightness / Contrast' }
+        $toneCases = @(
+            @{Name='Exposure'; Label='Exposure stops'; Value=1; Expected=[Drawing.Color]::FromArgb(0,255,255)},
+            @{Name='Posterize'; Label='Levels'; Value=4; Expected=[Drawing.Color]::FromArgb(0,170,255)},
+            @{Name='Threshold'; Label='Threshold level'; Value=160; Expected=[Drawing.Color]::Black}
+        )
+        foreach ($case in $toneCases) {
+            $clipboardBefore = Set-SentinelClipboard 23 17
+            if (-not (Click-OwnedUiaControl $editor $case.Name)) { throw "Missing adjustment $($case.Name)" }
+            $label = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, $case.Label)
+            $condition = [System.Windows.Automation.AndCondition]::new($label, $slider)
+            $control = $null
+            for ($attempt = 0; $attempt -lt 30 -and -not $control; $attempt++) {
+                $control = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+                if (-not $control) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $control) { throw "Missing adjustment control $($case.Label)" }
+            $range = $control.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+            $range.SetValue($case.Value)
+            for ($attempt = 0; $attempt -lt 20 -and [Math]::Abs($range.Current.Value - $case.Value) -gt 0.001; $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ([Math]::Abs($range.Current.Value - $case.Value) -gt 0.001) { throw "Could not set $($case.Label)" }
+            [StohsVerifyNative]::SaveWindowPng([IntPtr]$editor.Current.NativeWindowHandle,
+                (Join-Path $OutDir "photo-editor-$($case.Name)-preview.png")) | Out-Null
+            $previewSafe = $clipboardBefore -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
+            if (-not (Click-OwnedUiaControl $editor 'Apply')) { throw "Could not apply $($case.Name)" }
+            $output = Read-EditorClipboardImage $editor
+            try {
+                $pixel = $output.GetPixel(20,16)
+                $output.Save((Join-Path $OutDir "photo-editor-$($case.Name)-output.png"), [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $output.Dispose() }
+            if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw "Could not undo $($case.Name)" }
+            $undone = Read-EditorClipboardImage $editor
+            try { $restored = $undone.GetPixel(20,16).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb() }
+            finally { $undone.Dispose() }
+            $intact = (Get-FileHash -LiteralPath $source).Hash -eq $original
+            $passed = $pixel.ToArgb() -eq $case.Expected.ToArgb() -and $previewSafe -and $restored -and $intact
+            Add-Check "PhotoEditor$($case.Name)" $(if ($passed) { 'PASS' } else { 'FAIL' }) "Pixel=$pixel, Expected=$($case.Expected), Undo=$restored, PreviewClipboardUnchanged=$previewSafe, SourcePreserved=$intact"
+        }
         [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     } finally {
         if (-not $process.HasExited) {

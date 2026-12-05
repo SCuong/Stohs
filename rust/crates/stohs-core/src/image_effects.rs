@@ -6,6 +6,9 @@ use crate::config::TaskSettingsImage;
 use crate::image_io::{PixelRect, RgbaImage};
 use crate::{CoreError, CoreResult};
 
+mod photo;
+pub use photo::{PhotoAdjustment, PhotoBrightnessContrast, PreparedPhotoAdjustment};
+
 pub enum Effect {
     Inverse,
     Alpha {
@@ -19,7 +22,6 @@ pub enum Effect {
     Sepia(f32),
     BlackWhite,
     Gamma(f32),
-    PhotoBrightnessContrast(PhotoBrightnessContrast),
     ColorMatrix([[f32; 5]; 4]),
     ReplaceColor {
         source: Option<[u8; 4]>,
@@ -35,37 +37,6 @@ pub enum Effect {
         horizontal: bool,
         vertical: bool,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct PhotoBrightnessContrast {
-    pub brightness: i16,
-    pub contrast: i16,
-    pub legacy: bool,
-}
-
-impl PhotoBrightnessContrast {
-    /// Lookup table for the GPL C# Photo Editor's brightness/contrast adjustment.
-    pub fn channel_lut(self) -> [u8; 256] {
-        let brightness = f32::from(self.brightness.clamp(-150, 150)) / 150.0;
-        let contrast = f32::from(self.contrast.clamp(-50, 100)) / 100.0;
-        let factor = if contrast >= 0.0 {
-            1.0 / (1.0 - contrast * 0.99).max(0.01)
-        } else {
-            1.0 + contrast
-        };
-        std::array::from_fn(|index| {
-            let pixel = index as f32 / 255.0;
-            let adjusted = if self.legacy {
-                pixel + brightness * 0.5
-            } else if brightness >= 0.0 {
-                1.0 - (1.0 - pixel).powf(1.0 + brightness * 1.5)
-            } else {
-                pixel.powf(1.0 - brightness * 1.5)
-            };
-            (((adjusted - 0.5) * factor + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8
-        })
-    }
 }
 
 impl Effect {
@@ -258,7 +229,6 @@ impl Effect {
                     (255.0 * (i as f64 / 255.0).powf(exponent)).round_ties_even() as u8
                 })
             }
-            Self::PhotoBrightnessContrast(settings) => settings.channel_lut(),
             _ => [0; 256],
         };
         let byte = |value: f32| value.round() as u8;
@@ -291,7 +261,7 @@ impl Effect {
                     ]);
                 }
                 Self::BlackWhite => pixel[..3].fill(byte((r + g + b) * 1.5 - 255.0)),
-                Self::Gamma(_) | Self::PhotoBrightnessContrast(_) => pixel[..3]
+                Self::Gamma(_) => pixel[..3]
                     .iter_mut()
                     .for_each(|channel| *channel = lut[usize::from(*channel)]),
                 Self::ColorMatrix(matrix) => {
@@ -506,22 +476,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn photo_brightness_uses_the_legacy_offset_and_the_modern_curve() {
-        let modern = PhotoBrightnessContrast {
-            brightness: 60,
-            ..Default::default()
-        };
-        let legacy = PhotoBrightnessContrast {
-            legacy: true,
-            ..modern
-        };
-        assert_eq!(PhotoBrightnessContrast::default().channel_lut()[191], 191);
-        assert_eq!(legacy.channel_lut()[191], 242);
-        assert_eq!(modern.channel_lut()[191], 227);
-        assert_eq!(modern.channel_lut()[0], 0);
-        assert_eq!(modern.channel_lut()[255], 255);
-    }
     #[test]
     fn legacy_color_matrices_preserve_column_order_and_normalized_offsets() -> CoreResult<()> {
         for (name, fields, expected) in [

@@ -6,13 +6,13 @@ use egui::{
     Color32, ComboBox, CornerRadius, Key, Modifiers, Pos2, Rect, RichText, ScrollArea, Sense,
     Stroke, TextureHandle, TextureOptions, Ui, Vec2,
 };
-use stohs_core::image_effects::{Effect, PhotoBrightnessContrast};
+use stohs_core::image_effects::{PhotoAdjustment, PhotoBrightnessContrast};
 use stohs_core::image_io::{PixelRect, RgbaImage};
 use stohs_editor::model::{
     AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, EditorTool, Point2f,
     Rect2f, StepType,
 };
-use stohs_editor::render::{render_flattened, render_with_base_lut};
+use stohs_editor::render::{render_flattened, render_with_photo_preview};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
 use crate::theme::{ThemeTokens, primary_button, rgba_to_color_image};
@@ -77,12 +77,12 @@ pub struct EditorView {
     pub sticker_draft: String,
     cursor_stamp: CursorStamp,
     photo_tools: bool,
-    photo_adjustment: Option<PhotoBrightnessContrast>,
+    photo_adjustment: Option<PhotoAdjustment>,
     photo_preview_enabled: bool,
     pending_insert: Option<RgbaImage>,
     revision: u64,
     rendered_revision: u64,
-    rendered_adjustment: Option<PhotoBrightnessContrast>,
+    rendered_adjustment: Option<PhotoAdjustment>,
     cached_flat: Option<RgbaImage>,
     texture: Option<TextureHandle>,
     drag_start_canvas: Option<Point2f>,
@@ -356,28 +356,39 @@ impl EditorView {
                 }
             }
             if self.photo_tools {
-                let effect = ui
-                    .horizontal_wrapped(|ui| {
-                        ui.label("Adjustments");
-                        let invert = ui.button("Invert colors").clicked();
-                        let grayscale = ui.button("Grayscale").clicked();
-                        if ui.button("Brightness / Contrast").clicked() {
-                            self.photo_adjustment = Some(PhotoBrightnessContrast::default());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Adjustments");
+                    if ui.button("Invert colors").clicked() {
+                        self.session.apply_photo_adjustment(PhotoAdjustment::Invert);
+                        self.mark_dirty();
+                    }
+                    if ui.button("Grayscale").clicked() {
+                        self.session
+                            .apply_photo_adjustment(PhotoAdjustment::Desaturate);
+                        self.mark_dirty();
+                    }
+                    for (label, adjustment) in [
+                        (
+                            "Brightness / Contrast",
+                            PhotoAdjustment::BrightnessContrast(PhotoBrightnessContrast::default()),
+                        ),
+                        (
+                            "Exposure",
+                            PhotoAdjustment::Exposure {
+                                stops_hundredths: 0,
+                                offset_ten_thousandths: 0,
+                                gamma_hundredths: 100,
+                            },
+                        ),
+                        ("Posterize", PhotoAdjustment::Posterize(4)),
+                        ("Threshold", PhotoAdjustment::Threshold(128)),
+                    ] {
+                        if ui.button(label).clicked() {
+                            self.photo_adjustment = Some(adjustment);
                             self.photo_preview_enabled = true;
                         }
-                        if invert {
-                            Some(Effect::Inverse)
-                        } else if grayscale {
-                            Some(Effect::Grayscale(1.0))
-                        } else {
-                            None
-                        }
-                    })
-                    .inner;
-                if let Some(effect) = effect {
-                    self.session.apply_base_image_effect(effect);
-                    self.mark_dirty();
-                }
+                    }
+                });
             }
             ui.add_space(4.0);
         });
@@ -678,13 +689,59 @@ impl EditorView {
         }
         if let Some(draft) = &mut self.photo_adjustment {
             let previous = (*draft, self.photo_preview_enabled);
-            let result = egui::Modal::new(egui::Id::unique("photo_brightness_contrast")).show(
-                ui.ctx(),
-                |ui| {
-                    ui.heading("Brightness / Contrast");
-                    ui.add(egui::Slider::new(&mut draft.brightness, -150..=150).text("Brightness"));
-                    ui.add(egui::Slider::new(&mut draft.contrast, -50..=100).text("Contrast"));
-                    ui.checkbox(&mut draft.legacy, "Use legacy");
+            let result =
+                egui::Modal::new(egui::Id::unique("photo_adjustment")).show(ui.ctx(), |ui| {
+                    match draft {
+                        PhotoAdjustment::BrightnessContrast(settings) => {
+                            ui.heading("Brightness / Contrast");
+                            ui.add(
+                                egui::Slider::new(&mut settings.brightness, -150..=150)
+                                    .text("Brightness"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.contrast, -50..=100)
+                                    .text("Contrast"),
+                            );
+                            ui.checkbox(&mut settings.legacy, "Use legacy");
+                        }
+                        PhotoAdjustment::Exposure {
+                            stops_hundredths,
+                            offset_ten_thousandths,
+                            gamma_hundredths,
+                        } => {
+                            ui.heading("Exposure");
+                            let mut stops = f32::from(*stops_hundredths) / 100.0;
+                            let mut offset = f32::from(*offset_ten_thousandths) / 10_000.0;
+                            let mut gamma = f32::from(*gamma_hundredths) / 100.0;
+                            ui.add(
+                                egui::Slider::new(&mut stops, -20.0..=20.0)
+                                    .step_by(0.01)
+                                    .text("Exposure stops"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut offset, -0.5..=0.5)
+                                    .step_by(0.0001)
+                                    .text("Offset"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut gamma, 0.01..=9.99)
+                                    .step_by(0.01)
+                                    .text("Gamma correction"),
+                            );
+                            *stops_hundredths = (stops * 100.0).round() as i16;
+                            *offset_ten_thousandths = (offset * 10_000.0).round() as i16;
+                            *gamma_hundredths = (gamma * 100.0).round() as u16;
+                        }
+                        PhotoAdjustment::Posterize(levels) => {
+                            ui.heading("Posterize");
+                            ui.add(egui::Slider::new(levels, 2..=255).text("Levels"));
+                        }
+                        PhotoAdjustment::Threshold(level) => {
+                            ui.heading("Threshold");
+                            ui.add(egui::Slider::new(level, 1..=255).text("Threshold level"));
+                        }
+                        PhotoAdjustment::Desaturate | PhotoAdjustment::Invert => {}
+                    }
                     ui.checkbox(&mut self.photo_preview_enabled, "Preview");
                     ui.horizontal(|ui| {
                         if ui.button("Cancel").clicked() {
@@ -693,13 +750,11 @@ impl EditorView {
                         ui.button("Apply").clicked()
                     })
                     .inner
-                },
-            );
+                });
             let changed = previous != (*draft, self.photo_preview_enabled);
             if result.inner {
-                let effect = Effect::PhotoBrightnessContrast(*draft);
+                self.session.apply_photo_adjustment(*draft);
                 self.photo_adjustment = None;
-                self.session.apply_base_image_effect(effect);
                 self.mark_dirty();
             } else if result.should_close() {
                 self.photo_adjustment = None;
@@ -718,8 +773,8 @@ impl EditorView {
         {
             return;
         }
-        let lut = preview.map(PhotoBrightnessContrast::channel_lut);
-        if let Ok(flat) = render_with_base_lut(&self.session, lut.as_ref()) {
+        let prepared = preview.map(PhotoAdjustment::prepare);
+        if let Ok(flat) = render_with_photo_preview(&self.session, prepared.as_ref()) {
             let ci = Arc::new(rgba_to_color_image(&flat));
             match self.texture {
                 Some(ref mut tex) => tex.set(ci, TextureOptions::LINEAR),
