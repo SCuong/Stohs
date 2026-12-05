@@ -1089,6 +1089,14 @@ impl EditorView {
 
     fn render_photo_layers(&mut self, ui: &mut Ui) {
         ui.heading("Layers");
+        if ui.button("New layer").clicked() {
+            if self.session.new_photo_layer() {
+                self.layer_name_edit = None;
+                self.mark_dirty();
+            } else {
+                self.set_status_note("The new layer would exceed the supported size.".into());
+            }
+        }
         if ui.button("Add image layer…").clicked() {
             self.pending_actions.push(EditorAction::BrowsePhotoLayer);
         }
@@ -1126,6 +1134,15 @@ impl EditorView {
         let can_move_down = selected > 0;
         let can_delete = project.layers.len() > 1 && !locked;
         self.session.select_photo_layer(selected);
+        if ui.button("Duplicate layer").clicked() {
+            if self.session.duplicate_photo_layer() {
+                self.layer_name_edit = None;
+                self.mark_dirty();
+            } else {
+                self.set_status_note("The duplicate layer would exceed the supported size.".into());
+            }
+            return;
+        }
         let visibility_changed = ui.checkbox(&mut visible, "Visible").changed();
         let locked_changed = ui.checkbox(&mut locked, "Lock layer").changed();
         let alpha = ui.add(egui::Slider::new(&mut opacity, 0..=100).text("Opacity"));
@@ -1446,6 +1463,18 @@ impl EditorView {
             EditorTool::Ellipse => AnnotationKind::Ellipse { rect },
             EditorTool::Line => AnnotationKind::Line { start: a, end: b },
             EditorTool::Arrow => AnnotationKind::Arrow { start: a, end: b },
+            EditorTool::Freehand if self.session.photo_project().is_some() => {
+                let points = std::mem::take(&mut self.freehand_pts);
+                match self.session.paint_photo_layer(&points) {
+                    Ok(true) => self.mark_dirty(),
+                    Ok(false) if !self.session.can_adjust_photo_layer() => {
+                        self.set_status_note("Show and unlock this layer before painting.".into());
+                    }
+                    Ok(false) => {}
+                    Err(error) => self.set_status_note(error.to_string()),
+                }
+                return;
+            }
             EditorTool::Freehand => AnnotationKind::Freehand {
                 points: std::mem::take(&mut self.freehand_pts),
             },

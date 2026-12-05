@@ -1797,6 +1797,32 @@ function Test-PhotoEditorRasterProject {
         Add-Check 'PhotoEditorRasterProject' $(if ($beforeMatches -and $hid -and $isolated -and $kept) {'PASS'} else {'FAIL'}) `
             "OriginalComposite=$beforeMatches, Visibility=$hid, ActiveLayerOnly=$isolated, PreservedLayerMetadata=$kept"
         Copy-Item $project (Join-Path $OutDir 'photo-raster-project-after.sxpe')
+        if (-not (Click-OwnedUiaControl $editor 'New layer') -or -not (Click-OwnedUiaControl $editor 'Freehand (F)') -or
+            -not (Click-OwnedUiaControl $editor 'Stroke color Black')) {
+            throw 'Raster layer brush controls were unavailable'
+        }
+        $canvasName = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Image canvas')
+        $canvas = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $canvasName)
+        if (-not $canvas) { throw 'Raster layer canvas was unavailable' }
+        $bounds = $canvas.Current.BoundingRectangle
+        $x = [int]($bounds.Left + $bounds.Width / 2)
+        $y = [int]($bounds.Top + $bounds.Height / 2)
+        [StohsVerifyNative]::DragRegion(($x-10), $y, ($x+10), $y)
+        $stroked = Read-EditorClipboardImage $editor
+        try {
+            $painted = $stroked.GetPixel(32,24).ToArgb() -eq [Drawing.Color]::Black.ToArgb()
+            $stroked.Save((Join-Path $OutDir 'photo-raster-project-painted.png'))
+        } finally { $stroked.Dispose() }
+        if (-not (Click-OwnedUiaControl $editor 'Duplicate layer') -or -not (Click-OwnedUiaControl $editor 'Undo') -or
+            -not (Click-OwnedUiaControl $editor 'Undo')) { throw 'Could not undo layer duplication and brush stroke' }
+        $undo = Read-EditorClipboardImage $editor
+        try { $undid = $undo.GetPixel(32,24).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb() }
+        finally { $undo.Dispose() }
+        Add-Check 'PhotoEditorRasterBrushUndo' $(if ($painted -and $undid) {'PASS'} else {'FAIL'}) "PaintedOnNewLayer=$painted, UndoRestoredLowerComposite=$undid"
+        if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw 'Could not restore the saved raster layer stack' }
+        if (-not (Click-OwnedUiaControl $editor 'Save')) { throw 'Could not checkpoint the restored raster stack' }
+        Start-Sleep -Milliseconds 250
         [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
         Start-Sleep -Milliseconds 350
     } finally {

@@ -93,6 +93,15 @@ struct LayerEntry {
 }
 
 impl PhotoProject {
+    pub(crate) fn fits_layer_bytes(&self, added: usize, removed: usize) -> bool {
+        let kept: usize = self
+            .layers
+            .iter()
+            .map(|layer| layer.image.pixels.len())
+            .sum();
+        kept.saturating_sub(removed).saturating_add(added) <= MAX_IMAGE_BYTES
+    }
+
     pub fn from_image(image: Arc<RgbaImage>) -> Self {
         Self {
             width: image.width,

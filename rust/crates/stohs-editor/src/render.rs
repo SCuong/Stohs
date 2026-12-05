@@ -20,7 +20,8 @@ use tiny_skia::{
 
 use crate::EditorResult;
 use crate::model::{
-    Annotation, AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, Point2f, Rect2f,
+    Annotation, AnnotationKind, AnnotationStyle, ArrowStyle, BeautifyConfig, BorderStyle,
+    ColorRgba, Point2f, Rect2f,
 };
 use crate::session::EditorSession;
 
@@ -411,6 +412,65 @@ fn draw_arrow_head(
 }
 
 fn draw_freehand(pixmap: &mut Pixmap, ann: &Annotation, points: &[Point2f]) {
+    stroke_freehand(
+        pixmap,
+        points,
+        &ann.style,
+        make_stroke(ann),
+        BlendMode::SourceOver,
+        Transform::identity(),
+    );
+}
+
+pub(crate) fn paint_photo_stroke(
+    layer: &crate::photo_project::PhotoLayer,
+    points: &[Point2f],
+    style: &AnnotationStyle,
+) -> EditorResult<RgbaImage> {
+    let mut pixmap = rgba_to_pixmap(&layer.image, None)?;
+    let blend = if layer.lock_transparency {
+        BlendMode::SourceAtop
+    } else {
+        BlendMode::SourceOver
+    };
+    let stroke = Stroke {
+        width: style.stroke_width.clamp(0.5, 200.0),
+        ..Default::default()
+    };
+    let offset = Transform::from_translate(-(layer.x as f32), -(layer.y as f32));
+    stroke_freehand(&mut pixmap, points, style, stroke, blend, offset);
+    let mut painted = pixmap_to_rgba(&pixmap)?;
+    for ((output, old), new) in painted
+        .pixels
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(layer.image.pixels.as_chunks::<4>().0)
+        .zip(pixmap.data().as_chunks::<4>().0)
+    {
+        if new[3] == old[3]
+            && old[..3]
+                .iter()
+                .zip(&new[..3])
+                .all(|(&straight, &premultiplied)| {
+                    (u16::from(straight) * u16::from(old[3]) + 127) / 255
+                        == u16::from(premultiplied)
+                })
+        {
+            *output = *old;
+        }
+    }
+    Ok(painted)
+}
+
+fn stroke_freehand(
+    pixmap: &mut Pixmap,
+    points: &[Point2f],
+    style: &AnnotationStyle,
+    mut stroke: Stroke,
+    blend: BlendMode,
+    transform: Transform,
+) {
     if points.len() < 2 {
         return;
     }
@@ -423,12 +483,12 @@ fn draw_freehand(pixmap: &mut Pixmap, ann: &Annotation, points: &[Point2f]) {
         return;
     };
     let mut paint = Paint::default();
-    paint.set_color(skia_color(ann.style.stroke_color));
+    paint.set_color(skia_color(style.stroke_color));
     paint.anti_alias = true;
-    let mut stroke = make_stroke(ann);
+    paint.blend_mode = blend;
     stroke.line_cap = tiny_skia::LineCap::Round;
     stroke.line_join = tiny_skia::LineJoin::Round;
-    pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    pixmap.stroke_path(&path, &paint, &stroke, transform, None);
 }
 
 fn draw_highlight(pixmap: &mut Pixmap, ann: &Annotation, rect: Rect2f) {

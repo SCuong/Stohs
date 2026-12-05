@@ -165,13 +165,8 @@ impl EditorSession {
 
     pub fn import_photo_layer(&mut self, image: RgbaImage, name: String) -> bool {
         self.edit_photo_layers(|project| {
-            let bytes: usize = project
-                .layers
-                .iter()
-                .map(|layer| layer.image.pixels.len())
-                .sum();
             if project.layers.len() >= crate::photo_project::MAX_LAYERS
-                || bytes.saturating_add(image.pixels.len()) > stohs_core::image_io::MAX_IMAGE_BYTES
+                || !project.fits_layer_bytes(image.pixels.len(), 0)
             {
                 return false;
             }
@@ -182,6 +177,61 @@ impl EditorSession {
             project.layers.insert(project.active, layer);
             true
         })
+    }
+
+    pub fn new_photo_layer(&mut self) -> bool {
+        self.edit_photo_layers(|project| {
+            let bytes = project.width as usize * project.height as usize * 4;
+            if project.layers.len() >= crate::photo_project::MAX_LAYERS
+                || !project.fits_layer_bytes(bytes, 0)
+            {
+                return false;
+            }
+            let Ok(image) = RgbaImage::new(project.width, project.height) else {
+                return false;
+            };
+            let name = format!("Layer {}", project.layers.len() + 1);
+            project.active += 1;
+            project
+                .layers
+                .insert(project.active, PhotoLayer::new(name, Arc::new(image)));
+            true
+        })
+    }
+
+    pub fn duplicate_photo_layer(&mut self) -> bool {
+        self.edit_photo_layers(|project| {
+            let source = &project.layers[project.active];
+            if project.layers.len() >= crate::photo_project::MAX_LAYERS
+                || !project.fits_layer_bytes(source.image.pixels.len(), 0)
+            {
+                return false;
+            }
+            let mut duplicate = source.clone();
+            duplicate.name = format!("{} copy", source.name);
+            duplicate.background = false;
+            project.active += 1;
+            project.layers.insert(project.active, duplicate);
+            true
+        })
+    }
+
+    pub fn paint_photo_layer(&mut self, points: &[Point2f]) -> EditorResult<bool> {
+        let Some(project) = &self.photo_project else {
+            return Ok(false);
+        };
+        if !self.can_adjust_photo_layer() {
+            return Ok(false);
+        }
+        let layer = &project.layers[project.active];
+        let output = crate::render::paint_photo_stroke(layer, points, &self.default_style)?;
+        if output == *layer.image {
+            return Ok(false);
+        }
+        Ok(self.edit_photo_layers(|project| {
+            project.layers[project.active].image = Arc::new(output);
+            true
+        }))
     }
 
     pub fn photo_adjustment_image(&self) -> &RgbaImage {

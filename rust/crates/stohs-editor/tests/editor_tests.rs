@@ -46,6 +46,27 @@ fn photo_layers_composite_and_adjust_only_the_active_raster() {
 }
 
 #[test]
+fn photo_layer_strokes_and_duplicates_keep_independent_undo() {
+    let mut session = EditorSession::new(solid_image(12, 12, 255, 255, 255));
+    assert!(session.new_photo_layer());
+    session.default_style.stroke_color = ColorRgba::BLACK;
+    session.default_style.stroke_width = 2.0;
+    let stroke = [Point2f::new(2.0, 5.0), Point2f::new(9.0, 5.0)];
+    assert!(session.paint_photo_layer(&stroke).unwrap());
+    let at_stroke = (5 * 12 + 5) * 4;
+    assert_eq!(render_flattened(&session).unwrap().pixels[at_stroke], 0);
+    assert!(session.duplicate_photo_layer());
+    session.apply_photo_adjustment(PhotoAdjustment::Invert);
+    assert_eq!(render_flattened(&session).unwrap().pixels[at_stroke], 255);
+    assert!(session.undo());
+    assert!(session.undo());
+    assert_eq!(session.photo_project().unwrap().layers.len(), 2);
+    assert_eq!(render_flattened(&session).unwrap().pixels[at_stroke], 0);
+    assert!(session.undo());
+    assert_eq!(render_flattened(&session).unwrap().pixels[at_stroke], 255);
+}
+
+#[test]
 fn photo_identity_crop_and_undo_preserve_straight_rgba() {
     let original = RgbaImage::from_rgba(2, 1, vec![57, 121, 203, 127, 13, 25, 37, 0]).unwrap();
     let mut session = EditorSession::new(original.clone());
