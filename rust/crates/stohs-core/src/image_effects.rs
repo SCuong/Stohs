@@ -7,7 +7,10 @@ use crate::image_io::{PixelRect, RgbaImage};
 use crate::{CoreError, CoreResult};
 
 mod photo;
-pub use photo::{PhotoAdjustment, PhotoBrightnessContrast, PreparedPhotoAdjustment};
+pub use photo::{
+    PhotoAdjustment, PhotoBrightnessContrast, PhotoHistogram, PhotoLevels, PreparedPhotoAdjustment,
+    photo_histogram,
+};
 
 pub enum Effect {
     Inverse,

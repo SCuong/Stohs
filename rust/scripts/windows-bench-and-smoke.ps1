@@ -1563,6 +1563,8 @@ function Test-PhotoEditor {
             @{Name='Exposure'; Label='Exposure stops'; Value=1; Expected=[Drawing.Color]::FromArgb(0,255,255)},
             @{Name='Posterize'; Label='Levels'; Value=4; Expected=[Drawing.Color]::FromArgb(0,170,255)},
             @{Name='Threshold'; Label='Threshold level'; Value=160; Expected=[Drawing.Color]::Black}
+            @{Name='Levels'; Label='Input white'; Value=220; Expected=[Drawing.Color]::FromArgb(0,221,255)},
+            @{Name='Vibrance'; Label='Saturation'; Value=-100; Expected=[Drawing.Color]::FromArgb(141,141,141)}
         )
         foreach ($case in $toneCases) {
             $clipboardBefore = Set-SentinelClipboard 23 17

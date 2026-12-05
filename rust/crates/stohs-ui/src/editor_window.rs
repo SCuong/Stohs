@@ -6,7 +6,9 @@ use egui::{
     Color32, ComboBox, CornerRadius, Key, Modifiers, Pos2, Rect, RichText, ScrollArea, Sense,
     Stroke, TextureHandle, TextureOptions, Ui, Vec2,
 };
-use stohs_core::image_effects::{PhotoAdjustment, PhotoBrightnessContrast};
+use stohs_core::image_effects::{
+    PhotoAdjustment, PhotoBrightnessContrast, PhotoHistogram, PhotoLevels, photo_histogram,
+};
 use stohs_core::image_io::{PixelRect, RgbaImage};
 use stohs_editor::model::{
     AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, EditorTool, Point2f,
@@ -79,6 +81,8 @@ pub struct EditorView {
     photo_tools: bool,
     photo_adjustment: Option<PhotoAdjustment>,
     photo_preview_enabled: bool,
+    photo_levels_channel: usize,
+    photo_histogram: Option<Box<PhotoHistogram>>,
     pending_insert: Option<RgbaImage>,
     revision: u64,
     rendered_revision: u64,
@@ -116,6 +120,8 @@ impl EditorView {
             photo_tools: false,
             photo_adjustment: None,
             photo_preview_enabled: true,
+            photo_levels_channel: 0,
+            photo_histogram: None,
             pending_insert: None,
             revision: 1,
             rendered_revision: 0,
@@ -139,6 +145,17 @@ impl EditorView {
 
     pub fn enable_photo_adjustments(&mut self) {
         self.photo_tools = true;
+    }
+
+    fn open_photo_adjustment(&mut self, adjustment: PhotoAdjustment) {
+        self.photo_levels_channel = 0;
+        self.photo_histogram = matches!(
+            adjustment,
+            PhotoAdjustment::Levels(_) | PhotoAdjustment::Threshold(_)
+        )
+        .then(|| Box::new(photo_histogram(self.session.base_image())));
+        self.photo_adjustment = Some(adjustment);
+        self.photo_preview_enabled = true;
     }
 
     pub fn set_tool(&mut self, tool: EditorTool) {
@@ -380,12 +397,22 @@ impl EditorView {
                                 gamma_hundredths: 100,
                             },
                         ),
+                        (
+                            "Levels",
+                            PhotoAdjustment::Levels([PhotoLevels::default(); 4]),
+                        ),
+                        (
+                            "Vibrance",
+                            PhotoAdjustment::Vibrance {
+                                vibrance: 0,
+                                saturation: 0,
+                            },
+                        ),
                         ("Posterize", PhotoAdjustment::Posterize(4)),
                         ("Threshold", PhotoAdjustment::Threshold(128)),
                     ] {
                         if ui.button(label).clicked() {
-                            self.photo_adjustment = Some(adjustment);
-                            self.photo_preview_enabled = true;
+                            self.open_photo_adjustment(adjustment);
                         }
                     }
                 });
@@ -732,12 +759,72 @@ impl EditorView {
                             *offset_ten_thousandths = (offset * 10_000.0).round() as i16;
                             *gamma_hundredths = (gamma * 100.0).round() as u16;
                         }
+                        PhotoAdjustment::Levels(channels) => {
+                            ui.heading("Levels");
+                            let names = ["RGB", "Red", "Green", "Blue"];
+                            ComboBox::new("photo_levels_channel", "Channel")
+                                .selected_text(names[self.photo_levels_channel])
+                                .show_ui(ui, |ui| {
+                                    for (index, name) in names.into_iter().enumerate() {
+                                        ui.selectable_value(
+                                            &mut self.photo_levels_channel,
+                                            index,
+                                            name,
+                                        );
+                                    }
+                                });
+                            if let Some(histograms) = &self.photo_histogram {
+                                draw_photo_histogram(ui, &histograms[self.photo_levels_channel]);
+                                if ui.button("Auto").clicked() {
+                                    for (channel, histogram) in
+                                        channels[1..].iter_mut().zip(&histograms[1..])
+                                    {
+                                        channel.set_auto_input_range(histogram);
+                                    }
+                                }
+                            }
+                            let channel = &mut channels[self.photo_levels_channel];
+                            ui.add(
+                                egui::Slider::new(&mut channel.input_black, 0..=253)
+                                    .text("Input black"),
+                            );
+                            let mut gamma = f32::from(channel.gamma_hundredths) / 100.0;
+                            ui.add(
+                                egui::Slider::new(&mut gamma, 0.1..=9.99)
+                                    .step_by(0.01)
+                                    .text("Gamma"),
+                            );
+                            channel.gamma_hundredths = (gamma * 100.0).round() as u16;
+                            ui.add(
+                                egui::Slider::new(&mut channel.input_white, 2..=255)
+                                    .text("Input white"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut channel.output_black, 0..=255)
+                                    .text("Output black"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut channel.output_white, 0..=255)
+                                    .text("Output white"),
+                            );
+                        }
+                        PhotoAdjustment::Vibrance {
+                            vibrance,
+                            saturation,
+                        } => {
+                            ui.heading("Vibrance");
+                            ui.add(egui::Slider::new(vibrance, -100..=100).text("Vibrance amount"));
+                            ui.add(egui::Slider::new(saturation, -100..=100).text("Saturation"));
+                        }
                         PhotoAdjustment::Posterize(levels) => {
                             ui.heading("Posterize");
                             ui.add(egui::Slider::new(levels, 2..=255).text("Levels"));
                         }
                         PhotoAdjustment::Threshold(level) => {
                             ui.heading("Threshold");
+                            if let Some(histograms) = &self.photo_histogram {
+                                draw_photo_histogram(ui, &histograms[0]);
+                            }
                             ui.add(egui::Slider::new(level, 1..=255).text("Threshold level"));
                         }
                         PhotoAdjustment::Desaturate | PhotoAdjustment::Invert => {}
@@ -758,6 +845,9 @@ impl EditorView {
                 self.mark_dirty();
             } else if result.should_close() {
                 self.photo_adjustment = None;
+            }
+            if self.photo_adjustment.is_none() {
+                self.photo_histogram = None;
             }
             if changed || self.photo_adjustment.is_none() {
                 ui.ctx().request_repaint();
@@ -813,6 +903,29 @@ impl EditorView {
                 return;
             }
         }
+        if self.photo_tools {
+            let levels = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
+            let invert = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
+            let desaturate =
+                egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::U);
+            if ui.input_mut(|i| i.consume_shortcut(&levels)) {
+                self.open_photo_adjustment(PhotoAdjustment::Levels([PhotoLevels::default(); 4]));
+                return;
+            }
+            let adjustment = if ui.input_mut(|i| i.consume_shortcut(&invert)) {
+                Some(PhotoAdjustment::Invert)
+            } else if ui.input_mut(|i| i.consume_shortcut(&desaturate)) {
+                Some(PhotoAdjustment::Desaturate)
+            } else {
+                None
+            };
+            if let Some(adjustment) = adjustment {
+                self.session.apply_photo_adjustment(adjustment);
+                self.mark_dirty();
+                return;
+            }
+        }
+
         let undo_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
         let redo_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
         let dup_sc = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
@@ -1138,4 +1251,24 @@ fn char_to_egui_key(ch: char) -> Option<Key> {
         'W' => Key::W,
         _ => return None,
     })
+}
+
+fn draw_photo_histogram(ui: &mut Ui, counts: &[u32; 256]) {
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width().min(320.0), 80.0),
+        Sense::hover(),
+    );
+    let max = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let stroke = Stroke::new(1.0, ui.visuals().text_color());
+    for (index, count) in counts
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, count)| *count > 0)
+    {
+        let x = rect.left() + rect.width() * index as f32 / 255.0;
+        let height = rect.height() * count as f32 / max;
+        ui.painter()
+            .vline(x, (rect.bottom() - height)..=rect.bottom(), stroke);
+    }
 }

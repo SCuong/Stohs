@@ -33,12 +33,103 @@ impl PhotoBrightnessContrast {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhotoLevels {
+    pub input_black: u8,
+    pub input_white: u8,
+    pub gamma_hundredths: u16,
+    pub output_black: u8,
+    pub output_white: u8,
+}
+
+impl Default for PhotoLevels {
+    fn default() -> Self {
+        Self {
+            input_black: 0,
+            input_white: 255,
+            gamma_hundredths: 100,
+            output_black: 0,
+            output_white: 255,
+        }
+    }
+}
+
+impl PhotoLevels {
+    fn map(self, index: usize) -> f32 {
+        let input_black = f32::from(self.input_black);
+        let output_black = f32::from(self.output_black);
+        let input_range = (f32::from(self.input_white) - input_black).max(1.0);
+        let output_range = f32::from(self.output_white) - output_black;
+        let normalized = ((index as f32 - input_black) / input_range).clamp(0.0, 1.0);
+        let gamma = f32::from(self.gamma_hundredths.max(1)) / 100.0;
+        (output_black + normalized.powf(1.0 / gamma) * output_range) / 255.0
+    }
+
+    pub fn set_auto_input_range(&mut self, histogram: &[u32; 256]) {
+        let total: u32 = histogram.iter().sum();
+        let cutoff = (total as f32 * 0.001) as u32;
+        let mut accumulated = 0;
+        let low = histogram.iter().position(|count| {
+            accumulated += count;
+            accumulated > cutoff
+        });
+        accumulated = 0;
+        let high = histogram.iter().rposition(|count| {
+            accumulated += count;
+            accumulated > cutoff
+        });
+        (self.input_black, self.input_white) = match (low, high) {
+            (Some(low), Some(high)) if low < high => (low as u8, high as u8),
+            _ => (0, 255),
+        };
+    }
+}
+
+pub type PhotoHistogram = [[u32; 256]; 4];
+
+pub fn photo_histogram(image: &RgbaImage) -> PhotoHistogram {
+    let mut result = [[0; 256]; 4];
+    let step =
+        ((f64::from(image.width) * f64::from(image.height) / 1_000_000.0).sqrt() as usize).max(1);
+    if image.width == 0 {
+        return result;
+    }
+    for row in image
+        .pixels
+        .chunks_exact(image.width as usize * 4)
+        .step_by(step)
+    {
+        for pixel in row.as_chunks::<4>().0.iter().step_by(step) {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let alpha = u16::from(pixel[3]);
+            let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(|channel| {
+                f32::from((u16::from(channel) * alpha + 127) / 255) / f32::from(alpha)
+            });
+            for (counts, channel) in result.iter_mut().zip([luminance(r, g, b), r, g, b]) {
+                counts[(channel.clamp(0.0, 1.0) * 255.0) as usize] += 1;
+            }
+        }
+    }
+    result
+}
+
+fn luminance(r: f32, g: f32, b: f32) -> f32 {
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhotoAdjustment {
     BrightnessContrast(PhotoBrightnessContrast),
     Exposure {
         stops_hundredths: i16,
         offset_ten_thousandths: i16,
         gamma_hundredths: u16,
+    },
+    Levels([PhotoLevels; 4]),
+    Vibrance {
+        vibrance: i8,
+        saturation: i8,
     },
     Posterize(u8),
     Threshold(u8),
@@ -48,8 +139,8 @@ pub enum PhotoAdjustment {
 
 impl PhotoAdjustment {
     pub fn prepare(self) -> PreparedPhotoAdjustment {
-        let curve = match self {
-            Self::BrightnessContrast(settings) => settings.channel_curve(),
+        let curves = match self {
+            Self::BrightnessContrast(settings) => [settings.channel_curve(); 3],
             Self::Exposure {
                 stops_hundredths,
                 offset_ten_thousandths,
@@ -58,20 +149,28 @@ impl PhotoAdjustment {
                 let exposure = (f32::from(stops_hundredths) / 100.0).exp2();
                 let offset = f32::from(offset_ten_thousandths) / 10_000.0;
                 let inverse_gamma = 100.0 / f32::from(gamma_hundredths.max(1));
-                std::array::from_fn(|i| {
+                [std::array::from_fn(|i| {
                     let linear = (i as f32 / 255.0).powf(2.2);
                     (linear * exposure + offset)
                         .max(0.0)
                         .powf(1.0 / 2.2)
                         .clamp(0.0, 1.0)
                         .powf(inverse_gamma)
+                }); 3]
+            }
+            Self::Levels([master, red, green, blue]) => {
+                let master: [f32; 256] = std::array::from_fn(|index| master.map(index));
+                [red, green, blue].map(|channel| {
+                    std::array::from_fn(|index| {
+                        master[(channel.map(index) * 255.0).round() as usize]
+                    })
                 })
             }
-            _ => [0.0; 256],
+            _ => [[0.0; 256]; 3],
         };
         PreparedPhotoAdjustment {
             adjustment: self,
-            curve,
+            curves,
         }
     }
 
@@ -96,7 +195,7 @@ impl PhotoAdjustment {
 
 pub struct PreparedPhotoAdjustment {
     adjustment: PhotoAdjustment,
-    curve: [f32; 256],
+    curves: [[f32; 256]; 3],
 }
 
 impl PreparedPhotoAdjustment {
@@ -107,23 +206,38 @@ impl PreparedPhotoAdjustment {
             return;
         }
         let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(|v| (f32::from(v) / alpha).min(1.0));
-        let luminance = || 0.299 * r + 0.587 * g + 0.114 * b;
+        let lightness = || luminance(r, g, b);
         let output = match self.adjustment {
-            PhotoAdjustment::BrightnessContrast(_) | PhotoAdjustment::Exposure { .. } => {
-                [r, g, b].map(|v| self.curve[(v * 255.0).round() as usize])
+            PhotoAdjustment::BrightnessContrast(_)
+            | PhotoAdjustment::Exposure { .. }
+            | PhotoAdjustment::Levels(_) => {
+                let channels = [r, g, b];
+                std::array::from_fn(|i| self.curves[i][(channels[i] * 255.0).round() as usize])
+            }
+            PhotoAdjustment::Vibrance {
+                vibrance,
+                saturation,
+            } => {
+                let spread = r.max(g).max(b) - r.min(g).min(b);
+                let light = lightness();
+                let skin_protection = if r > g && g > b { 0.5 } else { 1.0 };
+                let factor = 1.0
+                    + f32::from(vibrance) / 100.0 * (1.0 - spread) * skin_protection
+                    + f32::from(saturation) / 100.0;
+                [r, g, b].map(|v| light + (v - light) * factor)
             }
             PhotoAdjustment::Posterize(levels) => {
                 let intervals = f32::from(levels.max(2) - 1);
                 [r, g, b].map(|v| (v * intervals).round_ties_even() / intervals)
             }
             PhotoAdjustment::Threshold(level) => {
-                [if luminance() >= f32::from(level) / 255.0 {
+                [if lightness() >= f32::from(level) / 255.0 {
                     1.0
                 } else {
                     0.0
                 }; 3]
             }
-            PhotoAdjustment::Desaturate => [luminance(); 3],
+            PhotoAdjustment::Desaturate => [lightness(); 3],
             PhotoAdjustment::Invert => [1.0 - r, 1.0 - g, 1.0 - b],
         };
         pixel[..3].copy_from_slice(&output.map(|v| (v.clamp(0.0, 1.0) * alpha).round() as u8));
@@ -171,6 +285,48 @@ mod tests {
             adjustment.prepare().apply_premultiplied(&mut actual);
             assert_eq!(actual, pixel, "{adjustment:?}");
         }
+    }
+
+    #[test]
+    fn levels_chain_channel_first_and_vibrance_uses_photo_luminance() {
+        let red = PhotoLevels {
+            output_black: 40,
+            ..Default::default()
+        };
+        let master = PhotoLevels {
+            input_white: 220,
+            ..Default::default()
+        };
+        let mut pixel = [0, 191, 255, 255];
+        PhotoAdjustment::Levels([master, red, PhotoLevels::default(), PhotoLevels::default()])
+            .prepare()
+            .apply_premultiplied(&mut pixel);
+        assert_eq!(pixel, [46, 221, 255, 255]);
+
+        let mut pixel = [0, 191, 255, 255];
+        PhotoAdjustment::Vibrance {
+            vibrance: 0,
+            saturation: -100,
+        }
+        .prepare()
+        .apply_premultiplied(&mut pixel);
+        assert_eq!(pixel, [141, 141, 141, 255]);
+    }
+
+    #[test]
+    fn auto_levels_use_visible_channels_and_handle_a_flat_histogram() {
+        let input = RgbaImage {
+            width: 3,
+            height: 1,
+            pixels: vec![32, 64, 80, 255, 200, 64, 240, 255, 0, 255, 0, 0],
+        };
+        let histograms = photo_histogram(&input);
+        let mut red = PhotoLevels::default();
+        let mut green = PhotoLevels::default();
+        red.set_auto_input_range(&histograms[1]);
+        green.set_auto_input_range(&histograms[2]);
+        assert_eq!((red.input_black, red.input_white), (32, 200));
+        assert_eq!((green.input_black, green.input_white), (0, 255));
     }
 
     #[test]
