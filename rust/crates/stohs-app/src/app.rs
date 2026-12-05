@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use chrono::Local;
 use stohs_core::cli::{CliCommand, CliOptions};
+use stohs_core::config::Size2i;
 use stohs_core::config::{
     AfterCaptureTasks, ApplicationConfig, ApplicationThemeOptions, HotkeyStatus, HotkeyType,
     HotkeysConfig, InputKey, SupportedLanguage,
@@ -388,6 +389,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             height: 640,
             dark_theme: initial_dark,
             hide_on_close: initial_hide_to_tray,
+            min_client_size: Some(Size2i {
+                width: 480,
+                height: 400,
+            }),
         },
         Box::new(MainEguiHost {
             bridge: Rc::clone(&bridge),

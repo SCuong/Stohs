@@ -60,6 +60,7 @@ impl ActiveRecording {
                     height: 240,
                     dark_theme: dark,
                     hide_on_close: false,
+                    ..Default::default()
                 },
                 Box::new(RecordingControls {
                     state: Arc::clone(&state),

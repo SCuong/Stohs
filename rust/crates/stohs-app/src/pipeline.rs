@@ -1064,6 +1064,7 @@ fn run_modal_after_capture(
             height: 480,
             dark_theme,
             hide_on_close: false,
+            ..Default::default()
         },
         Box::new(AcApp(Rc::clone(&shared), dark_theme)),
         move |ctx| apply_stohs_theme(ctx, dark_theme),
@@ -1163,6 +1164,7 @@ fn run_modal_editor(
             height: 660,
             dark_theme,
             hide_on_close: false,
+            ..Default::default()
         },
         Box::new(EdApp(Rc::clone(&shared), dark_theme)),
         move |ctx| apply_stohs_theme(ctx, dark_theme),

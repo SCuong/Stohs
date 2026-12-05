@@ -60,14 +60,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetSystemMetrics,
     GetWindowLongPtrW, GetWindowRect, ICON_BIG, ICON_SMALL, IDC_ARROW, IDC_CROSS, IDC_HAND,
     IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT,
-    IsIconic, IsWindow, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW,
-    RegisterClassW, SM_CXICON, SM_CXSMICON, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-    SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP,
-    WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SETFOCUS, WM_SETICON, WM_SIZE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
-    WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    IsIconic, IsWindow, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MINMAXINFO,
+    PostMessageW, RegisterClassW, SM_CXICON, SM_CXSMICON, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
+    SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE, WM_DPICHANGED,
+    WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SETICON, WM_SIZE,
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCSTR, PCWSTR};
 
@@ -150,6 +150,7 @@ pub struct HostWindowOptions {
     pub height: i32,
     pub dark_theme: bool,
     pub hide_on_close: bool,
+    pub min_client_size: Option<Size2i>,
 }
 
 impl Default for HostWindowOptions {
@@ -160,6 +161,7 @@ impl Default for HostWindowOptions {
             height: 680,
             dark_theme: true,
             hide_on_close: true,
+            min_client_size: None,
         }
     }
 }
@@ -1008,6 +1010,7 @@ struct WindowHostState {
     focused: bool,
     dark_theme: bool,
     hide_on_close: bool,
+    min_client_size: Option<Size2i>,
     closed_flag: Arc<std::sync::atomic::AtomicBool>,
     _icon_big: Option<OwnedIcon>,
     _icon_small: Option<OwnedIcon>,
@@ -1148,6 +1151,7 @@ impl EguiD3D11Window {
             focused: true,
             dark_theme: options.dark_theme,
             hide_on_close: options.hide_on_close,
+            min_client_size: options.min_client_size,
             closed_flag: Arc::clone(&closed_flag),
             _icon_big: icon_big,
             _icon_small: icon_small,
@@ -1188,28 +1192,25 @@ impl EguiD3D11Window {
         let mut width = current.right - current.left;
         let mut height = current.bottom - current.top;
         if let Some(size) = client_size {
-            let scale = monitor.dpi_x as f64 / 96.0;
-            let mut outer = RECT {
-                right: (f64::from(size.width.clamp(320, work.width.max(320))) * scale).round()
-                    as i32,
-                bottom: (f64::from(size.height.clamp(240, work.height.max(240))) * scale).round()
-                    as i32,
-                ..Default::default()
+            // SAFETY: Reads the immutable minimum size from this live host on its GUI thread.
+            let state =
+                unsafe { GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) } as *const WindowHostState;
+            let min_size = unsafe { state.as_ref() }.and_then(|state| state.min_client_size);
+            let min_size = min_size.unwrap_or(Size2i {
+                width: 320,
+                height: 240,
+            });
+            let client = Size2i {
+                width: size
+                    .width
+                    .clamp(min_size.width, work.width.max(min_size.width)),
+                height: size
+                    .height
+                    .clamp(min_size.height, work.height.max(min_size.height)),
             };
-            // SAFETY: Convert client DIPs to an outer physical window rect for this host style.
-            if unsafe {
-                AdjustWindowRectExForDpi(
-                    &mut outer,
-                    WS_OVERLAPPEDWINDOW,
-                    false,
-                    Default::default(),
-                    monitor.dpi_x,
-                )
-            }
-            .is_ok()
-            {
-                width = outer.right - outer.left;
-                height = outer.bottom - outer.top;
+            if let Some(outer) = client_to_outer_size(client, monitor.dpi_x) {
+                width = outer.width;
+                height = outer.height;
             }
         }
         let width = width.clamp(1, work.width);
@@ -1384,6 +1385,30 @@ fn ensure_host_class() -> Win32Result<()> {
     }
 }
 
+fn client_to_outer_size(client: Size2i, dpi: u32) -> Option<Size2i> {
+    let scale = f64::from(dpi) / 96.0;
+    let mut rect = RECT {
+        right: (f64::from(client.width) * scale).round() as i32,
+        bottom: (f64::from(client.height) * scale).round() as i32,
+        ..Default::default()
+    };
+    // SAFETY: Writable RECT for the style used by every host window.
+    unsafe {
+        AdjustWindowRectExForDpi(
+            &mut rect,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            Default::default(),
+            dpi,
+        )
+    }
+    .ok()?;
+    Some(Size2i {
+        width: rect.right - rect.left,
+        height: rect.bottom - rect.top,
+    })
+}
+
 unsafe extern "system" fn host_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -1430,6 +1455,33 @@ unsafe extern "system" fn host_wnd_proc(
             }
         }
         return LRESULT(0);
+    }
+    if msg == WM_GETMINMAXINFO {
+        // SAFETY: Reads an immutable setting owned by this GUI thread.
+        let min_client_size = unsafe { (*sp).min_client_size };
+        if let Some(client) = min_client_size {
+            // SAFETY: Queries this host's DPI and passes a writable RECT for its current bounds.
+            let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+            if let Some(mut minimum) = client_to_outer_size(client, dpi) {
+                let mut bounds = RECT::default();
+                if unsafe { GetWindowRect(hwnd, &mut bounds) }.is_ok()
+                    && let Some(monitor) = monitor_from_point(ScreenPoint::new(
+                        bounds.left + (bounds.right - bounds.left) / 2,
+                        bounds.top + (bounds.bottom - bounds.top) / 2,
+                    ))
+                {
+                    minimum.width = minimum.width.min(monitor.work_area.width);
+                    minimum.height = minimum.height.min(monitor.work_area.height);
+                }
+                // SAFETY: Windows passes the writable tracking limits in lparam for this message.
+                let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
+                info.ptMinTrackSize.x = info.ptMinTrackSize.x.max(minimum.width);
+                info.ptMinTrackSize.y = info.ptMinTrackSize.y.max(minimum.height);
+                return LRESULT(0);
+            }
+        }
+        // SAFETY: Delegates to the OS when this window has no custom minimum.
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
     if msg == WM_DPICHANGED {
         let new_dpi = (wparam.0 & 0xFFFF) as u32;

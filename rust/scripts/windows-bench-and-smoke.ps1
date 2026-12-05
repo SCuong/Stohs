@@ -1983,7 +1983,7 @@ function Test-MainWindowPlacement {
         }
         if ($phase -eq 'Narrow') {
             $settings.MainFormPosition = '90, 75'
-            $settings.MainFormSize = '375, 520'
+            $settings.MainFormSize = '375, 250'
             $settings | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding Ascii
         }
         $process = Start-Process -FilePath $exe -ArgumentList '-NoHotkeys' -WorkingDirectory $stage -PassThru
@@ -2007,7 +2007,7 @@ function Test-MainWindowPlacement {
                     $outer.Left -ge $work.Left -and $outer.Top -ge $work.Top -and
                         $outer.Right -le $work.Right -and $outer.Bottom -le $work.Bottom
                 }
-                'Narrow' { $width -eq 375 -and $height -eq 520 }
+                'Narrow' { $width -eq 480 -and $height -eq 400 }
             }
             Add-Check "MainWindowPlacement$phase" $(if ($matches) { 'PASS' } else { 'FAIL' }) "Origin=$($outer.Left),$($outer.Top), Client=$width x $height DIP, DPI=$dpi, SavedSize=$savedSize"
             if ($phase -eq 'Legacy') {
@@ -2017,7 +2017,14 @@ function Test-MainWindowPlacement {
                 $savedSize = "$([Math]::Round($client.Right * 96 / $dpi)), $([Math]::Round($client.Bottom * 96 / $dpi))"
                 [StohsVerifyNative]::SaveWindowPng($hwnd, (Join-Path $OutDir 'placement-700x520.png')) | Out-Null
             }
-            if ($phase -eq 'Narrow' -and $matches) {
+            if ($phase -eq 'Narrow') {
+                $moved = [StohsVerifyNative]::MoveWindow($hwnd, $outer.Left, $outer.Top, 240, 205, $true)
+                $measured = [StohsVerifyNative]::GetClientRect($hwnd,[ref]$client) -and
+                    [StohsVerifyNative]::GetWindowRect($hwnd,[ref]$outer)
+                $width = [Math]::Round($client.Right * 96 / $dpi)
+                $height = [Math]::Round($client.Bottom * 96 / $dpi)
+                $limited = $moved -and $measured -and $width -eq 480 -and $height -eq 400
+                Add-Check 'MainWindowMinimumResize' $(if ($limited) { 'PASS' } else { 'FAIL' }) "Requested=240x205 pixels, Client=$width x $height DIP, DPI=$dpi"
                 $opened = $false
                 for ($attempt = 0; $attempt -lt 35 -and -not $opened; $attempt++) {
                     $opened = Click-OwnedUiaControl $main 'Application settings'
@@ -2040,7 +2047,7 @@ function Test-MainWindowPlacement {
                     $inside = $navBounds.Height * 96 / $dpi -ge 44 -and
                         $comboBounds.Left -ge $navBounds.Right -and $comboBounds.Right -lt $outer.Right
                 }
-                Add-Check 'NarrowSettingsLayout' $(if ($inside) { 'PASS' } else { 'FAIL' }) "SettingsOpened=$opened, TargetAndFieldInside375Dip=$inside"
+                Add-Check 'NarrowSettingsLayout' $(if ($inside) { 'PASS' } else { 'FAIL' }) "SettingsOpened=$opened, TargetAndFieldInsideMinimumWindow=$inside"
                 Dump-UiaDescendants $main (Join-Path $OutDir 'narrow-settings.txt')
                 [StohsVerifyNative]::SaveWindowPng($hwnd, (Join-Path $OutDir 'narrow-settings.png')) | Out-Null
             }
