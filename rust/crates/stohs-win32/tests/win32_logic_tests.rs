@@ -188,6 +188,21 @@ fn region_interaction_click_drag_escape_and_modifiers() {
 }
 
 #[test]
+fn region_capture_ends_at_release_when_the_last_move_is_coalesced() {
+    let desktop = ScreenRect::new(-2560, -129, 5120, 1569);
+    let mut state = RegionInteractionState::new(desktop, true, false);
+    state.on_pointer_down(ScreenPoint::new(-100, 413), None);
+    state.on_pointer_move(ScreenPoint::new(69, 516), false, false);
+
+    assert_eq!(
+        state.on_pointer_up(ScreenPoint::new(99, 534)),
+        Some(RegionOutcome::Captured {
+            regions: vec![ScreenRect::new(-100, 413, 200, 122)]
+        })
+    );
+}
+
+#[test]
 fn hit_test_enforces_child_hwnd_priority_and_titlebar_uia_guard() {
     let hwnd: isize = 0x1001;
     let top_rect = ScreenRect::new(100, 100, 1125, 878);

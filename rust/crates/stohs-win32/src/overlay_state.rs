@@ -516,6 +516,8 @@ impl RegionInteractionState {
         if !self.dragging {
             return None;
         }
+        // Win32 can deliver button-up before the final mouse-move update.
+        self.on_pointer_move(pt, self.ctrl_held, self.shift_held);
         self.dragging = false;
         let travel = self.press_origin.distance_chebyshev(pt);
 
