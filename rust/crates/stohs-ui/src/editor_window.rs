@@ -692,7 +692,7 @@ impl EditorView {
                 .default_size(156.0)
                 .resizable(false)
                 .show(ui, |ui| {
-                    self.render_photo_layers(ui);
+                    ScrollArea::vertical().show(ui, |ui| self.render_photo_layers(ui));
                 });
         }
 
@@ -1107,7 +1107,7 @@ impl EditorView {
         };
         let mut selected = project.active;
         ScrollArea::vertical()
-            .max_height((ui.available_height() * 0.40).max(40.0))
+            .max_height(ui.spacing().interact_size.y * 4.0)
             .show(ui, |ui| {
                 for (index, layer) in project.layers.iter().enumerate().rev() {
                     if ui

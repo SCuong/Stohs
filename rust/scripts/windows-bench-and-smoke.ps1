@@ -1782,8 +1782,12 @@ function Test-PhotoEditorRasterProject {
             $after.Save((Join-Path $OutDir 'photo-raster-project-preview.png'))
         } finally { $after.Dispose() }
         if ((Get-FileHash -LiteralPath $project).Hash -ne $original) { throw 'The source project changed before Save' }
-        if (-not (Click-OwnedUiaControl $editor 'Save')) { throw 'SXPE Save unavailable' }
+        if (-not (Invoke-UiaByName $editor 'Save')) { throw 'SXPE Save unavailable' }
         for ($attempt = 0; $attempt -lt 35 -and (Get-FileHash -LiteralPath $project).Hash -eq $original; $attempt++) { Start-Sleep -Milliseconds 100 }
+        if ((Get-FileHash -LiteralPath $project).Hash -eq $original) {
+            Dump-UiaDescendants $editor (Join-Path $OutDir 'photo-raster-save-unresolved.txt')
+            throw 'Save did not persist the changed SXPE archive'
+        }
         $archive = [IO.Compression.ZipFile]::OpenRead($project)
         try {
             $reader = [IO.StreamReader]::new($archive.GetEntry('document.json').Open())
@@ -1823,7 +1827,7 @@ function Test-PhotoEditorRasterProject {
         finally { $undo.Dispose() }
         Add-Check 'PhotoEditorRasterBrushUndo' $(if ($painted -and $undid) {'PASS'} else {'FAIL'}) "PaintedOnNewLayer=$painted, UndoRestoredLowerComposite=$undid"
         if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw 'Could not restore the saved raster layer stack' }
-        if (-not (Click-OwnedUiaControl $editor 'Save')) { throw 'Could not checkpoint the restored raster stack' }
+        if (-not (Invoke-UiaByName $editor 'Save')) { throw 'Could not checkpoint the restored raster stack' }
         Start-Sleep -Milliseconds 250
         [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
         Start-Sleep -Milliseconds 350
