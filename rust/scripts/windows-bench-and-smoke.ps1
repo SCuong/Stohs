@@ -3315,10 +3315,12 @@ function Test-RecordingDeviceSettings($Process, [string]$Exe, [string]$Stage, [s
         if (-not $opened) { Start-Sleep -Milliseconds 100 }
     }
     Dump-UiaDescendants $main (Join-Path $OutDir 'recording-audio-settings.txt')
+    Start-Sleep -Milliseconds 200
     if (-not $opened -or -not (Click-OwnedUiaControl $main 'Default output device')) {
         Add-Check 'RecordingDefaultDeviceSelection' 'FAIL' "DeviceComboOpened=$opened, LegacyIdRetained=$retained"
         return
     }
+    Start-Sleep -Milliseconds 200
     if (-not (Click-OwnedUiaControl $main 'Done')) { throw 'The recording device selection could not be saved' }
     $saved = $false
     for ($attempt = 0; $attempt -lt 25 -and -not $saved; $attempt++) {

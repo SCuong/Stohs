@@ -114,7 +114,7 @@ pub fn render_sticker(text: &str, width: f32, height: f32) -> Option<RgbaImage> 
             .ok()?;
     }
 
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         let alpha = u16::from(pixel[3]);
         if alpha != 0 && alpha != 255 {
@@ -135,7 +135,7 @@ mod tests {
         let image = render_sticker("🙂", 80.0, 48.0).unwrap();
         assert_eq!((image.width, image.height), (80, 48));
         assert_eq!(&image.pixels[..4], &[0, 0, 0, 0]);
-        assert!(image.pixels.chunks_exact(4).any(|pixel| {
+        assert!(image.pixels.as_chunks::<4>().0.iter().any(|pixel| {
             pixel[0] > 150
                 && pixel[1] > 95
                 && pixel[0].saturating_sub(pixel[2]) > 30
