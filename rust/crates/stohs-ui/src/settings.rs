@@ -136,7 +136,10 @@ pub fn show_application_settings(
                     if ui
                         .checkbox(
                             &mut config.theme_options.use_system_theme,
-                            "Use system theme",
+                            label(
+                                "ApplicationSettingsWindow_FollowSystemTheme",
+                                "Use system theme",
+                            ),
                         )
                         .changed()
                     {
@@ -147,7 +150,10 @@ pub fn show_application_settings(
                     if ui
                         .add_enabled(
                             !config.theme_options.use_system_theme,
-                            egui::Checkbox::new(&mut dark, "Use dark theme"),
+                            egui::Checkbox::new(
+                                &mut dark,
+                                label("ApplicationSettingsWindow_Dark", "Use dark theme"),
+                            ),
                         )
                         .changed()
                     {
@@ -185,7 +191,13 @@ pub fn show_application_settings(
                     }
 
                     if ui
-                        .checkbox(autostart_enabled, "Run Stohs when Windows starts")
+                        .checkbox(
+                            autostart_enabled,
+                            label(
+                                "ApplicationSettingsForm_cbStartWithWindows_Text",
+                                "Run Stohs when Windows starts",
+                            ),
+                        )
                         .changed()
                     {
                         commands.push(UiCommand::SetAutostart(*autostart_enabled));
@@ -218,7 +230,10 @@ pub fn show_application_settings(
                     );
                     ui.checkbox(
                         &mut config.silent_run,
-                        "Start minimized in background (-silent)",
+                        label(
+                            "ApplicationSettingsWindow_MinimizeToTrayOnStart",
+                            "Start minimized in background (-silent)",
+                        ),
                     );
                     ui.checkbox(
                         &mut config.show_start_screen,

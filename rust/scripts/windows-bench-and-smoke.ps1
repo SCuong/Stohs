@@ -1884,7 +1884,16 @@ function Test-LocalizedNavigation {
             $settingsButton = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $settings)
             if ($settingsButton) { $opened = Click-OwnedUiaControl $main $settingsButton.Current.Name }
             if ($opened) {
-                $names = foreach ($key in @('ApplicationSettingsWindow_General', 'ApplicationSettingsWindow_Paths', 'ApplicationSettingsWindow_ShowTrayIcon')) {
+                $keys = @(
+                    'ApplicationSettingsWindow_General',
+                    'ApplicationSettingsWindow_Paths',
+                    'ApplicationSettingsWindow_ShowTrayIcon',
+                    'ApplicationSettingsWindow_FollowSystemTheme',
+                    'ApplicationSettingsWindow_Dark',
+                    'ApplicationSettingsForm_cbStartWithWindows_Text',
+                    'ApplicationSettingsWindow_MinimizeToTrayOnStart'
+                )
+                $names = foreach ($key in $keys) {
                     $xml.root.data | Where-Object name -eq $key | Select-Object -ExpandProperty value
                 }
                 $conditions = @($names | ForEach-Object {
@@ -1892,13 +1901,13 @@ function Test-LocalizedNavigation {
                 })
                 for ($attempt = 0; $attempt -lt 35 -and -not $matched; $attempt++) {
                     $found = @($conditions | Where-Object { $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $_) })
-                    $matched = $found.Count -eq 3
+                    $matched = $found.Count -eq $keys.Count
                     if (-not $matched) { Start-Sleep -Milliseconds 100 }
                 }
                 Dump-UiaDescendants $main (Join-Path $OutDir "locale-$language-settings.txt")
                 [StohsVerifyNative]::SaveWindowPng([IntPtr]$main.Current.NativeWindowHandle, (Join-Path $OutDir "locale-$language-settings.png")) | Out-Null
             }
-            Add-Check "LocalizedApplicationSettings$language" $(if ($matched) { 'PASS' } else { 'FAIL' }) "Opened=$opened, AllThreeCSharpLabelsPresent=$matched"
+            Add-Check "LocalizedApplicationSettings$language" $(if ($matched) { 'PASS' } else { 'FAIL' }) "Opened=$opened, AllCSharpLabelsPresent=$matched"
         } finally {
             if (-not $process.HasExited) {
                 $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru

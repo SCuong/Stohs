@@ -54,8 +54,12 @@ fn used_key(key: &str) -> bool {
     key.starts_with("MainMenuBuilder_")
         || matches!(
             key,
-            "ApplicationSettingsWindow_Advanced"
+            "ApplicationSettingsForm_cbStartWithWindows_Text"
+                | "ApplicationSettingsWindow_Advanced"
                 | "ApplicationSettingsWindow_AutomaticallyCleanupOldLogFiles"
+                | "ApplicationSettingsWindow_Dark"
+                | "ApplicationSettingsWindow_FollowSystemTheme"
+                | "ApplicationSettingsWindow_MinimizeToTrayOnStart"
                 | "ApplicationSettingsWindow_General"
                 | "ApplicationSettingsWindow_LanguageLabel"
                 | "ApplicationSettingsWindow_Paths"
