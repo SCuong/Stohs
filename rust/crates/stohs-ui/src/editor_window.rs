@@ -742,157 +742,169 @@ impl EditorView {
             let previous = (*draft, self.photo_preview_enabled);
             let result =
                 egui::Modal::new(egui::Id::unique("photo_adjustment")).show(ui.ctx(), |ui| {
-                    match draft {
-                        PhotoAdjustment::BrightnessContrast(settings) => {
-                            ui.heading("Brightness / Contrast");
-                            ui.add(
-                                egui::Slider::new(&mut settings.brightness, -150..=150)
-                                    .text("Brightness"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.contrast, -50..=100)
-                                    .text("Contrast"),
-                            );
-                            ui.checkbox(&mut settings.legacy, "Use legacy");
-                        }
-                        PhotoAdjustment::Exposure {
-                            stops_hundredths,
-                            offset_ten_thousandths,
-                            gamma_hundredths,
-                        } => {
-                            ui.heading("Exposure");
-                            let mut stops = f32::from(*stops_hundredths) / 100.0;
-                            let mut offset = f32::from(*offset_ten_thousandths) / 10_000.0;
-                            let mut gamma = f32::from(*gamma_hundredths) / 100.0;
-                            ui.add(
-                                egui::Slider::new(&mut stops, -20.0..=20.0)
-                                    .step_by(0.01)
-                                    .text("Exposure stops"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut offset, -0.5..=0.5)
-                                    .step_by(0.0001)
-                                    .text("Offset"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut gamma, 0.01..=9.99)
-                                    .step_by(0.01)
-                                    .text("Gamma correction"),
-                            );
-                            *stops_hundredths = (stops * 100.0).round() as i16;
-                            *offset_ten_thousandths = (offset * 10_000.0).round() as i16;
-                            *gamma_hundredths = (gamma * 100.0).round() as u16;
-                        }
-                        PhotoAdjustment::Levels(channels) => {
-                            ui.heading("Levels");
-                            let names = ["RGB", "Red", "Green", "Blue"];
-                            ComboBox::new("photo_adjustment_channel", "Channel")
-                                .selected_text(names[self.photo_adjustment_channel])
-                                .show_ui(ui, |ui| {
-                                    for (index, name) in names.into_iter().enumerate() {
-                                        ui.selectable_value(
-                                            &mut self.photo_adjustment_channel,
-                                            index,
-                                            name,
-                                        );
-                                    }
-                                });
-                            if let Some(histograms) = &self.photo_histogram {
-                                draw_photo_histogram(
-                                    ui,
-                                    &histograms[self.photo_adjustment_channel],
+                    // Keep the preview toggle and action buttons reachable at small window sizes.
+                    let body_height =
+                        ui.ctx().content_rect().height() - ui.spacing().interact_size.y * 4.0;
+                    ScrollArea::vertical()
+                        .max_height(body_height.max(72.0))
+                        .show(ui, |ui| match draft {
+                            PhotoAdjustment::BrightnessContrast(settings) => {
+                                ui.heading("Brightness / Contrast");
+                                ui.add(
+                                    egui::Slider::new(&mut settings.brightness, -150..=150)
+                                        .text("Brightness"),
                                 );
-                                if ui.button("Auto").clicked() {
-                                    for (channel, histogram) in
-                                        channels[1..].iter_mut().zip(&histograms[1..])
-                                    {
-                                        channel.set_auto_input_range(histogram);
+                                ui.add(
+                                    egui::Slider::new(&mut settings.contrast, -50..=100)
+                                        .text("Contrast"),
+                                );
+                                ui.checkbox(&mut settings.legacy, "Use legacy");
+                            }
+                            PhotoAdjustment::Exposure {
+                                stops_hundredths,
+                                offset_ten_thousandths,
+                                gamma_hundredths,
+                            } => {
+                                ui.heading("Exposure");
+                                let mut stops = f32::from(*stops_hundredths) / 100.0;
+                                let mut offset = f32::from(*offset_ten_thousandths) / 10_000.0;
+                                let mut gamma = f32::from(*gamma_hundredths) / 100.0;
+                                ui.add(
+                                    egui::Slider::new(&mut stops, -20.0..=20.0)
+                                        .step_by(0.01)
+                                        .text("Exposure stops"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut offset, -0.5..=0.5)
+                                        .step_by(0.0001)
+                                        .text("Offset"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut gamma, 0.01..=9.99)
+                                        .step_by(0.01)
+                                        .text("Gamma correction"),
+                                );
+                                *stops_hundredths = (stops * 100.0).round() as i16;
+                                *offset_ten_thousandths = (offset * 10_000.0).round() as i16;
+                                *gamma_hundredths = (gamma * 100.0).round() as u16;
+                            }
+                            PhotoAdjustment::Levels(channels) => {
+                                ui.heading("Levels");
+                                let names = ["RGB", "Red", "Green", "Blue"];
+                                ComboBox::new("photo_adjustment_channel", "Channel")
+                                    .selected_text(names[self.photo_adjustment_channel])
+                                    .show_ui(ui, |ui| {
+                                        for (index, name) in names.into_iter().enumerate() {
+                                            ui.selectable_value(
+                                                &mut self.photo_adjustment_channel,
+                                                index,
+                                                name,
+                                            );
+                                        }
+                                    });
+                                if let Some(histograms) = &self.photo_histogram {
+                                    draw_photo_histogram(
+                                        ui,
+                                        &histograms[self.photo_adjustment_channel],
+                                    );
+                                    if ui.button("Auto").clicked() {
+                                        for (channel, histogram) in
+                                            channels[1..].iter_mut().zip(&histograms[1..])
+                                        {
+                                            channel.set_auto_input_range(histogram);
+                                        }
                                     }
                                 }
+                                let channel = &mut channels[self.photo_adjustment_channel];
+                                ui.add(
+                                    egui::Slider::new(&mut channel.input_black, 0..=253)
+                                        .text("Input black"),
+                                );
+                                let mut gamma = f32::from(channel.gamma_hundredths) / 100.0;
+                                ui.add(
+                                    egui::Slider::new(&mut gamma, 0.1..=9.99)
+                                        .step_by(0.01)
+                                        .text("Gamma"),
+                                );
+                                channel.gamma_hundredths = (gamma * 100.0).round() as u16;
+                                ui.add(
+                                    egui::Slider::new(&mut channel.input_white, 2..=255)
+                                        .text("Input white"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut channel.output_black, 0..=255)
+                                        .text("Output black"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut channel.output_white, 0..=255)
+                                        .text("Output white"),
+                                );
                             }
-                            let channel = &mut channels[self.photo_adjustment_channel];
-                            ui.add(
-                                egui::Slider::new(&mut channel.input_black, 0..=253)
-                                    .text("Input black"),
-                            );
-                            let mut gamma = f32::from(channel.gamma_hundredths) / 100.0;
-                            ui.add(
-                                egui::Slider::new(&mut gamma, 0.1..=9.99)
-                                    .step_by(0.01)
-                                    .text("Gamma"),
-                            );
-                            channel.gamma_hundredths = (gamma * 100.0).round() as u16;
-                            ui.add(
-                                egui::Slider::new(&mut channel.input_white, 2..=255)
-                                    .text("Input white"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut channel.output_black, 0..=255)
-                                    .text("Output black"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut channel.output_white, 0..=255)
-                                    .text("Output white"),
-                            );
-                        }
-                        PhotoAdjustment::Vibrance {
-                            vibrance,
-                            saturation,
-                        } => {
-                            ui.heading("Vibrance");
-                            ui.add(egui::Slider::new(vibrance, -100..=100).text("Vibrance amount"));
-                            ui.add(egui::Slider::new(saturation, -100..=100).text("Saturation"));
-                        }
-                        PhotoAdjustment::HueSaturation {
-                            hue,
-                            saturation,
-                            lightness,
-                            colorize,
-                        } => {
-                            ui.heading("Hue / Saturation");
-                            ui.add(egui::Slider::new(hue, -180..=180).text("Hue"));
-                            ui.add(egui::Slider::new(saturation, -100..=100).text("Saturation"));
-                            ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
-                            ui.checkbox(colorize, "Colorize");
-                        }
-                        PhotoAdjustment::ColorBalance {
-                            ranges,
-                            preserve_luminosity,
-                        } => {
-                            ui.heading("Color Balance");
-                            let tones = ["Shadows", "Midtones", "Highlights"];
-                            ComboBox::new("photo_balance_tone", "Tone")
-                                .selected_text(tones[self.photo_adjustment_channel])
-                                .show_ui(ui, |ui| {
-                                    for (index, name) in tones.into_iter().enumerate() {
-                                        ui.selectable_value(
-                                            &mut self.photo_adjustment_channel,
-                                            index,
-                                            name,
-                                        );
-                                    }
-                                });
-                            for (label, value) in ["Cyan / Red", "Magenta / Green", "Yellow / Blue"]
-                                .into_iter()
-                                .zip(&mut ranges[self.photo_adjustment_channel])
-                            {
-                                ui.add(egui::Slider::new(value, -100..=100).text(label));
+                            PhotoAdjustment::Vibrance {
+                                vibrance,
+                                saturation,
+                            } => {
+                                ui.heading("Vibrance");
+                                ui.add(
+                                    egui::Slider::new(vibrance, -100..=100).text("Vibrance amount"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(saturation, -100..=100).text("Saturation"),
+                                );
                             }
-                            ui.checkbox(preserve_luminosity, "Preserve luminosity");
-                        }
-                        PhotoAdjustment::Posterize(levels) => {
-                            ui.heading("Posterize");
-                            ui.add(egui::Slider::new(levels, 2..=255).text("Levels"));
-                        }
-                        PhotoAdjustment::Threshold(level) => {
-                            ui.heading("Threshold");
-                            if let Some(histograms) = &self.photo_histogram {
-                                draw_photo_histogram(ui, &histograms[0]);
+                            PhotoAdjustment::HueSaturation {
+                                hue,
+                                saturation,
+                                lightness,
+                                colorize,
+                            } => {
+                                ui.heading("Hue / Saturation");
+                                ui.add(egui::Slider::new(hue, -180..=180).text("Hue"));
+                                ui.add(
+                                    egui::Slider::new(saturation, -100..=100).text("Saturation"),
+                                );
+                                ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
+                                ui.checkbox(colorize, "Colorize");
                             }
-                            ui.add(egui::Slider::new(level, 1..=255).text("Threshold level"));
-                        }
-                        PhotoAdjustment::Desaturate | PhotoAdjustment::Invert => {}
-                    }
+                            PhotoAdjustment::ColorBalance {
+                                ranges,
+                                preserve_luminosity,
+                            } => {
+                                ui.heading("Color Balance");
+                                let tones = ["Shadows", "Midtones", "Highlights"];
+                                ComboBox::new("photo_balance_tone", "Tone")
+                                    .selected_text(tones[self.photo_adjustment_channel])
+                                    .show_ui(ui, |ui| {
+                                        for (index, name) in tones.into_iter().enumerate() {
+                                            ui.selectable_value(
+                                                &mut self.photo_adjustment_channel,
+                                                index,
+                                                name,
+                                            );
+                                        }
+                                    });
+                                for (label, value) in
+                                    ["Cyan / Red", "Magenta / Green", "Yellow / Blue"]
+                                        .into_iter()
+                                        .zip(&mut ranges[self.photo_adjustment_channel])
+                                {
+                                    ui.add(egui::Slider::new(value, -100..=100).text(label));
+                                }
+                                ui.checkbox(preserve_luminosity, "Preserve luminosity");
+                            }
+                            PhotoAdjustment::Posterize(levels) => {
+                                ui.heading("Posterize");
+                                ui.add(egui::Slider::new(levels, 2..=255).text("Levels"));
+                            }
+                            PhotoAdjustment::Threshold(level) => {
+                                ui.heading("Threshold");
+                                if let Some(histograms) = &self.photo_histogram {
+                                    draw_photo_histogram(ui, &histograms[0]);
+                                }
+                                ui.add(egui::Slider::new(level, 1..=255).text("Threshold level"));
+                            }
+                            PhotoAdjustment::Desaturate | PhotoAdjustment::Invert => {}
+                        });
                     ui.checkbox(&mut self.photo_preview_enabled, "Preview");
                     ui.horizontal(|ui| {
                         if ui.button("Cancel").clicked() {

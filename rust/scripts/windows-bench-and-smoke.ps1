@@ -1687,7 +1687,33 @@ function Test-PhotoEditor {
             $passed = $pixel.ToArgb() -eq $case.Expected.ToArgb() -and $previewSafe -and $restored -and $intact
             Add-Check "PhotoEditor$tag" $(if ($passed) { 'PASS' } else { 'FAIL' }) "Pixel=$pixel, Expected=$($case.Expected), Undo=$restored, PreviewClipboardUnchanged=$previewSafe, SourcePreserved=$intact"
         }
-        [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        $hwnd = [IntPtr]$editor.Current.NativeWindowHandle
+        $outer = New-Object StohsVerifyNative+RECT
+        $client = New-Object StohsVerifyNative+RECT
+        if (-not [StohsVerifyNative]::GetWindowRect($hwnd, [ref]$outer) -or
+            -not [StohsVerifyNative]::GetClientRect($hwnd, [ref]$client)) { throw 'Editor geometry unavailable' }
+        $dpi = [StohsVerifyNative]::GetDpiForWindow($hwnd)
+        $width = [int](490 * $dpi / 96) + $outer.Right - $outer.Left - $client.Right
+        $height = [int](410 * $dpi / 96) + $outer.Bottom - $outer.Top - $client.Bottom
+        if (-not [StohsVerifyNative]::MoveWindow($hwnd, $outer.Left, $outer.Top, $width, $height, $true)) {
+            throw 'Could not resize the editor fixture'
+        }
+        Start-Sleep -Milliseconds 250
+        if (-not (Click-OwnedUiaControl $editor 'Levels')) { throw 'Levels is unavailable at a small window size' }
+        $applyName = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Apply')
+        $apply = $null
+        for ($attempt = 0; $attempt -lt 20 -and -not $apply; $attempt++) {
+            $apply = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $applyName)
+            if (-not $apply) { Start-Sleep -Milliseconds 100 }
+        }
+        [StohsVerifyNative]::SaveWindowPng($hwnd, (Join-Path $OutDir 'photo-editor-levels-compact.png')) | Out-Null
+        $measured = [StohsVerifyNative]::GetWindowRect($hwnd, [ref]$outer)
+        $contained = $measured -and $apply -and -not $apply.Current.IsOffscreen -and
+            $apply.Current.BoundingRectangle.Bottom -lt $outer.Bottom
+        $applied = $contained -and (Click-OwnedUiaControl $editor 'Apply')
+        Add-Check 'PhotoEditorLevelsCompact' $(if ($applied) { 'PASS' } else { 'FAIL' }) "Dpi=$dpi, ApplyFullyVisible=$contained, Clicked=$applied"
+        [StohsVerifyNative]::PostMessage($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     } finally {
         if (-not $process.HasExited) {
             $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
