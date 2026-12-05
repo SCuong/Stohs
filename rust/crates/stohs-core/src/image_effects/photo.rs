@@ -189,6 +189,20 @@ pub enum PhotoAdjustment {
         ranges: [[i8; 3]; 3],
         preserve_luminosity: bool,
     },
+    BlackAndWhite {
+        weights: [i16; 6],
+        tint: bool,
+        color: [u8; 3],
+    },
+    PhotoFilter {
+        color: [u8; 3],
+        density: u8,
+        preserve_luminosity: bool,
+    },
+    ChannelMixer {
+        channels: [[i16; 4]; 3],
+        monochrome: bool,
+    },
     Posterize(u8),
     Threshold(u8),
     Desaturate,
@@ -196,6 +210,12 @@ pub enum PhotoAdjustment {
 }
 
 impl PhotoAdjustment {
+    pub const BLACK_AND_WHITE: Self = Self::BlackAndWhite {
+        weights: [40, 60, 40, 60, 20, 80],
+        tint: false,
+        color: [128; 3],
+    };
+
     pub fn prepare(self) -> PreparedPhotoAdjustment {
         let curves = match self {
             Self::BrightnessContrast(settings) => [settings.channel_curve(); 3],
@@ -342,6 +362,64 @@ impl PreparedPhotoAdjustment {
                 };
                 [red, green, blue].map(|v| v + correction)
             }
+            PhotoAdjustment::BlackAndWhite {
+                weights,
+                tint,
+                color,
+            } => {
+                let (hue, saturation, _) = rgb_to_hsl(r, g, b);
+                let gray = if saturation < 0.001 {
+                    lightness()
+                } else {
+                    let sector = hue / 60.0;
+                    let index = sector as usize % 6;
+                    let fraction = sector.fract();
+                    let weight = (f32::from(weights[index]) * (1.0 - fraction)
+                        + f32::from(weights[(index + 1) % 6]) * fraction)
+                        / 100.0;
+                    let min = r.min(g).min(b);
+                    (min + (r.max(g).max(b) - min) * weight).clamp(0.0, 1.0)
+                };
+                if tint {
+                    let [red, green, blue] = color.map(|channel| f32::from(channel) / 255.0);
+                    let (hue, saturation, _) = rgb_to_hsl(red, green, blue);
+                    hsl_to_rgb(hue, saturation, gray)
+                } else {
+                    [gray; 3]
+                }
+            }
+            PhotoAdjustment::PhotoFilter {
+                color,
+                density,
+                preserve_luminosity,
+            } => {
+                let input = [r, g, b];
+                let density = f32::from(density) / 100.0;
+                let [red, green, blue] = std::array::from_fn(|index| {
+                    let value = input[index];
+                    let color = f32::from(color[index]) / 255.0;
+                    (value
+                        + (value * color * 2.0 - value) * density * 0.5
+                        + (color - value) * density * 0.25)
+                        .clamp(0.0, 1.0)
+                });
+                let correction = if preserve_luminosity {
+                    lightness() - luminance(red, green, blue)
+                } else {
+                    0.0
+                };
+                [red, green, blue].map(|channel| channel + correction)
+            }
+            PhotoAdjustment::ChannelMixer {
+                channels,
+                monochrome,
+            } => channels.map(|channel| {
+                let [red, green, blue, constant] = if monochrome { channels[0] } else { channel };
+                r * (f32::from(red) / 100.0)
+                    + g * (f32::from(green) / 100.0)
+                    + b * (f32::from(blue) / 100.0)
+                    + f32::from(constant) / 100.0
+            }),
             PhotoAdjustment::Posterize(levels) => {
                 let intervals = f32::from(levels.max(2) - 1);
                 [r, g, b].map(|v| (v * intervals).round_ties_even() / intervals)
@@ -501,5 +579,43 @@ mod tests {
             .prepare()
             .apply_premultiplied(&mut preview);
         assert_eq!(preview, [42, 42, 85, 127]);
+    }
+}
+#[test]
+fn channel_adjustments_match_csharp_opaque_and_translucent_pixels() {
+    let cases = [
+        (
+            PhotoAdjustment::BLACK_AND_WHITE,
+            [127, 127, 127, 255, 110, 110, 110, 127],
+        ),
+        (
+            PhotoAdjustment::PhotoFilter {
+                color: [0xec, 0x8a, 0],
+                density: 50,
+                preserve_luminosity: true,
+            },
+            [33, 192, 163, 255, 86, 120, 122, 127],
+        ),
+        (
+            PhotoAdjustment::ChannelMixer {
+                channels: [[0, 0, 50, 0], [0, 100, 0, 0], [0, 0, 100, 0]],
+                monochrome: false,
+            },
+            [128, 191, 255, 255, 102, 121, 203, 127],
+        ),
+    ];
+    for (adjustment, expected) in cases {
+        let mut image = RgbaImage {
+            width: 2,
+            height: 1,
+            pixels: vec![0, 191, 255, 255, 57, 121, 203, 127],
+        };
+        adjustment.apply(&mut image);
+        for (actual, expected) in image.pixels.into_iter().zip(expected) {
+            assert!(
+                actual.abs_diff(expected) <= 1,
+                "{adjustment:?}: {actual} vs {expected}"
+            );
+        }
     }
 }

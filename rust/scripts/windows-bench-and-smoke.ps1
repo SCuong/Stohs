@@ -1649,27 +1649,33 @@ function Test-PhotoEditor {
             @{Name='Levels'; Label='Input white'; Value=220; Expected=[Drawing.Color]::FromArgb(0,221,255)},
             @{Name='Vibrance'; Label='Saturation'; Value=-100; Expected=[Drawing.Color]::FromArgb(141,141,141)},
             @{Name='Hue / Saturation'; FileTag='hue-saturation'; Label='Hue'; Value=90; Expected=[Drawing.Color]::FromArgb(192,0,255)},
-            @{Name='Color Balance'; FileTag='color-balance'; Label='Cyan / Red'; Value=50; Expected=[Drawing.Color]::FromArgb(36,176,240)}
+            @{Name='Color Balance'; FileTag='color-balance'; Label='Cyan / Red'; Value=50; Expected=[Drawing.Color]::FromArgb(36,176,240)},
+            @{Name='Black & White'; FileTag='black-and-white'; Label='Blues'; Value=40; Expected=[Drawing.Color]::FromArgb(140,140,140)},
+            @{Name='Photo Filter'; FileTag='photo-filter'; Label='Density'; Value=50; Expected=[Drawing.Color]::FromArgb(33,192,163)},
+            @{Name='Channel Mixer'; FileTag='channel-mixer'; Sliders=[ordered]@{'Red contribution'=0; 'Blue contribution'=50}; Expected=[Drawing.Color]::FromArgb(128,191,255)}
         )
         foreach ($case in $toneCases) {
             $tag = if ($case.FileTag) { $case.FileTag } else { $case.Name }
             $clipboardBefore = Set-SentinelClipboard 23 17
             if (-not (Click-OwnedUiaControl $editor $case.Name)) { throw "Missing adjustment $($case.Name)" }
-            $label = [System.Windows.Automation.PropertyCondition]::new(
-                [System.Windows.Automation.AutomationElement]::NameProperty, $case.Label)
-            $condition = [System.Windows.Automation.AndCondition]::new($label, $slider)
-            $control = $null
-            for ($attempt = 0; $attempt -lt 30 -and -not $control; $attempt++) {
-                $control = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-                if (-not $control) { Start-Sleep -Milliseconds 100 }
+            $sliders = if ($case.Sliders) { $case.Sliders } else { @{ $case.Label = $case.Value } }
+            foreach ($setting in $sliders.GetEnumerator()) {
+                $label = [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::NameProperty, $setting.Key)
+                $condition = [System.Windows.Automation.AndCondition]::new($label, $slider)
+                $control = $null
+                for ($attempt = 0; $attempt -lt 30 -and -not $control; $attempt++) {
+                    $control = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+                    if (-not $control) { Start-Sleep -Milliseconds 100 }
+                }
+                if (-not $control) { throw "Missing adjustment control $($setting.Key)" }
+                $range = $control.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+                $range.SetValue($setting.Value)
+                for ($attempt = 0; $attempt -lt 20 -and [Math]::Abs($range.Current.Value - $setting.Value) -gt 0.001; $attempt++) {
+                    Start-Sleep -Milliseconds 100
+                }
+                if ([Math]::Abs($range.Current.Value - $setting.Value) -gt 0.001) { throw "Could not set $($setting.Key)" }
             }
-            if (-not $control) { throw "Missing adjustment control $($case.Label)" }
-            $range = $control.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
-            $range.SetValue($case.Value)
-            for ($attempt = 0; $attempt -lt 20 -and [Math]::Abs($range.Current.Value - $case.Value) -gt 0.001; $attempt++) {
-                Start-Sleep -Milliseconds 100
-            }
-            if ([Math]::Abs($range.Current.Value - $case.Value) -gt 0.001) { throw "Could not set $($case.Label)" }
             [StohsVerifyNative]::SaveWindowPng([IntPtr]$editor.Current.NativeWindowHandle,
                 (Join-Path $OutDir "photo-editor-$tag-preview.png")) | Out-Null
             $previewSafe = $clipboardBefore -eq [StohsVerifyNative]::GetClipboardSequenceNumber()

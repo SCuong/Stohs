@@ -432,6 +432,22 @@ impl EditorView {
                                 preserve_luminosity: true,
                             },
                         ),
+                        ("Black & White", PhotoAdjustment::BLACK_AND_WHITE),
+                        (
+                            "Photo Filter",
+                            PhotoAdjustment::PhotoFilter {
+                                color: [0xec, 0x8a, 0],
+                                density: 25,
+                                preserve_luminosity: true,
+                            },
+                        ),
+                        (
+                            "Channel Mixer",
+                            PhotoAdjustment::ChannelMixer {
+                                channels: [[100, 0, 0, 0], [0, 100, 0, 0], [0, 0, 100, 0]],
+                                monochrome: false,
+                            },
+                        ),
                         ("Posterize", PhotoAdjustment::Posterize(4)),
                         ("Threshold", PhotoAdjustment::Threshold(128)),
                     ] {
@@ -892,6 +908,82 @@ impl EditorView {
                                 }
                                 ui.checkbox(preserve_luminosity, "Preserve luminosity");
                             }
+                            PhotoAdjustment::BlackAndWhite {
+                                weights,
+                                tint,
+                                color,
+                            } => {
+                                ui.heading("Black & White");
+                                for (name, weight) in
+                                    ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]
+                                        .into_iter()
+                                        .zip(weights)
+                                {
+                                    ui.add(egui::Slider::new(weight, -200..=300).text(name));
+                                }
+                                ui.checkbox(tint, "Tint");
+                                ui.add_enabled_ui(*tint, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let label = ui.label("Tint color");
+                                        ui.color_edit_button_srgb(color).labelled_by(label.id);
+                                    });
+                                });
+                            }
+                            PhotoAdjustment::PhotoFilter {
+                                color,
+                                density,
+                                preserve_luminosity,
+                            } => {
+                                ui.heading("Photo Filter");
+                                ui.horizontal(|ui| {
+                                    let label = ui.label("Filter color");
+                                    ui.color_edit_button_srgb(color).labelled_by(label.id);
+                                });
+                                ui.add(egui::Slider::new(density, 1..=100).text("Density"));
+                                ui.checkbox(preserve_luminosity, "Preserve luminosity");
+                            }
+                            PhotoAdjustment::ChannelMixer {
+                                channels,
+                                monochrome,
+                            } => {
+                                ui.heading("Channel Mixer");
+                                ui.checkbox(monochrome, "Monochrome");
+                                let names = ["Red", "Green", "Blue"];
+                                let index = if *monochrome {
+                                    0
+                                } else {
+                                    self.photo_adjustment_channel
+                                };
+                                ui.add_enabled_ui(!*monochrome, |ui| {
+                                    ComboBox::new("photo_mixer_channel", "Output channel")
+                                        .selected_text(names[index])
+                                        .show_ui(ui, |ui| {
+                                            for (index, name) in names.into_iter().enumerate() {
+                                                ui.selectable_value(
+                                                    &mut self.photo_adjustment_channel,
+                                                    index,
+                                                    name,
+                                                );
+                                            }
+                                        });
+                                });
+                                let index = if *monochrome {
+                                    0
+                                } else {
+                                    self.photo_adjustment_channel
+                                };
+                                for (name, value) in [
+                                    "Red contribution",
+                                    "Green contribution",
+                                    "Blue contribution",
+                                    "Constant",
+                                ]
+                                .into_iter()
+                                .zip(&mut channels[index])
+                                {
+                                    ui.add(egui::Slider::new(value, -200..=200).text(name));
+                                }
+                            }
                             PhotoAdjustment::Posterize(levels) => {
                                 ui.heading("Posterize");
                                 ui.add(egui::Slider::new(levels, 2..=255).text("Levels"));
@@ -982,10 +1074,18 @@ impl EditorView {
         if self.photo_tools {
             let levels = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
             let invert = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
+            let black_and_white = egui::KeyboardShortcut::new(
+                Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT,
+                Key::B,
+            );
             let desaturate =
                 egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::U);
             if ui.input_mut(|i| i.consume_shortcut(&levels)) {
                 self.open_photo_adjustment(PhotoAdjustment::Levels([PhotoLevels::default(); 4]));
+                return;
+            }
+            if ui.input_mut(|i| i.consume_shortcut(&black_and_white)) {
+                self.open_photo_adjustment(PhotoAdjustment::BLACK_AND_WHITE);
                 return;
             }
             let adjustment = if ui.input_mut(|i| i.consume_shortcut(&invert)) {
