@@ -81,7 +81,7 @@ pub struct EditorView {
     photo_tools: bool,
     photo_adjustment: Option<PhotoAdjustment>,
     photo_preview_enabled: bool,
-    photo_levels_channel: usize,
+    photo_adjustment_channel: usize,
     photo_histogram: Option<Box<PhotoHistogram>>,
     pending_insert: Option<RgbaImage>,
     revision: u64,
@@ -120,7 +120,7 @@ impl EditorView {
             photo_tools: false,
             photo_adjustment: None,
             photo_preview_enabled: true,
-            photo_levels_channel: 0,
+            photo_adjustment_channel: 0,
             photo_histogram: None,
             pending_insert: None,
             revision: 1,
@@ -148,7 +148,8 @@ impl EditorView {
     }
 
     fn open_photo_adjustment(&mut self, adjustment: PhotoAdjustment) {
-        self.photo_levels_channel = 0;
+        self.photo_adjustment_channel =
+            usize::from(matches!(adjustment, PhotoAdjustment::ColorBalance { .. }));
         self.photo_histogram = matches!(
             adjustment,
             PhotoAdjustment::Levels(_) | PhotoAdjustment::Threshold(_)
@@ -406,6 +407,22 @@ impl EditorView {
                             PhotoAdjustment::Vibrance {
                                 vibrance: 0,
                                 saturation: 0,
+                            },
+                        ),
+                        (
+                            "Hue / Saturation",
+                            PhotoAdjustment::HueSaturation {
+                                hue: 0,
+                                saturation: 0,
+                                lightness: 0,
+                                colorize: false,
+                            },
+                        ),
+                        (
+                            "Color Balance",
+                            PhotoAdjustment::ColorBalance {
+                                ranges: [[0; 3]; 3],
+                                preserve_luminosity: true,
                             },
                         ),
                         ("Posterize", PhotoAdjustment::Posterize(4)),
@@ -762,19 +779,22 @@ impl EditorView {
                         PhotoAdjustment::Levels(channels) => {
                             ui.heading("Levels");
                             let names = ["RGB", "Red", "Green", "Blue"];
-                            ComboBox::new("photo_levels_channel", "Channel")
-                                .selected_text(names[self.photo_levels_channel])
+                            ComboBox::new("photo_adjustment_channel", "Channel")
+                                .selected_text(names[self.photo_adjustment_channel])
                                 .show_ui(ui, |ui| {
                                     for (index, name) in names.into_iter().enumerate() {
                                         ui.selectable_value(
-                                            &mut self.photo_levels_channel,
+                                            &mut self.photo_adjustment_channel,
                                             index,
                                             name,
                                         );
                                     }
                                 });
                             if let Some(histograms) = &self.photo_histogram {
-                                draw_photo_histogram(ui, &histograms[self.photo_levels_channel]);
+                                draw_photo_histogram(
+                                    ui,
+                                    &histograms[self.photo_adjustment_channel],
+                                );
                                 if ui.button("Auto").clicked() {
                                     for (channel, histogram) in
                                         channels[1..].iter_mut().zip(&histograms[1..])
@@ -783,7 +803,7 @@ impl EditorView {
                                     }
                                 }
                             }
-                            let channel = &mut channels[self.photo_levels_channel];
+                            let channel = &mut channels[self.photo_adjustment_channel];
                             ui.add(
                                 egui::Slider::new(&mut channel.input_black, 0..=253)
                                     .text("Input black"),
@@ -815,6 +835,43 @@ impl EditorView {
                             ui.heading("Vibrance");
                             ui.add(egui::Slider::new(vibrance, -100..=100).text("Vibrance amount"));
                             ui.add(egui::Slider::new(saturation, -100..=100).text("Saturation"));
+                        }
+                        PhotoAdjustment::HueSaturation {
+                            hue,
+                            saturation,
+                            lightness,
+                            colorize,
+                        } => {
+                            ui.heading("Hue / Saturation");
+                            ui.add(egui::Slider::new(hue, -180..=180).text("Hue"));
+                            ui.add(egui::Slider::new(saturation, -100..=100).text("Saturation"));
+                            ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
+                            ui.checkbox(colorize, "Colorize");
+                        }
+                        PhotoAdjustment::ColorBalance {
+                            ranges,
+                            preserve_luminosity,
+                        } => {
+                            ui.heading("Color Balance");
+                            let tones = ["Shadows", "Midtones", "Highlights"];
+                            ComboBox::new("photo_balance_tone", "Tone")
+                                .selected_text(tones[self.photo_adjustment_channel])
+                                .show_ui(ui, |ui| {
+                                    for (index, name) in tones.into_iter().enumerate() {
+                                        ui.selectable_value(
+                                            &mut self.photo_adjustment_channel,
+                                            index,
+                                            name,
+                                        );
+                                    }
+                                });
+                            for (label, value) in ["Cyan / Red", "Magenta / Green", "Yellow / Blue"]
+                                .into_iter()
+                                .zip(&mut ranges[self.photo_adjustment_channel])
+                            {
+                                ui.add(egui::Slider::new(value, -100..=100).text(label));
+                            }
+                            ui.checkbox(preserve_luminosity, "Preserve luminosity");
                         }
                         PhotoAdjustment::Posterize(levels) => {
                             ui.heading("Posterize");

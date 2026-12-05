@@ -1516,7 +1516,7 @@ function Test-EditorInsertImage {
             } finally { $paste.Dispose() }
             if (-not (Invoke-UiaByName $editor 'Undo')) { throw "Undo unavailable after paste $placement" }
         }
-        if (-not (Invoke-UiaByName $editor 'Cursor (K)')) { throw 'Cursor tool is unavailable' }
+        if (-not (Click-OwnedUiaControl $editor 'Cursor (K)')) { throw 'Cursor tool is unavailable' }
         $canvas = $null
         for ($attempt = 0; $attempt -lt 25 -and -not $canvas; $attempt++) {
             $canvas = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $canvasName)
@@ -1647,9 +1647,12 @@ function Test-PhotoEditor {
             @{Name='Posterize'; Label='Levels'; Value=4; Expected=[Drawing.Color]::FromArgb(0,170,255)},
             @{Name='Threshold'; Label='Threshold level'; Value=160; Expected=[Drawing.Color]::Black}
             @{Name='Levels'; Label='Input white'; Value=220; Expected=[Drawing.Color]::FromArgb(0,221,255)},
-            @{Name='Vibrance'; Label='Saturation'; Value=-100; Expected=[Drawing.Color]::FromArgb(141,141,141)}
+            @{Name='Vibrance'; Label='Saturation'; Value=-100; Expected=[Drawing.Color]::FromArgb(141,141,141)},
+            @{Name='Hue / Saturation'; FileTag='hue-saturation'; Label='Hue'; Value=90; Expected=[Drawing.Color]::FromArgb(192,0,255)},
+            @{Name='Color Balance'; FileTag='color-balance'; Label='Cyan / Red'; Value=50; Expected=[Drawing.Color]::FromArgb(36,176,240)}
         )
         foreach ($case in $toneCases) {
+            $tag = if ($case.FileTag) { $case.FileTag } else { $case.Name }
             $clipboardBefore = Set-SentinelClipboard 23 17
             if (-not (Click-OwnedUiaControl $editor $case.Name)) { throw "Missing adjustment $($case.Name)" }
             $label = [System.Windows.Automation.PropertyCondition]::new(
@@ -1668,13 +1671,13 @@ function Test-PhotoEditor {
             }
             if ([Math]::Abs($range.Current.Value - $case.Value) -gt 0.001) { throw "Could not set $($case.Label)" }
             [StohsVerifyNative]::SaveWindowPng([IntPtr]$editor.Current.NativeWindowHandle,
-                (Join-Path $OutDir "photo-editor-$($case.Name)-preview.png")) | Out-Null
+                (Join-Path $OutDir "photo-editor-$tag-preview.png")) | Out-Null
             $previewSafe = $clipboardBefore -eq [StohsVerifyNative]::GetClipboardSequenceNumber()
             if (-not (Click-OwnedUiaControl $editor 'Apply')) { throw "Could not apply $($case.Name)" }
             $output = Read-EditorClipboardImage $editor
             try {
                 $pixel = $output.GetPixel(20,16)
-                $output.Save((Join-Path $OutDir "photo-editor-$($case.Name)-output.png"), [Drawing.Imaging.ImageFormat]::Png)
+                $output.Save((Join-Path $OutDir "photo-editor-$tag-output.png"), [Drawing.Imaging.ImageFormat]::Png)
             } finally { $output.Dispose() }
             if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw "Could not undo $($case.Name)" }
             $undone = Read-EditorClipboardImage $editor
@@ -1682,7 +1685,7 @@ function Test-PhotoEditor {
             finally { $undone.Dispose() }
             $intact = (Get-FileHash -LiteralPath $source).Hash -eq $original
             $passed = $pixel.ToArgb() -eq $case.Expected.ToArgb() -and $previewSafe -and $restored -and $intact
-            Add-Check "PhotoEditor$($case.Name)" $(if ($passed) { 'PASS' } else { 'FAIL' }) "Pixel=$pixel, Expected=$($case.Expected), Undo=$restored, PreviewClipboardUnchanged=$previewSafe, SourcePreserved=$intact"
+            Add-Check "PhotoEditor$tag" $(if ($passed) { 'PASS' } else { 'FAIL' }) "Pixel=$pixel, Expected=$($case.Expected), Undo=$restored, PreviewClipboardUnchanged=$previewSafe, SourcePreserved=$intact"
         }
         [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     } finally {

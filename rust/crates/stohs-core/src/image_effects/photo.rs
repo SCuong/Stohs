@@ -118,6 +118,54 @@ fn luminance(r: f32, g: f32, b: f32) -> f32 {
     0.299 * r + 0.587 * g + 0.114 * b
 }
 
+fn rgb_to_hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let light = (max + min) / 2.0;
+    let spread = max - min;
+    if spread < 1e-6 {
+        return (0.0, 0.0, light);
+    }
+    let saturation = if light > 0.5 {
+        spread / (2.0 - max - min)
+    } else {
+        spread / (max + min)
+    };
+    let hue = if max == r {
+        (g - b) / spread + if g < b { 6.0 } else { 0.0 }
+    } else if max == g {
+        (b - r) / spread + 2.0
+    } else {
+        (r - g) / spread + 4.0
+    };
+    (hue * 60.0, saturation, light)
+}
+
+fn hsl_to_rgb(hue: f32, saturation: f32, light: f32) -> [f32; 3] {
+    if saturation <= 0.0 {
+        return [light; 3];
+    }
+    let hue = ((hue % 360.0 + 360.0) % 360.0) / 360.0;
+    let q = if light < 0.5 {
+        light * (1.0 + saturation)
+    } else {
+        light + saturation - light * saturation
+    };
+    let p = 2.0 * light - q;
+    [hue + 1.0 / 3.0, hue, hue - 1.0 / 3.0].map(|t| {
+        let t = t.rem_euclid(1.0);
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhotoAdjustment {
     BrightnessContrast(PhotoBrightnessContrast),
@@ -130,6 +178,16 @@ pub enum PhotoAdjustment {
     Vibrance {
         vibrance: i8,
         saturation: i8,
+    },
+    HueSaturation {
+        hue: i16,
+        saturation: i8,
+        lightness: i8,
+        colorize: bool,
+    },
+    ColorBalance {
+        ranges: [[i8; 3]; 3],
+        preserve_luminosity: bool,
     },
     Posterize(u8),
     Threshold(u8),
@@ -226,6 +284,60 @@ impl PreparedPhotoAdjustment {
                     + f32::from(saturation) / 100.0;
                 [r, g, b].map(|v| light + (v - light) * factor)
             }
+            PhotoAdjustment::HueSaturation {
+                hue,
+                saturation,
+                lightness,
+                colorize,
+            } => {
+                let hue = f32::from(hue);
+                let saturation = f32::from(saturation) / 100.0;
+                let lightness = f32::from(lightness) / 100.0;
+                let (source_hue, source_saturation, light) = rgb_to_hsl(r, g, b);
+                let light = if lightness >= 0.0 {
+                    light + (1.0 - light) * lightness
+                } else {
+                    light * (1.0 + lightness)
+                };
+                if colorize {
+                    hsl_to_rgb(
+                        if hue < 0.0 { hue + 360.0 } else { hue },
+                        (0.25 + saturation * 0.75).clamp(0.0, 1.0),
+                        light,
+                    )
+                } else {
+                    let sat = if saturation >= 0.0 {
+                        source_saturation
+                            + (1.0 - source_saturation) * saturation * source_saturation * 2.0
+                    } else {
+                        source_saturation * (1.0 + saturation)
+                    };
+                    hsl_to_rgb(source_hue + hue, sat.clamp(0.0, 1.0), light)
+                }
+            }
+            PhotoAdjustment::ColorBalance {
+                ranges,
+                preserve_luminosity,
+            } => {
+                let light = lightness();
+                let shadows = (1.0 - light * 3.0).clamp(0.0, 1.0);
+                let highlights = ((light - 0.66) * 3.0).clamp(0.0, 1.0);
+                let midtones = 1.0 - shadows - highlights;
+                let input = [r, g, b];
+                let [red, green, blue] = std::array::from_fn(|i| {
+                    let delta = (f32::from(ranges[0][i]) / 100.0 * shadows
+                        + f32::from(ranges[1][i]) / 100.0 * midtones
+                        + f32::from(ranges[2][i]) / 100.0 * highlights)
+                        * 0.4;
+                    (input[i] + delta).clamp(0.0, 1.0)
+                });
+                let correction = if preserve_luminosity {
+                    light - luminance(red, green, blue)
+                } else {
+                    0.0
+                };
+                [red, green, blue].map(|v| v + correction)
+            }
             PhotoAdjustment::Posterize(levels) => {
                 let intervals = f32::from(levels.max(2) - 1);
                 [r, g, b].map(|v| (v * intervals).round_ties_even() / intervals)
@@ -311,6 +423,48 @@ mod tests {
         .prepare()
         .apply_premultiplied(&mut pixel);
         assert_eq!(pixel, [141, 141, 141, 255]);
+    }
+
+    #[test]
+    fn hue_and_color_balance_match_the_csharp_color_oracle() {
+        for (adjustment, expected) in [
+            (
+                PhotoAdjustment::HueSaturation {
+                    hue: 90,
+                    saturation: 0,
+                    lightness: 0,
+                    colorize: false,
+                },
+                [192, 0, 255, 255],
+            ),
+            (
+                PhotoAdjustment::HueSaturation {
+                    hue: -120,
+                    saturation: 25,
+                    lightness: 30,
+                    colorize: true,
+                },
+                [127, 127, 205, 255],
+            ),
+            (
+                PhotoAdjustment::ColorBalance {
+                    ranges: [[0; 3], [50, 0, 0], [0; 3]],
+                    preserve_luminosity: true,
+                },
+                [36, 176, 240, 255],
+            ),
+            (
+                PhotoAdjustment::ColorBalance {
+                    ranges: [[0; 3], [50, 0, 0], [0; 3]],
+                    preserve_luminosity: false,
+                },
+                [51, 191, 255, 255],
+            ),
+        ] {
+            let mut pixel = [0, 191, 255, 255];
+            adjustment.prepare().apply_premultiplied(&mut pixel);
+            assert_eq!(pixel, expected, "{adjustment:?}");
+        }
     }
 
     #[test]
