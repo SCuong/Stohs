@@ -1193,9 +1193,10 @@ impl EguiD3D11Window {
         let mut height = current.bottom - current.top;
         if let Some(size) = client_size {
             // SAFETY: Reads the immutable minimum size from this live host on its GUI thread.
-            let state =
-                unsafe { GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) } as *const WindowHostState;
-            let min_size = unsafe { state.as_ref() }.and_then(|state| state.min_client_size);
+            let min_size = unsafe {
+                let state = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *const WindowHostState;
+                state.as_ref().and_then(|state| state.min_client_size)
+            };
             let min_size = min_size.unwrap_or(Size2i {
                 width: 320,
                 height: 240,
@@ -1460,10 +1461,11 @@ unsafe extern "system" fn host_wnd_proc(
         // SAFETY: Reads an immutable setting owned by this GUI thread.
         let min_client_size = unsafe { (*sp).min_client_size };
         if let Some(client) = min_client_size {
-            // SAFETY: Queries this host's DPI and passes a writable RECT for its current bounds.
+            // SAFETY: Queries DPI for this host's live HWND.
             let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
             if let Some(mut minimum) = client_to_outer_size(client, dpi) {
                 let mut bounds = RECT::default();
+                // SAFETY: The HWND is live and bounds is a writable RECT.
                 if unsafe { GetWindowRect(hwnd, &mut bounds) }.is_ok()
                     && let Some(monitor) = monitor_from_point(ScreenPoint::new(
                         bounds.left + (bounds.right - bounds.left) / 2,
