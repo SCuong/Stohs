@@ -1736,7 +1736,8 @@ function Test-PhotoEditorRasterProject {
     Copy-Item -LiteralPath $stagedExe -Destination $exe
     New-Item -ItemType File (Join-Path $stage 'Portable') | Out-Null
     $project = Join-Path $stage 'Raster pair.sxpe'
-    $manifest = @{Version=1; Width=64; Height=48; Resolution=144; ActiveLayerIndex=1; Layers=@()}
+    $manifest = @{Version=1; Application='Stohs Photo editor'; Width=64; Height=48; Resolution=144; ActiveLayerIndex=1; Layers=@();
+        CountGroups=@(@{Name='Count Group 1'; Color='#2E9BFFFF'; MarkerSize=6; LabelSize=12; Visible=$true})}
     $archive = [IO.Compression.ZipFile]::Open($project, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($layer in @(@{Name='Lower cyan'; W=64; H=48; X=0; Y=0; Color=[Drawing.Color]::DeepSkyBlue},
@@ -1792,6 +1793,7 @@ function Test-PhotoEditorRasterProject {
             try { $topPx = $top.GetPixel(0,0).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() }
             finally { $top.Dispose(); $stream.Dispose() }
             $kept = $saved.Layers.Count -eq 2 -and $saved.ActiveLayerIndex -eq 1 -and $saved.Resolution -eq 144 -and
+                $saved.CountGroups[0].Name -eq 'Count Group 1' -and
                 $saved.Layers[1].Name -eq 'Upper red' -and $saved.Layers[1].OffsetX -eq 6 -and $saved.Layers[1].OffsetY -eq 8 -and $topPx
         } finally { $archive.Dispose() }
         Add-Check 'PhotoEditorRasterProject' $(if ($beforeMatches -and $hid -and $isolated -and $kept) {'PASS'} else {'FAIL'}) `

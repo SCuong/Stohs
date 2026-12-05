@@ -22,6 +22,7 @@ pub struct PhotoProject {
     pub resolution: f32,
     pub active: usize,
     pub layers: Vec<PhotoLayer>,
+    metadata: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +38,7 @@ pub struct PhotoLayer {
     pub lock_pixels: bool,
     pub lock_position: bool,
     pub background: bool,
+    metadata: serde_json::Map<String, serde_json::Value>,
 }
 
 impl PhotoLayer {
@@ -53,6 +55,7 @@ impl PhotoLayer {
             lock_pixels: false,
             lock_position: false,
             background: false,
+            metadata: Default::default(),
         }
     }
 }
@@ -109,6 +112,7 @@ impl PhotoProject {
             resolution: 72.0,
             active: 0,
             layers: vec![PhotoLayer::new("Background".into(), image)],
+            metadata: Default::default(),
         }
     }
 
@@ -123,8 +127,9 @@ impl PhotoProject {
         if !manifest.resolution.is_finite() || manifest.resolution <= 0.0 {
             return Err("Invalid SXPE resolution.".into());
         }
-        for (name, value) in manifest.metadata {
-            if name != "Application"
+        for (name, value) in &manifest.metadata {
+            // C# initializes a count group even when no count markers exist on the canvas.
+            if !matches!(name.as_str(), "Application" | "CountGroups")
                 && !value.is_null()
                 && !value.as_array().is_some_and(Vec::is_empty)
             {
@@ -182,6 +187,7 @@ impl PhotoProject {
                 lock_pixels: layer.lock_pixels,
                 lock_position: layer.lock_position,
                 background: layer.background,
+                metadata: layer.metadata,
             });
         }
         let active = if manifest.active_layer_index < 0 {
@@ -198,6 +204,7 @@ impl PhotoProject {
             resolution: manifest.resolution,
             active,
             layers,
+            metadata: manifest.metadata,
         })
     }
 
@@ -211,7 +218,7 @@ impl PhotoProject {
             resolution: self.resolution,
             active_layer_index: i32::try_from(self.active)?,
             layers: Vec::with_capacity(self.layers.len()),
-            metadata: Default::default(),
+            metadata: self.metadata.clone(),
         };
         for (index, layer) in self.layers.iter().enumerate() {
             let pixels = format!("layers/{index:04}.png");
@@ -236,7 +243,7 @@ impl PhotoProject {
                 lock_pixels: layer.lock_pixels,
                 lock_position: layer.lock_position,
                 background: layer.background,
-                metadata: Default::default(),
+                metadata: layer.metadata.clone(),
             });
         }
         zip.start_file(
