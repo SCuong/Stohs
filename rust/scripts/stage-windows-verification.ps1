@@ -125,6 +125,11 @@ $normalImports = $normalImports[0]
 if ($normalImports -match '(?i)\b(mfplat|mfreadwrite|vcruntime140(?:_1)?)\.dll\b') {
     throw 'The portable executable has a mandatory import of an optional Windows component'
 }
+# The PE header identifies the linker that produced the binary; dumpbin can come from a different MSVC installation.
+$pe = [System.IO.File]::ReadAllBytes($exe.FullName)
+$optionalHeader = [BitConverter]::ToInt32($pe, 0x3c) + 24
+$linkerVersion = "$($pe[$optionalHeader + 2]).$($pe[$optionalHeader + 3])"
+
 [ordered]@{
     Commit = $env:GITHUB_SHA
     Run = $env:GITHUB_RUN_ID
@@ -134,7 +139,8 @@ if ($normalImports -match '(?i)\b(mfplat|mfreadwrite|vcruntime140(?:_1)?)\.dll\b
     Target = $target
     Rust = (rustc --version --verbose) -join [Environment]::NewLine
     VisualStudio = (& $vswhere -latest -property installationVersion)
-    MsvcToolset = (Get-Item -LiteralPath $dumpbin).VersionInfo.ProductVersion
+    PELinkerVersion = $linkerVersion
+    DumpbinVersion = (Get-Item -LiteralPath $dumpbin).VersionInfo.ProductVersion
     CargoLockSha256 = (Get-FileHash -LiteralPath "$repo/rust/Cargo.lock").Hash
     ExeSha256 = (Get-FileHash -LiteralPath $exe.FullName).Hash
     ExeBytes = $exe.Length

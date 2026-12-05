@@ -21,18 +21,16 @@ uses temporary storage and keeps capture history in memory.
 
 ## Network access
 
-Stohs only contacts the network when a feature the user invokes needs it:
+The Rust edition processes captures, recordings, editor files and history on
+the device. The About link opens GitHub in the default browser when clicked.
+If you choose a network folder for your files, Windows accesses that folder
+with your existing permissions.
 
-- Uploading to a destination configured by the user.
-- Checking for updates against the Stohs GitHub releases API. Update checking can be
-  disabled by the user or by the `DisableUpdateCheck` system option.
-- OAuth authorisation for uploaders that require it.
-- Downloading optional components (for example FFmpeg or OCR models) when the user
-  requests them.
-
-Uploads are sent directly to the destination the user selects. Stohs does not proxy
-uploads through a Stohs-operated server. Third-party destinations have their own
-privacy policies.
+The C# edition can check for updates on GitHub. You can disable update checks
+in settings or with the `DisableUpdateCheck` system option. It can download
+optional components when you request them. Where a build exposes an uploader,
+it sends files directly to the selected destination and may open that
+provider's OAuth authorisation. The destination's privacy policy applies.
 
 ## Upstream
 

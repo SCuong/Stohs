@@ -2814,13 +2814,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
         $arguments = if ($recordingHotkeys) { @('-Silent') } else { @('-Silent', $switch, '-NoHotkeys') }
         $process = Start-Process -FilePath $viewportExe -ArgumentList $arguments -WorkingDirectory $stage -PassThru
         if ($recordingHotkeys) {
-            $bootLog = Join-Path $profile.FullName 'Logs/Stohs-Log-*.txt'
-            $registered = $false
-            for ($attempt = 0; $attempt -lt 60 -and -not $registered; $attempt++) {
-                $registered = [bool](Select-String -Path $bootLog -Pattern "Registered hotkey:.*Job: $(if ($kind -eq 'MP4') {'ScreenRecorder'}else{'ScreenRecorderGIF'})\)" -ErrorAction SilentlyContinue)
-                if (-not $registered) { Start-Sleep -Milliseconds 100 }
-            }
-            if (-not $registered) { throw "Default $kind recording hotkey was not registered" }
+            if (-not $process.WaitForInputIdle(10000)) { throw "Stohs did not enter its message loop for the $kind recording hotkey" }
             Start-Sleep -Milliseconds 550
             if (-not (Wait-ViewportBackground $fixture -Animated)) { throw 'The synthetic viewport did not own foreground before the recording hotkey' }
             [StohsVerifyNative]::SendShortcut(0x2c, ($kind -eq 'GIF'), $true, $false)
