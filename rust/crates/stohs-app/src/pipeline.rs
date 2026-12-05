@@ -1243,9 +1243,21 @@ fn run_modal_editor(
                     if let Some(image) =
                         stohs_win32::capture::load_system_cursor(resource.0 as usize as u16)
                     {
-                        view.insert_cursor(image, rect);
+                        view.insert_overlay(image, rect);
                     } else {
                         view.set_status_note("This Windows cursor is unavailable.".into());
+                    }
+                    win.request_repaint();
+                    continue;
+                }
+                EditorAction::InsertSticker { label, rect } => {
+                    let mut view = shared.borrow_mut();
+                    if let Some(image) =
+                        stohs_win32::emoji::render_sticker(&label, rect.width, rect.height)
+                    {
+                        view.insert_overlay(image, rect);
+                    } else {
+                        view.insert_sticker_outline(label, rect);
                     }
                     win.request_repaint();
                     continue;

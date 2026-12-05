@@ -30,6 +30,7 @@ pub enum EditorAction {
     BrowseImage,
     PasteImage,
     InsertCursor { kind: CursorStamp, rect: Rect2f },
+    InsertSticker { label: String, rect: Rect2f },
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -185,8 +186,14 @@ impl EditorView {
         }
     }
 
-    pub fn insert_cursor(&mut self, image: RgbaImage, rect: Rect2f) {
+    pub fn insert_overlay(&mut self, image: RgbaImage, rect: Rect2f) {
         self.session.add_image_annotation(image, rect);
+        self.mark_dirty();
+    }
+
+    pub fn insert_sticker_outline(&mut self, label: String, rect: Rect2f) {
+        self.session
+            .add_annotation(AnnotationKind::StickerEmoji { rect, label }, None);
         self.mark_dirty();
     }
 
@@ -1219,10 +1226,15 @@ impl EditorView {
                 src_origin: Point2f::new((rect.x - 40.0).max(0.0), rect.y),
                 dst_rect: rect,
             },
-            EditorTool::Emoji => AnnotationKind::StickerEmoji {
-                rect,
-                label: self.sticker_draft.clone(),
-            },
+            EditorTool::Emoji => {
+                if !self.sticker_draft.trim().is_empty() {
+                    self.pending_actions.push(EditorAction::InsertSticker {
+                        label: self.sticker_draft.clone(),
+                        rect,
+                    });
+                }
+                return;
+            }
             EditorTool::Cursor => {
                 self.pending_actions.push(EditorAction::InsertCursor {
                     kind: self.cursor_stamp,

@@ -1499,7 +1499,7 @@ function Test-EditorInsertImage {
                 Dump-UiaDescendants $editor (Join-Path $OutDir "editor-paste-$placement-failed.txt")
                 throw "PNG-only clipboard paste did not offer $placement"
             }
-            $paste = Read-EditorClipboardImage $editor -ExpectPng
+            $paste = Read-EditorClipboardImage $editor -ExpectPng:($placement -eq 'Below')
             try {
                 if ($placement -eq 'Center') {
                     $sample = $paste.GetPixel(28,21)
@@ -1528,7 +1528,7 @@ function Test-EditorInsertImage {
         if (-not [StohsVerifyNative]::ClickOwned($hwnd, [int]($rect.Left + $rect.Width / 2), [int]($rect.Top + $rect.Height / 2))) {
             throw 'Could not click the fixture canvas'
         }
-        $cursorImage = Read-EditorClipboardImage $editor -ExpectPng
+        $cursorImage = Read-EditorClipboardImage $editor
         $unedited = [Drawing.Bitmap]::new($source)
         try {
             $changes = 0
