@@ -10,7 +10,7 @@ use crate::model::{
 };
 use crate::photo_filter::PhotoFilter;
 use crate::photo_project::{PhotoLayer, PhotoProject};
-use crate::photo_selection::SelectionEdit;
+use crate::photo_selection::{MarqueeShape, SelectionEdit, SelectionMode};
 use crate::{EditorError, EditorResult};
 
 /// The 8 resize handles around a selected annotation.
@@ -190,8 +190,22 @@ impl EditorSession {
     }
 
     pub fn select_photo_rect(&mut self, rect: Rect2f) -> EditorResult<bool> {
+        self.select_photo_marquee(rect, MarqueeShape::Rectangle, SelectionMode::Replace)
+    }
+
+    pub fn select_photo_marquee(
+        &mut self,
+        rect: Rect2f,
+        shape: MarqueeShape,
+        mode: SelectionMode,
+    ) -> EditorResult<bool> {
         let width = self.base_image.width;
         let height = self.base_image.height;
+        let rect = match shape {
+            MarqueeShape::Row => Rect2f::new(0.0, rect.y.floor(), width as f32, 1.0),
+            MarqueeShape::Column => Rect2f::new(rect.x.floor(), 0.0, 1.0, height as f32),
+            _ => rect,
+        };
         let rect = rect.normalized();
         let left = rect.x.floor().clamp(0.0, width as f32) as u32;
         let top = rect.y.floor().clamp(0.0, height as f32) as u32;
@@ -200,16 +214,51 @@ impl EditorSession {
         if left >= right || top >= bottom {
             return Ok(false);
         }
-        let mut mask = self.new_photo_selection_mask()?;
-        for row in mask
-            .pixels
-            .chunks_exact_mut(width as usize * 4)
-            .take(bottom as usize)
-            .skip(top as usize)
+        if self.photo_selection.is_none()
+            && matches!(mode, SelectionMode::Subtract | SelectionMode::Intersect)
         {
-            row[left as usize * 4..right as usize * 4].fill(255);
+            return Ok(false);
         }
-        Ok(self.set_photo_selection(Some(Arc::new(mask))))
+        let mut mask = self.new_photo_selection_mask()?;
+        if shape == MarqueeShape::Ellipse {
+            let (Some(rect), Some(mut pixmap)) = (
+                tiny_skia::Rect::from_xywh(rect.x, rect.y, rect.width, rect.height),
+                tiny_skia::PixmapMut::from_bytes(&mut mask.pixels, width, height),
+            ) else {
+                return Ok(false);
+            };
+            let mut path = tiny_skia::PathBuilder::new();
+            path.push_oval(rect);
+            let Some(path) = path.finish() else {
+                return Ok(false);
+            };
+            let mut paint = tiny_skia::Paint::default();
+            paint.set_color(tiny_skia::Color::WHITE);
+            pixmap.fill_path(
+                &path,
+                &paint,
+                tiny_skia::FillRule::Winding,
+                tiny_skia::Transform::identity(),
+                None,
+            );
+            for pixel in mask.pixels.as_chunks_mut::<4>().0 {
+                pixel[..3].fill(255);
+            }
+        } else {
+            for row in mask
+                .pixels
+                .chunks_exact_mut(width as usize * 4)
+                .take(bottom as usize)
+                .skip(top as usize)
+            {
+                row[left as usize * 4..right as usize * 4].fill(255);
+            }
+        }
+        let nonempty = match (mode, &self.photo_selection) {
+            (SelectionMode::Replace, _) | (_, None) => true,
+            (_, Some(current)) => mode.combine(&mut mask, current),
+        };
+        Ok(self.set_photo_selection(nonempty.then(|| Arc::new(mask))))
     }
 
     fn new_photo_selection_mask(&self) -> EditorResult<RgbaImage> {

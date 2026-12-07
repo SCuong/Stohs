@@ -2,6 +2,48 @@ use stohs_core::image_io::RgbaImage;
 
 use crate::photo_project::mask_pixel_coverage;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectionMode {
+    #[default]
+    Replace,
+    Add,
+    Subtract,
+    Intersect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarqueeShape {
+    Rectangle,
+    Ellipse,
+    Row,
+    Column,
+}
+
+impl SelectionMode {
+    pub(crate) fn combine(self, shape: &mut RgbaImage, current: &RgbaImage) -> bool {
+        let mut nonempty = false;
+        for (pixel, &before) in shape
+            .pixels
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(current.pixels.as_chunks::<4>().0)
+        {
+            let a = mask_pixel_coverage(before);
+            let b = mask_pixel_coverage(*pixel);
+            let value = match self {
+                Self::Replace => b,
+                Self::Add => a.max(b),
+                Self::Subtract => (u16::from(a) * u16::from(255 - b) / 255) as u8,
+                Self::Intersect => (u16::from(a) * u16::from(b) / 255) as u8,
+            };
+            *pixel = [255, 255, 255, value];
+            nonempty |= value != 0;
+        }
+        nonempty
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionEdit {
     Inverse,

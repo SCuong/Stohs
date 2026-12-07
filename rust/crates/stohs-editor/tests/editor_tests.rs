@@ -8,7 +8,7 @@ use stohs_editor::model::{
     EditorTool, Point2f, Rect2f, StepType,
 };
 use stohs_editor::photo_filter::PhotoFilter;
-use stohs_editor::photo_selection::{SelectionEdit, outline};
+use stohs_editor::photo_selection::{MarqueeShape, SelectionEdit, SelectionMode, outline};
 use stohs_editor::render::{render_flattened, render_with_photo_preview};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
@@ -123,6 +123,65 @@ fn photo_selection_modify_uses_euclidean_distance_soft_edges_and_undo() {
 }
 
 #[test]
+fn photo_marquee_shapes_combine_without_discarding_transparency() {
+    let mut session = EditorSession::new(solid_image(9, 9, 24, 32, 42));
+    let point = Rect2f::new(4.0, 4.0, 0.0, 0.0);
+    assert!(
+        session
+            .select_photo_marquee(point, MarqueeShape::Row, SelectionMode::Replace)
+            .unwrap()
+    );
+    assert!(
+        session
+            .select_photo_marquee(point, MarqueeShape::Column, SelectionMode::Add)
+            .unwrap()
+    );
+    let mask = session.photo_selection.as_ref().unwrap();
+    assert_eq!(
+        mask.pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] != 0)
+            .count(),
+        17
+    );
+    assert!(
+        session
+            .select_photo_marquee(
+                Rect2f::new(1.0, 1.0, 7.0, 7.0),
+                MarqueeShape::Ellipse,
+                SelectionMode::Intersect
+            )
+            .unwrap()
+    );
+    let mask = session.photo_selection.as_ref().unwrap();
+    assert_eq!(
+        mask.pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] != 0)
+            .count(),
+        13
+    );
+    assert!(
+        session
+            .select_photo_marquee(point, MarqueeShape::Row, SelectionMode::Subtract)
+            .unwrap()
+    );
+    assert_eq!(
+        session.photo_selection.as_ref().unwrap().pixels[4 * 40 + 3],
+        0
+    );
+    assert!(session.undo());
+    assert_eq!(
+        session.photo_selection.as_ref().unwrap().pixels[4 * 40 + 3],
+        255
+    );
+}
+
+#[test]
 fn photo_filter_blur_uses_original_neighbors_and_respects_layer_offsets_and_undo() {
     let mut session = EditorSession::new(solid_image(5, 3, 15, 25, 35));
     let mut layer = solid_image(3, 1, 0, 0, 0);
@@ -143,6 +202,16 @@ fn photo_filter_blur_uses_original_neighbors_and_respects_layer_offsets_and_undo
     assert_eq!(session.photo_adjustment_image(), &layer);
     let sharpen = PhotoFilter::Sharpen.apply(&layer, |_, _| 255);
     assert_eq!(sharpen.pixels[4..8], [255, 255, 255, 255]);
+    let emboss = PhotoFilter::Emboss {
+        angle: 0.0,
+        height: 1.0,
+        amount: 100.0,
+    }
+    .apply(&layer, |_, _| 255);
+    assert_eq!(
+        emboss.pixels,
+        [255, 255, 255, 255, 128, 128, 128, 255, 0, 0, 0, 255]
+    );
 }
 
 #[test]

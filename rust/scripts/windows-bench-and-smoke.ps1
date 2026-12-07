@@ -1885,6 +1885,44 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                 Dump-UiaDescendants $editor (Join-Path $OutDir 'photo-advanced-selection-controls.txt')
                 Add-Check 'PhotoAdvancedSelectionAndFilters' 'FAIL' $_.Exception.Message
             }
+            try {
+                if (-not (Click-OwnedUiaControl $editor 'Undo') -or -not (Click-OwnedUiaControl $editor 'Undo') -or
+                    -not (Click-OwnedUiaControl $editor 'Filters') -or -not (Click-OwnedUiaControl $editor 'Emboss…') -or
+                    -not (Click-OwnedUiaControl $editor 'Apply filter')) { throw 'Emboss controls were unavailable' }
+                $embossed = Read-EditorClipboardImage $editor
+                try {
+                    $emboss = $embossed.GetPixel(6,10).R -eq 128 -and $embossed.GetPixel(12,10).R -eq 255
+                    $embossed.Save((Join-Path $OutDir 'photo-emboss-masked.png'))
+                } finally { $embossed.Dispose() }
+                if (-not (Click-OwnedUiaControl $editor 'Selection') -or -not (Click-OwnedUiaControl $editor 'Single row selection') -or
+                    -not (Click-OwnedUiaControl $editor 'Image canvas') -or -not (Invoke-UiaByName $editor 'Save')) {
+                    throw 'Single row selection or Save control was unavailable'
+                }
+                $prior = (Get-FileHash (Join-Path $OutDir "$tag-after.sxpe")).Hash
+                for ($i=0; $i -lt 35 -and (Get-FileHash $project).Hash -eq $prior; $i++) { Start-Sleep -Milliseconds 100 }
+                $archive = [IO.Compression.ZipFile]::OpenRead($project)
+                try {
+                    $reader = [IO.StreamReader]::new($archive.GetEntry('document.json').Open())
+                    try { $rowDoc = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                    $stream = $archive.GetEntry($rowDoc.Selection).Open()
+                    $mask = [Drawing.Bitmap]::new($stream)
+                    try {
+                        $selected = 0
+                        for ($y = 0; $y -lt $mask.Height; $y++) {
+                            for ($x = 0; $x -lt $mask.Width; $x++) {
+                                $pixel = $mask.GetPixel($x,$y)
+                                if ($pixel.R -gt 0 -and $pixel.A -gt 0) { $selected++ }
+                            }
+                        }
+                        $row = $selected -eq $mask.Width
+                    } finally { $mask.Dispose(); $stream.Dispose() }
+                } finally { $archive.Dispose() }
+                Add-Check 'PhotoSingleRowAndEmboss' $(if ($emboss -and $row) {'PASS'} else {'FAIL'}) `
+                    "EmbossRespectsSelection=$emboss, SavedSingleRow=$row"
+            } catch {
+                Dump-UiaDescendants $editor (Join-Path $OutDir 'photo-row-emboss-controls.txt')
+                Add-Check 'PhotoSingleRowAndEmboss' 'FAIL' $_.Exception.Message
+            }
         }
         if ($Masked -or $Grouped) {
             [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null

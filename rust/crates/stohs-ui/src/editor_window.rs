@@ -16,7 +16,7 @@ use stohs_editor::model::{
 };
 use stohs_editor::photo_filter::PhotoFilter;
 use stohs_editor::photo_project::PhotoBlendMode;
-use stohs_editor::photo_selection::{SelectionEdge, SelectionEdit};
+use stohs_editor::photo_selection::{MarqueeShape, SelectionEdge, SelectionEdit, SelectionMode};
 use stohs_editor::render::{render_flattened, render_with_photo_preview};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
@@ -87,12 +87,14 @@ pub struct EditorView {
     cursor_stamp: CursorStamp,
     photo_tools: bool,
     photo_layers_open: bool,
-    photo_marquee: bool,
+    photo_marquee: Option<MarqueeShape>,
+    marquee_mode: SelectionMode,
     selection_outline_source: Option<Arc<RgbaImage>>,
     selection_outline: Option<Rect2f>,
     selection_edges: Vec<SelectionEdge>,
     selection_edit: Option<(&'static str, SelectionEdit, f32)>,
     last_photo_filter: Option<PhotoFilter>,
+    emboss_settings: Option<[f32; 3]>,
     layer_name_edit: Option<String>,
     photo_adjustment: Option<PhotoAdjustment>,
     photo_preview_enabled: bool,
@@ -134,12 +136,14 @@ impl EditorView {
             cursor_stamp: CursorStamp::default(),
             photo_tools: false,
             photo_layers_open: false,
-            photo_marquee: false,
+            photo_marquee: None,
+            marquee_mode: SelectionMode::Replace,
             selection_outline_source: None,
             selection_outline: None,
             selection_edges: Vec::new(),
             selection_edit: None,
             last_photo_filter: None,
+            emboss_settings: None,
             layer_name_edit: None,
             photo_adjustment: None,
             photo_preview_enabled: true,
@@ -189,7 +193,7 @@ impl EditorView {
     }
 
     pub fn set_tool(&mut self, tool: EditorTool) {
-        self.photo_marquee = false;
+        self.photo_marquee = None;
         self.session.active_tool = tool;
         if tool == EditorTool::Image {
             self.pending_actions.push(EditorAction::BrowseImage);
@@ -434,14 +438,21 @@ impl EditorView {
                 ui.horizontal_wrapped(|ui| {
                     ui.toggle_value(&mut self.photo_layers_open, "Layers");
                     ui.menu_button("Selection", |ui| {
-                        if ui
-                            .selectable_label(self.photo_marquee, "Rectangle selection")
-                            .clicked()
-                        {
-                            self.session.active_tool = EditorTool::Rectangle;
-                            self.photo_marquee = true;
-                            self.session.selected_id = None;
-                            ui.close();
+                        for (label, shape) in [
+                            ("Rectangle selection", MarqueeShape::Rectangle),
+                            ("Elliptical selection", MarqueeShape::Ellipse),
+                            ("Single row selection", MarqueeShape::Row),
+                            ("Single column selection", MarqueeShape::Column),
+                        ] {
+                            if ui
+                                .selectable_label(self.photo_marquee == Some(shape), label)
+                                .clicked()
+                            {
+                                self.session.active_tool = EditorTool::Rectangle;
+                                self.photo_marquee = Some(shape);
+                                self.session.selected_id = None;
+                                ui.close();
+                            }
                         }
                         if ui.button("Select all").clicked() {
                             self.select_all_photo();
@@ -516,6 +527,10 @@ impl EditorView {
                                     self.apply_photo_filter(filter);
                                     ui.close();
                                 }
+                            }
+                            if ui.button("Emboss…").clicked() {
+                                self.emboss_settings = Some([135.0, 3.0, 100.0]);
+                                ui.close();
                             }
                         });
                     });
@@ -790,7 +805,8 @@ impl EditorView {
                     .max_height((ui.available_height() - 6.0).max(80.0))
                     .show(ui, |ui| {
                         for &tool in &EditorTool::ALL {
-                            let selected = !self.photo_marquee && self.session.active_tool == tool;
+                            let selected =
+                                self.photo_marquee.is_none() && self.session.active_tool == tool;
                             let label =
                                 format!("{} ({})", editor_tool_label(tool), tool.shortcut_key());
                             if ui.selectable_label(selected, label).clicked() {
@@ -888,12 +904,25 @@ impl EditorView {
                         image_origin.x + (r.x + r.width) * self.zoom,
                         image_origin.y + (r.y + r.height) * self.zoom,
                     );
-                    ui.painter().rect_stroke(
-                        Rect::from_min_max(min_s, max_s),
-                        CornerRadius::ZERO,
-                        Stroke::new(1.5, Color32::YELLOW),
-                        egui::StrokeKind::Outside,
-                    );
+                    let rect = Rect::from_min_max(min_s, max_s);
+                    let stroke = Stroke::new(1.5, Color32::YELLOW);
+                    if self.photo_marquee == Some(MarqueeShape::Ellipse) {
+                        ui.painter().add(egui::epaint::EllipseShape::stroke(
+                            rect.center(),
+                            rect.size() / 2.0,
+                            stroke,
+                        ));
+                    } else if !matches!(
+                        self.photo_marquee,
+                        Some(MarqueeShape::Row | MarqueeShape::Column)
+                    ) {
+                        ui.painter().rect_stroke(
+                            rect,
+                            CornerRadius::ZERO,
+                            stroke,
+                            egui::StrokeKind::Outside,
+                        );
+                    }
                 }
 
                 self.handle_canvas_input(ui, &resp, img_rect);
@@ -961,6 +990,38 @@ impl EditorView {
                 self.apply_selection_edit(edit, size);
             } else if dialog.should_close() {
                 self.selection_edit = None;
+            }
+        }
+        if let Some([angle, height, amount]) = &mut self.emboss_settings {
+            let dialog =
+                egui::Modal::new(egui::Id::unique("photo_filter_emboss")).show(ui.ctx(), |ui| {
+                    ui.heading("Emboss");
+                    for (label, value, range) in [
+                        ("Angle", &mut *angle, -180.0..=180.0),
+                        ("Height (px)", &mut *height, 1.0..=10.0),
+                        ("Amount (%)", &mut *amount, 1.0..=500.0),
+                    ] {
+                        ui.add(egui::Slider::new(value, range).step_by(1.0).text(label));
+                    }
+                    ui.horizontal(|ui| {
+                        let apply = ui.button("Apply filter").clicked();
+                        if ui.button("Cancel").clicked() {
+                            ui.close();
+                        }
+                        apply
+                    })
+                    .inner
+                });
+            if dialog.inner {
+                let filter = PhotoFilter::Emboss {
+                    angle: *angle,
+                    height: *height,
+                    amount: *amount,
+                };
+                self.emboss_settings = None;
+                self.apply_photo_filter(filter);
+            } else if dialog.should_close() {
+                self.emboss_settings = None;
             }
         }
         if let Some(draft) = &mut self.photo_adjustment {
@@ -1674,6 +1735,9 @@ impl EditorView {
             } else {
                 self.drag_start_canvas = Some(cp);
                 self.drag_current_canvas = Some(to_canvas(pos));
+                if self.photo_marquee.is_some() {
+                    self.marquee_mode = ui.input(|input| marquee_mode(input.modifiers));
+                }
                 if self.session.active_tool == EditorTool::Freehand {
                     self.freehand_pts = vec![cp, to_canvas(pos)];
                 }
@@ -1725,7 +1789,14 @@ impl EditorView {
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let cp = to_canvas(pos);
-            if self.session.active_tool == EditorTool::Select {
+            if let Some(shape) = self.photo_marquee {
+                let mode = ui.input(|input| marquee_mode(input.modifiers));
+                if matches!(shape, MarqueeShape::Row | MarqueeShape::Column) {
+                    self.select_photo_marquee(Rect2f::new(cp.x, cp.y, 0.0, 0.0), shape, mode);
+                } else if mode == SelectionMode::Replace {
+                    self.change_photo_selection(false);
+                }
+            } else if self.session.active_tool == EditorTool::Select {
                 self.session.select_at(cp, 6.0 / self.zoom);
             } else if self.session.active_tool == EditorTool::Cursor {
                 self.pending_actions.push(EditorAction::InsertCursor {
@@ -1738,8 +1809,13 @@ impl EditorView {
 
     fn commit_drawn_tool(&mut self, a: Point2f, b: Point2f) {
         let rect = Rect2f::from_points(a, b);
-        if self.photo_marquee {
-            self.select_photo_rect(rect);
+        if let Some(shape) = self.photo_marquee {
+            let rect = if matches!(shape, MarqueeShape::Row | MarqueeShape::Column) {
+                Rect2f::new(a.x, a.y, 0.0, 0.0)
+            } else {
+                rect
+            };
+            self.select_photo_marquee(rect, shape, self.marquee_mode);
             return;
         }
         if rect.width < 3.0 && rect.height < 3.0 && self.session.active_tool != EditorTool::Freehand
@@ -1847,8 +1923,8 @@ impl EditorView {
         self.mark_dirty();
     }
 
-    fn select_photo_rect(&mut self, rect: Rect2f) {
-        match self.session.select_photo_rect(rect) {
+    fn select_photo_marquee(&mut self, rect: Rect2f, shape: MarqueeShape, mode: SelectionMode) {
+        match self.session.select_photo_marquee(rect, shape, mode) {
             Ok(true) => self.mark_dirty(),
             Ok(false) => {}
             Err(error) => self.set_status_note(error.to_string()),
@@ -1863,12 +1939,16 @@ impl EditorView {
             width: base.width,
             height: base.height,
         });
-        self.select_photo_rect(Rect2f::new(
-            crop.x as f32,
-            crop.y as f32,
-            crop.width as f32,
-            crop.height as f32,
-        ));
+        self.select_photo_marquee(
+            Rect2f::new(
+                crop.x as f32,
+                crop.y as f32,
+                crop.width as f32,
+                crop.height as f32,
+            ),
+            MarqueeShape::Rectangle,
+            SelectionMode::Replace,
+        );
     }
 
     fn change_photo_selection(&mut self, reselect: bool) {
@@ -1936,6 +2016,15 @@ impl EditorView {
                 )
             })
         });
+    }
+}
+
+fn marquee_mode(modifiers: Modifiers) -> SelectionMode {
+    match (modifiers.shift, modifiers.alt) {
+        (true, true) => SelectionMode::Intersect,
+        (true, false) => SelectionMode::Add,
+        (false, true) => SelectionMode::Subtract,
+        (false, false) => SelectionMode::Replace,
     }
 }
 

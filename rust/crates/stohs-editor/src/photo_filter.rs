@@ -1,12 +1,17 @@
 use stohs_core::image_io::RgbaImage;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PhotoFilter {
     Blur,
     Sharpen,
     SharpenMore,
     FindEdges,
     Solarize,
+    Emboss {
+        angle: f32,
+        height: f32,
+        amount: f32,
+    },
 }
 
 impl PhotoFilter {
@@ -17,7 +22,22 @@ impl PhotoFilter {
             Self::Sharpen => ([0, -1, 0, -1, 6, -1, 0, -1, 0], 2),
             Self::SharpenMore => ([-1, -1, -1, -1, 12, -1, -1, -1, -1], 4),
             Self::FindEdges => ([-1, -1, -1, -1, 8, -1, -1, -1, -1], 1),
-            Self::Solarize => ([0; 9], 1),
+            Self::Solarize | Self::Emboss { .. } => ([0; 9], 1),
+        };
+        let emboss = if let Self::Emboss {
+            angle,
+            height,
+            amount,
+        } = self
+        {
+            let (sine, cosine) = angle.to_radians().sin_cos();
+            Some((
+                (cosine * height).round_ties_even() as i32,
+                (-sine * height).round_ties_even() as i32,
+                amount / 100.0,
+            ))
+        } else {
+            None
         };
         let source_pixels = source.pixels.as_chunks::<4>().0;
         for (index, pixel) in output.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -29,7 +49,16 @@ impl PhotoFilter {
             }
             let original = premultiply(*pixel);
             let mut filtered = original;
-            if self == Self::Solarize {
+            if let Some((dx, dy, amount)) = emboss {
+                let luma = |dx: i32, dy: i32| {
+                    let sx = (x as i32 + dx).clamp(0, source.width as i32 - 1) as usize;
+                    let sy = (y as i32 + dy).clamp(0, source.height as i32 - 1) as usize;
+                    let [r, g, b, a] = premultiply(source_pixels[sy * source.width as usize + sx]);
+                    (r as f32 * 0.299 + g as f32 * 0.587 + b as f32 * 0.114) / a.max(1) as f32
+                };
+                let gray = (0.5 + (luma(dx, dy) - luma(-dx, -dy)) * amount).clamp(0.0, 1.0);
+                filtered[..3].fill((gray * original[3] as f32).round() as i32);
+            } else if self == Self::Solarize {
                 for channel in &mut filtered[..3] {
                     *channel = (*channel).min(original[3] - *channel);
                 }
