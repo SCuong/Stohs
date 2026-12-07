@@ -196,7 +196,7 @@ jobs:
           }
 
       - name: Upload verification artifacts
-        if: always()
+        if: always() && github.event.repository.private
         uses: actions/upload-artifact@v4
         with:
           name: rust-windows-verification

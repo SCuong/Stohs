@@ -2,11 +2,11 @@
 
 Stohs is a derivative work of ShareX.
 
-- Upstream project: https://github.com/ShareX/ShareX
+- Upstream project: [ShareX](https://github.com/ShareX/ShareX)
 - Upstream version: 22.2.0
-- Upstream commit: `6800f9cae2e070d412fc44cae09c9e1858fed008`
+- Upstream source: [ShareX commit `6800f9c`](https://github.com/ShareX/ShareX/commit/6800f9cae2e070d412fc44cae09c9e1858fed008)
 - Upstream copyright: Copyright (c) 2007-2026 ShareX Team
-- Upstream licence: GNU General Public License, version 3
+- Upstream licence: [GNU General Public License, version 3](https://github.com/ShareX/ShareX/blob/6800f9cae2e070d412fc44cae09c9e1858fed008/LICENSE.txt)
 
 Stohs modifications: Copyright (c) 2026 Stohs contributors.
 
