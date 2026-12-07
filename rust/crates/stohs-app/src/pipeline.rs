@@ -14,7 +14,7 @@ use stohs_core::history::HistoryItem;
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
 use stohs_core::image_io::{
-    RgbaImage, decode_image_file, encode_png, encode_with_settings, generate_thumbnail,
+    PixelRect, RgbaImage, decode_image_file, encode_png, encode_with_settings, generate_thumbnail,
     write_bytes_atomic, write_new_bytes_atomic,
 };
 use stohs_core::name_parser::{
@@ -23,6 +23,7 @@ use stohs_core::name_parser::{
 };
 use stohs_core::paths::AppPaths;
 use stohs_core::{CoreError, CoreResult};
+use stohs_editor::photo_project::PhotoProject;
 use stohs_ui::editor_window::CursorStamp;
 use stohs_ui::{AfterCaptureView, EditorAction, EditorView, RecentCaptureCard, apply_stohs_theme};
 use stohs_win32::capture::{capture_screen_rect, cursor_capture_composite};
@@ -1127,7 +1128,14 @@ struct EditorFileTarget<'a> {
     suggested: PathBuf,
     settings: &'a TaskSettingsImage,
     sandbox: bool,
-    project: Option<stohs_editor::photo_project::PhotoProject>,
+    project: Option<PhotoProject>,
+}
+
+struct EditorSaveCheckpoint {
+    revision: u64,
+    image_digest: [u8; 32],
+    project: Option<PhotoProject>,
+    crop: Option<PixelRect>,
 }
 
 fn run_modal_editor(
@@ -1200,7 +1208,7 @@ fn run_modal_editor(
     .ok()?;
     win.show_and_focus();
 
-    let mut checkpoint = None;
+    let mut checkpoint: Option<EditorSaveCheckpoint> = None;
     let mut msg = MSG::default();
     while win.is_alive() {
         // SAFETY: Dispatches messages on the editor's GUI thread before handling any modal actions.
@@ -1334,15 +1342,29 @@ fn run_modal_editor(
                     }
                     let (dirty, image) = {
                         let mut view = shared.borrow_mut();
-                        match checkpoint {
-                            Some((revision, _)) if view.revision() == revision => (false, None),
+                        match &checkpoint {
+                            Some(saved) if view.revision() == saved.revision => (false, None),
                             None if !view.session.is_dirty() => (false, None),
+                            Some(saved)
+                                if view
+                                    .session
+                                    .photo_project()
+                                    .zip(saved.project.as_ref())
+                                    .is_some_and(|(current, saved)| {
+                                        current.contents_match(saved)
+                                    })
+                                    && view.session.crop == saved.crop
+                                    && view.session.annotations.is_empty()
+                                    && !view.session.beautify.enabled =>
+                            {
+                                (false, None)
+                            }
                             previous => {
                                 let image = view.flatten_current();
                                 let dirty = match (&image, previous) {
                                     (_, Some(_)) if view.session.photo_project().is_some() => true,
-                                    (Some(image), Some((_, digest))) => {
-                                        editor_image_digest(image) != digest
+                                    (Some(image), Some(saved)) if saved.project.is_none() => {
+                                        editor_image_digest(image) != saved.image_digest
                                     }
                                     _ => true,
                                 };
@@ -1412,7 +1434,13 @@ fn run_modal_editor(
                 };
                 let message = match saved {
                     Ok(Some(path)) => {
-                        checkpoint = Some((revision, editor_image_digest(&image)));
+                        let view = shared.borrow();
+                        checkpoint = Some(EditorSaveCheckpoint {
+                            revision,
+                            image_digest: editor_image_digest(&image),
+                            project: view.session.photo_project().cloned(),
+                            crop: view.session.crop,
+                        });
                         let message = format!("Saved {}", path.display());
                         target.current = Some(path);
                         if close_after {

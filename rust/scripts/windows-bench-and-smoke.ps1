@@ -1866,11 +1866,8 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                         $inverted.GetPixel(18,10).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
                     $inverted.Save((Join-Path $OutDir 'photo-inverse-find-edges.png'))
                 } finally { $inverted.Dispose() }
-                if (-not (Click-OwnedUiaControl $editor 'Undo') -or -not (Click-OwnedUiaControl $editor 'Undo') -or
-                    -not (Click-OwnedUiaControl $editor 'Selection') -or -not (Click-OwnedUiaControl $editor 'Feather…') -or
-                    -not (Click-OwnedUiaControl $editor 'Apply selection') -or
-                    -not (Click-OwnedUiaControl $editor 'Invert colors')) {
-                    throw 'Selection or filter undo, Feather dialog or masked adjustment were unavailable'
+                foreach ($control in @('Undo','Undo','Selection',("Feather$([char]0x2026)"),'Apply selection','Invert colors')) {
+                    if (-not (Click-OwnedUiaControl $editor $control)) { throw "Could not activate $control" }
                 }
                 $output = Read-EditorClipboardImage $editor
                 try {
@@ -1886,9 +1883,9 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                 Add-Check 'PhotoAdvancedSelectionAndFilters' 'FAIL' $_.Exception.Message
             }
             try {
-                if (-not (Click-OwnedUiaControl $editor 'Undo') -or -not (Click-OwnedUiaControl $editor 'Undo') -or
-                    -not (Click-OwnedUiaControl $editor 'Filters') -or -not (Click-OwnedUiaControl $editor 'Emboss…') -or
-                    -not (Click-OwnedUiaControl $editor 'Apply filter')) { throw 'Emboss controls were unavailable' }
+                foreach ($control in @('Undo','Undo','Filters',("Emboss$([char]0x2026)"),'Apply filter')) {
+                    if (-not (Click-OwnedUiaControl $editor $control)) { throw "Could not activate $control" }
+                }
                 $embossed = Read-EditorClipboardImage $editor
                 try {
                     $emboss = $embossed.GetPixel(6,10).R -eq 128 -and $embossed.GetPixel(12,10).R -eq 255
@@ -1924,9 +1921,20 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                 Add-Check 'PhotoSingleRowAndEmboss' 'FAIL' $_.Exception.Message
             }
         }
+        if ($Grouped) {
+            foreach ($control in @('Groups','Group active layer','Undo')) {
+                if (-not (Click-OwnedUiaControl $editor $control)) { throw "Could not activate $control" }
+            }
+        }
         if ($Masked -or $Grouped) {
             [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
             Start-Sleep -Milliseconds 350
+            if ($Grouped) {
+                $prompt = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Unsaved changes' -TimeoutMs 700
+                $stillOpen = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Photo editor' -TimeoutMs 700
+                Add-Check 'PhotoGroupUndoToSavedDoesNotPrompt' $(if (-not $prompt -and -not $stillOpen) {'PASS'} else {'FAIL'}) `
+                    "UnsavedPrompt=$([bool]$prompt), EditorStillOpen=$([bool]$stillOpen)"
+            }
             return
         }
         if (-not (Click-OwnedUiaControl $editor 'New layer') -or -not (Click-OwnedUiaControl $editor 'Freehand (F)') -or

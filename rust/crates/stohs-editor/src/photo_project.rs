@@ -197,6 +197,16 @@ fn mask_enabled_by_default() -> bool {
 }
 
 impl PhotoProject {
+    /// Selecting a layer for viewing does not change the saved document contents.
+    pub fn contents_match(&self, other: &Self) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.resolution == other.resolution
+            && self.layers == other.layers
+            && self.selection == other.selection
+            && self.metadata == other.metadata
+    }
+
     pub fn panel_order(&self) -> Vec<usize> {
         fn siblings(project: &PhotoProject, start: usize, end: usize, order: &mut Vec<usize>) {
             let mut index = end;
