@@ -7,8 +7,38 @@ use stohs_editor::model::{
     AnnotationKind, AnnotationStyle, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba,
     EditorTool, Point2f, Rect2f, StepType,
 };
-use stohs_editor::render::render_flattened;
+use stohs_editor::render::{render_flattened, render_with_photo_preview};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
+
+#[test]
+fn photo_selection_limits_preview_and_apply_and_undo_preserves_unselected_pixels() {
+    let base = solid_image(4, 3, 17, 31, 127);
+    let mut session = EditorSession::new(base.clone());
+    assert!(
+        session
+            .select_photo_rect(Rect2f::new(1.0, 0.0, 2.0, 3.0))
+            .unwrap()
+    );
+    let invert = PhotoAdjustment::Invert;
+    let preview = render_with_photo_preview(&session, Some(&invert.prepare())).unwrap();
+    session.apply_photo_adjustment(invert);
+    let edited = render_flattened(&session).unwrap();
+    assert_eq!(preview, edited);
+    assert_eq!(
+        &edited.pixels[..16],
+        &[
+            17, 31, 127, 255, 238, 224, 128, 255, 238, 224, 128, 255, 17, 31, 127, 255
+        ]
+    );
+    assert!(session.undo());
+    assert_eq!(render_flattened(&session).unwrap(), base);
+    assert!(session.set_photo_selection(None));
+    assert!(session.reselect_photo());
+    assert_eq!(
+        render_with_photo_preview(&session, Some(&invert.prepare())).unwrap(),
+        preview
+    );
+}
 
 #[test]
 fn photo_layers_composite_and_adjust_only_the_active_raster() {

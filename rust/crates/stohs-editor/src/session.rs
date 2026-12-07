@@ -86,6 +86,8 @@ pub struct EditorSession {
     original_image: Arc<RgbaImage>,
     photo_project: Option<Arc<PhotoProject>>,
     original_photo_project: Option<Arc<PhotoProject>>,
+    pub photo_selection: Option<Arc<RgbaImage>>,
+    pub last_photo_selection: Option<Arc<RgbaImage>>,
     pub active_tool: EditorTool,
     pub default_style: AnnotationStyle,
     pub annotations: Vec<Annotation>,
@@ -109,6 +111,8 @@ impl EditorSession {
             base_image,
             photo_project: None,
             original_photo_project: None,
+            photo_selection: None,
+            last_photo_selection: None,
             active_tool: EditorTool::Rectangle,
             default_style: AnnotationStyle::default(),
             annotations: Vec::new(),
@@ -130,6 +134,7 @@ impl EditorSession {
     }
 
     pub fn open_photo_project(&mut self, project: PhotoProject) {
+        self.photo_selection.clone_from(&project.selection);
         let project = Arc::new(project);
         self.original_photo_project = Some(Arc::clone(&project));
         self.photo_project = Some(project);
@@ -151,7 +156,9 @@ impl EditorSession {
     pub fn edit_photo_layers(&mut self, apply: impl FnOnce(&mut PhotoProject) -> bool) -> bool {
         let before = Arc::new(self.snapshot());
         let active = self.photo_project.get_or_insert_with(|| {
-            Arc::new(PhotoProject::from_image(Arc::clone(&self.base_image)))
+            let mut project = PhotoProject::from_image(Arc::clone(&self.base_image));
+            project.selection.clone_from(&self.photo_selection);
+            Arc::new(project)
         });
         if !apply(Arc::make_mut(active)) {
             self.restore(&before);
@@ -177,6 +184,65 @@ impl EditorSession {
             project.layers.insert(project.active, layer);
             true
         })
+    }
+
+    pub fn select_photo_rect(&mut self, rect: Rect2f) -> EditorResult<bool> {
+        let width = self.base_image.width;
+        let height = self.base_image.height;
+        let rect = rect.normalized();
+        let left = rect.x.floor().clamp(0.0, width as f32) as u32;
+        let top = rect.y.floor().clamp(0.0, height as f32) as u32;
+        let right = (rect.x + rect.width).ceil().clamp(0.0, width as f32) as u32;
+        let bottom = (rect.y + rect.height).ceil().clamp(0.0, height as f32) as u32;
+        if left >= right || top >= bottom {
+            return Ok(false);
+        }
+        let bytes = width as usize * height as usize * 4;
+        if let Some(project) = self.photo_project() {
+            let existing = project
+                .selection
+                .as_ref()
+                .map_or(0, |mask| mask.pixels.len());
+            if !project.fits_layer_bytes(bytes, existing) {
+                return Err(EditorError::LayeredCanvasOperation);
+            }
+        }
+        let mut mask = RgbaImage::new(width, height)?;
+        for row in mask
+            .pixels
+            .chunks_exact_mut(width as usize * 4)
+            .take(bottom as usize)
+            .skip(top as usize)
+        {
+            row[left as usize * 4..right as usize * 4].fill(255);
+        }
+        Ok(self.set_photo_selection(Some(Arc::new(mask))))
+    }
+
+    pub fn set_photo_selection(&mut self, selection: Option<Arc<RgbaImage>>) -> bool {
+        if self.photo_selection == selection {
+            return false;
+        }
+        let before = Arc::new(self.snapshot());
+        if self.photo_selection.is_some() {
+            self.last_photo_selection.clone_from(&self.photo_selection);
+        }
+        self.photo_selection = selection;
+        if let Some(project) = &mut self.photo_project {
+            Arc::make_mut(project)
+                .selection
+                .clone_from(&self.photo_selection);
+        }
+        let after = Arc::new(self.snapshot());
+        self.history
+            .push(EditorCommand::ReplaceCanvas { before, after });
+        true
+    }
+
+    pub fn reselect_photo(&mut self) -> bool {
+        self.last_photo_selection
+            .clone()
+            .is_some_and(|selection| self.set_photo_selection(Some(selection)))
     }
 
     pub fn new_photo_layer(&mut self) -> bool {
@@ -224,7 +290,12 @@ impl EditorSession {
             return Ok(false);
         }
         let layer = &project.layers[project.active];
-        let output = crate::render::paint_photo_stroke(layer, points, &self.default_style)?;
+        let output = crate::render::paint_photo_stroke(
+            layer,
+            points,
+            &self.default_style,
+            self.photo_selection.as_deref(),
+        )?;
         if output == *layer.image {
             return Ok(false);
         }
@@ -272,6 +343,8 @@ impl EditorSession {
         self.original_image = Arc::clone(&self.base_image);
         self.photo_project = None;
         self.original_photo_project = None;
+        self.photo_selection = None;
+        self.last_photo_selection = None;
         self.annotations.clear();
         self.selected_id = None;
         self.crop = None;
@@ -291,6 +364,12 @@ impl EditorSession {
                     .original_photo_project
                     .as_deref()
                     .map(|project| &project.layers)
+            || (self.photo_project.is_some()
+                && self.photo_selection.as_ref()
+                    != self
+                        .original_photo_project
+                        .as_ref()
+                        .and_then(|project| project.selection.as_ref()))
             || ((self.beautify.enabled || self.initial_beautify.enabled)
                 && self.beautify != self.initial_beautify)
     }
@@ -309,10 +388,17 @@ impl EditorSession {
             return;
         }
         if self.photo_project.is_some() {
+            let selection = self.photo_selection.clone();
             self.edit_photo_layers(|project| {
                 let layer = &mut project.layers[project.active];
                 let mut output = layer.image.as_ref().clone();
-                adjustment.apply(&mut output);
+                apply_in_selection(
+                    adjustment,
+                    &mut output,
+                    selection.as_deref(),
+                    layer.x,
+                    layer.y,
+                );
                 if output == *layer.image {
                     return false;
                 }
@@ -322,7 +408,13 @@ impl EditorSession {
             return;
         }
         let mut adjusted = self.base_image.as_ref().clone();
-        adjustment.apply(&mut adjusted);
+        apply_in_selection(
+            adjustment,
+            &mut adjusted,
+            self.photo_selection.as_deref(),
+            0,
+            0,
+        );
         if adjusted == *self.base_image {
             return;
         }
@@ -430,6 +522,8 @@ impl EditorSession {
             });
         }
         self.base_image = Arc::new(expanded);
+        self.photo_selection = None;
+        self.last_photo_selection = None;
         let rect = Rect2f::new(x as f32, y as f32, w as f32, h as f32);
         self.append_annotation(image_annotation(image, rect), None);
         let after = Arc::new(self.snapshot());
@@ -684,6 +778,8 @@ impl EditorSession {
 
         let before = Arc::new(self.snapshot());
         self.base_image = Arc::new(out);
+        self.photo_selection = None;
+        self.last_photo_selection = None;
         self.crop = crop;
         self.annotations
             .retain_mut(|annotation| cut.annotation(annotation));
@@ -706,6 +802,8 @@ impl EditorSession {
             crop: self.crop,
             selected_id: self.selected_id,
             photo_project: self.photo_project.clone(),
+            photo_selection: self.photo_selection.clone(),
+            last_photo_selection: self.last_photo_selection.clone(),
         }
     }
 
@@ -715,6 +813,9 @@ impl EditorSession {
         self.crop = state.crop;
         self.selected_id = state.selected_id;
         self.photo_project.clone_from(&state.photo_project);
+        self.photo_selection.clone_from(&state.photo_selection);
+        self.last_photo_selection
+            .clone_from(&state.last_photo_selection);
     }
 
     pub fn set_beautify(&mut self, cfg: BeautifyConfig) {
@@ -802,6 +903,26 @@ impl EditorSession {
             EditorCommand::SetBeautify { after, .. } => self.beautify = after,
         }
         true
+    }
+}
+
+fn apply_in_selection(
+    adjustment: stohs_core::image_effects::PhotoAdjustment,
+    image: &mut RgbaImage,
+    selection: Option<&RgbaImage>,
+    x: i32,
+    y: i32,
+) {
+    if let Some(selection) = selection {
+        adjustment.apply_weighted(image, |px, py| {
+            crate::photo_project::selection_coverage(
+                selection,
+                i64::from(px) + i64::from(x),
+                i64::from(py) + i64::from(y),
+            )
+        });
+    } else {
+        adjustment.apply(image);
     }
 }
 

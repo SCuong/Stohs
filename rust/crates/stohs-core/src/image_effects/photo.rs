@@ -253,10 +253,19 @@ impl PhotoAdjustment {
     }
 
     pub fn apply(self, image: &mut RgbaImage) {
+        self.apply_weighted(image, |_, _| 255);
+    }
+
+    pub fn apply_weighted(self, image: &mut RgbaImage, weight: impl Fn(u32, u32) -> u8) {
         let prepared = self.prepare();
-        for pixel in image.pixels.as_chunks_mut::<4>().0 {
+        let width = image.width;
+        for (index, pixel) in image.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let alpha = u16::from(pixel[3]);
             if alpha == 0 {
+                continue;
+            }
+            let weight = weight(index as u32 % width, index as u32 / width);
+            if weight == 0 {
                 continue;
             }
             let mut premultiplied = *pixel;
@@ -264,7 +273,7 @@ impl PhotoAdjustment {
                 *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
             }
             let before = premultiplied;
-            prepared.apply_premultiplied(&mut premultiplied);
+            prepared.apply_masked_premultiplied(&mut premultiplied, weight);
             if premultiplied == before {
                 continue;
             }
@@ -281,6 +290,22 @@ pub struct PreparedPhotoAdjustment {
 }
 
 impl PreparedPhotoAdjustment {
+    pub fn apply_masked_premultiplied(&self, pixel: &mut [u8; 4], opacity: u8) {
+        if opacity == 0 {
+            return;
+        }
+        if opacity == 255 {
+            return self.apply_premultiplied(pixel);
+        }
+        let before = *pixel;
+        self.apply_premultiplied(pixel);
+        let opacity = u16::from(opacity);
+        for (channel, source) in pixel[..3].iter_mut().zip(before) {
+            *channel = ((u16::from(source) * (255 - opacity) + u16::from(*channel) * opacity + 127)
+                / 255) as u8;
+        }
+    }
+
     /// Applies the same alpha-aware transform to the canvas preview and the committed pixels.
     pub fn apply_premultiplied(&self, pixel: &mut [u8; 4]) {
         let alpha = f32::from(pixel[3]);

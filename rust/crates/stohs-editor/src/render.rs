@@ -23,7 +23,7 @@ use crate::model::{
     Annotation, AnnotationKind, AnnotationStyle, ArrowStyle, BeautifyConfig, BorderStyle,
     ColorRgba, Point2f, Rect2f,
 };
-use crate::photo_project::{PhotoBlendMode, PhotoLayer};
+use crate::photo_project::{PhotoBlendMode, PhotoLayer, mask_pixel_coverage, selection_coverage};
 use crate::session::EditorSession;
 
 /// Render the entire `EditorSession` (annotations -> crop -> optional beautify)
@@ -65,7 +65,13 @@ pub fn render_with_photo_preview(
                 && i64::from(layer.x) < i64::from(project.width)
                 && i64::from(layer.y) < i64::from(project.height)
             {
-                let adjustment = preview.filter(|_| index == project.active);
+                let adjustment = preview.filter(|_| index == project.active).map(|preview| {
+                    (
+                        preview,
+                        session.photo_selection.as_deref(),
+                        [layer.x, layer.y],
+                    )
+                });
                 let mut source = rgba_to_pixmap(&layer.image, adjustment)?;
                 if layer.mask_enabled
                     && let Some(mask) = &layer.mask
@@ -89,7 +95,10 @@ pub fn render_with_photo_preview(
         }
         canvas
     } else {
-        rgba_to_pixmap(base, preview)?
+        rgba_to_pixmap(
+            base,
+            preview.map(|preview| (preview, session.photo_selection.as_deref(), [0, 0])),
+        )?
     };
 
     // 1. Render annotations in z-order.
@@ -146,10 +155,12 @@ fn apply_layer_mask(source: &mut Pixmap, layer: &PhotoLayer, mask: &RgbaImage) {
             &mask.pixels.as_chunks::<4>().0[mask_y as usize * mask_width..][..mask_width];
         for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let mask_x = i64::from(layer.x) + x as i64;
-            let coverage = mask_row.get(mask_x as usize).map_or(0, |[r, g, b, a]| {
-                let luma = 299 * u32::from(*r) + 587 * u32::from(*g) + 114 * u32::from(*b);
-                (luma * u32::from(*a) / 255_000) as u16
-            });
+            let coverage = u16::from(
+                mask_row
+                    .get(mask_x as usize)
+                    .copied()
+                    .map_or(0, mask_pixel_coverage),
+            );
             for value in pixel {
                 *value = ((u16::from(*value) * coverage + 127) / 255) as u8;
             }
@@ -159,7 +170,7 @@ fn apply_layer_mask(source: &mut Pixmap, layer: &PhotoLayer, mask: &RgbaImage) {
 
 fn rgba_to_pixmap(
     img: &RgbaImage,
-    preview: Option<&PreparedPhotoAdjustment>,
+    preview: Option<(&PreparedPhotoAdjustment, Option<&RgbaImage>, [i32; 2])>,
 ) -> EditorResult<Pixmap> {
     let mut pixmap =
         Pixmap::new(img.width, img.height).ok_or(stohs_core::CoreError::InvalidImage {
@@ -169,12 +180,13 @@ fn rgba_to_pixmap(
         })?;
     // Convert straight RGBA -> premultiplied RGBA required by tiny-skia.
     let dst = pixmap.data_mut();
-    for (src, d) in img
+    for (index, (src, d)) in img
         .pixels
         .as_chunks::<4>()
         .0
         .iter()
         .zip(dst.as_chunks_mut::<4>().0.iter_mut())
+        .enumerate()
     {
         if src[3] == 0 {
             *d = [0, 0, 0, 0];
@@ -187,8 +199,16 @@ fn rgba_to_pixmap(
                 *color = ((u16::from(*color) * a + 127) / 255) as u8;
             }
         }
-        if let Some(preview) = preview {
-            preview.apply_premultiplied(d);
+        if let Some((preview, selection, [x, y])) = preview {
+            let coverage = selection.map_or(255, |selection| {
+                let width = img.width as usize;
+                selection_coverage(
+                    selection,
+                    i64::from(x) + (index % width) as i64,
+                    i64::from(y) + (index / width) as i64,
+                )
+            });
+            preview.apply_masked_premultiplied(d, coverage);
         }
     }
     Ok(pixmap)
@@ -480,6 +500,7 @@ pub(crate) fn paint_photo_stroke(
     layer: &crate::photo_project::PhotoLayer,
     points: &[Point2f],
     style: &AnnotationStyle,
+    selection: Option<&RgbaImage>,
 ) -> EditorResult<RgbaImage> {
     let mut pixmap = rgba_to_pixmap(&layer.image, None)?;
     let blend = if layer.lock_transparency {
@@ -493,6 +514,32 @@ pub(crate) fn paint_photo_stroke(
     };
     let offset = Transform::from_translate(-(layer.x as f32), -(layer.y as f32));
     stroke_freehand(&mut pixmap, points, style, stroke, blend, offset);
+    if let Some(selection) = selection {
+        let width = layer.image.width as usize;
+        for (index, (new, old)) in pixmap
+            .data_mut()
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(layer.image.pixels.as_chunks::<4>().0)
+            .enumerate()
+        {
+            let x = i64::from(layer.x) + (index % width) as i64;
+            let y = i64::from(layer.y) + (index / width) as i64;
+            let weight = u16::from(selection_coverage(selection, x, y));
+            if weight != 255 {
+                let alpha = u16::from(old[3]);
+                for (channel, new) in new.iter_mut().enumerate() {
+                    let before = if channel == 3 {
+                        alpha
+                    } else {
+                        (u16::from(old[channel]) * alpha + 127) / 255
+                    };
+                    *new = ((before * (255 - weight) + u16::from(*new) * weight + 127) / 255) as u8;
+                }
+            }
+        }
+    }
     let mut painted = pixmap_to_rgba(&pixmap)?;
     for ((output, old), new) in painted
         .pixels

@@ -50,6 +50,8 @@ pub struct CanvasSnapshot {
     pub(crate) crop: Option<PixelRect>,
     pub(crate) selected_id: Option<u64>,
     pub(crate) photo_project: Option<Arc<PhotoProject>>,
+    pub(crate) photo_selection: Option<Arc<RgbaImage>>,
+    pub(crate) last_photo_selection: Option<Arc<RgbaImage>>,
 }
 
 #[derive(Debug, Default)]

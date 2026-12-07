@@ -24,6 +24,7 @@ pub struct PhotoProject {
     pub resolution: f32,
     pub active: usize,
     pub layers: Vec<PhotoLayer>,
+    pub selection: Option<Arc<RgbaImage>>,
     metadata: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -145,6 +146,8 @@ struct Manifest {
     resolution: f32,
     active_layer_index: i32,
     layers: Vec<LayerEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selection: Option<String>,
     #[serde(flatten)]
     metadata: serde_json::Map<String, serde_json::Value>,
 }
@@ -181,6 +184,9 @@ fn mask_enabled_by_default() -> bool {
 
 impl PhotoProject {
     pub fn crop(&mut self, rect: PixelRect) -> stohs_core::CoreResult<()> {
+        if let Some(selection) = &mut self.selection {
+            *selection = Arc::new(selection.crop(rect)?);
+        }
         for layer in &mut self.layers {
             layer.x = layer.x.saturating_sub(rect.x as i32);
             layer.y = layer.y.saturating_sub(rect.y as i32);
@@ -194,7 +200,15 @@ impl PhotoProject {
     }
 
     pub(crate) fn fits_layer_bytes(&self, added: usize, removed: usize) -> bool {
-        let kept: usize = self.layers.iter().map(PhotoLayer::pixel_bytes).sum();
+        let kept = self
+            .layers
+            .iter()
+            .map(PhotoLayer::pixel_bytes)
+            .sum::<usize>()
+            + self
+                .selection
+                .as_ref()
+                .map_or(0, |selection| selection.pixels.len());
         kept.saturating_sub(removed).saturating_add(added) <= MAX_IMAGE_BYTES
     }
 
@@ -205,6 +219,7 @@ impl PhotoProject {
             resolution: 72.0,
             active: 0,
             layers: vec![PhotoLayer::new("Background".into(), image)],
+            selection: None,
             metadata: Default::default(),
         }
     }
@@ -230,6 +245,17 @@ impl PhotoProject {
             }
         }
         let mut budget = MAX_IMAGE_BYTES;
+        let selection = manifest
+            .selection
+            .as_deref()
+            .map(|name| read_png(&mut zip, name, &mut budget))
+            .transpose()?;
+        if selection
+            .as_ref()
+            .is_some_and(|mask| mask.width != manifest.width || mask.height != manifest.height)
+        {
+            return Err("The SXPE selection does not match the document size.".into());
+        }
         let mut layers = Vec::with_capacity(manifest.layers.len());
         for layer in manifest.layers {
             if layer.kind != "Raster"
@@ -300,6 +326,7 @@ impl PhotoProject {
             resolution: manifest.resolution,
             active,
             layers,
+            selection: selection.map(Arc::new),
             metadata: manifest.metadata,
         })
     }
@@ -314,8 +341,18 @@ impl PhotoProject {
             resolution: self.resolution,
             active_layer_index: i32::try_from(self.active)?,
             layers: Vec::with_capacity(self.layers.len()),
+            selection: None,
             metadata: self.metadata.clone(),
         };
+        if let Some(selection) = &self.selection {
+            let name = "selection/0000.png";
+            zip.start_file(
+                name,
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+            )?;
+            zip.write_all(&encode_png(selection, PngBitDepth::Bit32, 1)?)?;
+            manifest.selection = Some(name.into());
+        }
         for (index, layer) in self.layers.iter().enumerate() {
             let pixels = format!("layers/{index:04}.png");
             zip.start_file(
@@ -362,6 +399,22 @@ impl PhotoProject {
         serde_json::to_writer(&mut zip, &manifest)?;
         Ok(zip.finish()?.into_inner())
     }
+}
+
+pub(crate) fn mask_pixel_coverage([r, g, b, a]: [u8; 4]) -> u8 {
+    let luma = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
+    (luma * u32::from(a) / 255_000) as u8
+}
+
+pub(crate) fn selection_coverage(selection: &RgbaImage, x: i64, y: i64) -> u8 {
+    if !(0..i64::from(selection.width)).contains(&x)
+        || !(0..i64::from(selection.height)).contains(&y)
+    {
+        return 0;
+    }
+    mask_pixel_coverage(
+        selection.pixels.as_chunks::<4>().0[y as usize * selection.width as usize + x as usize],
+    )
 }
 
 impl PhotoLayer {

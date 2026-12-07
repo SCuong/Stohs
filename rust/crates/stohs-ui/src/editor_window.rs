@@ -85,6 +85,9 @@ pub struct EditorView {
     cursor_stamp: CursorStamp,
     photo_tools: bool,
     photo_layers_open: bool,
+    photo_marquee: bool,
+    selection_outline_source: Option<Arc<RgbaImage>>,
+    selection_outline: Option<Rect2f>,
     layer_name_edit: Option<String>,
     photo_adjustment: Option<PhotoAdjustment>,
     photo_preview_enabled: bool,
@@ -126,6 +129,9 @@ impl EditorView {
             cursor_stamp: CursorStamp::default(),
             photo_tools: false,
             photo_layers_open: false,
+            photo_marquee: false,
+            selection_outline_source: None,
+            selection_outline: None,
             layer_name_edit: None,
             photo_adjustment: None,
             photo_preview_enabled: true,
@@ -175,6 +181,7 @@ impl EditorView {
     }
 
     pub fn set_tool(&mut self, tool: EditorTool) {
+        self.photo_marquee = false;
         self.session.active_tool = tool;
         if tool == EditorTool::Image {
             self.pending_actions.push(EditorAction::BrowseImage);
@@ -418,6 +425,41 @@ impl EditorView {
             if self.photo_tools {
                 ui.horizontal_wrapped(|ui| {
                     ui.toggle_value(&mut self.photo_layers_open, "Layers");
+                    ui.menu_button("Selection", |ui| {
+                        if ui
+                            .selectable_label(self.photo_marquee, "Rectangle selection")
+                            .clicked()
+                        {
+                            self.session.active_tool = EditorTool::Rectangle;
+                            self.photo_marquee = true;
+                            self.session.selected_id = None;
+                            ui.close();
+                        }
+                        if ui.button("Select all").clicked() {
+                            self.select_all_photo();
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                self.session.photo_selection.is_some(),
+                                egui::Button::new("Deselect"),
+                            )
+                            .clicked()
+                        {
+                            self.change_photo_selection(false);
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                self.session.last_photo_selection.is_some(),
+                                egui::Button::new("Reselect"),
+                            )
+                            .clicked()
+                        {
+                            self.change_photo_selection(true);
+                            ui.close();
+                        }
+                    });
                     if self.session.photo_project().is_some()
                         && ui.button("Export image…").clicked()
                         && let Some(image) = self.flatten_current()
@@ -689,7 +731,7 @@ impl EditorView {
                     .max_height((ui.available_height() - 6.0).max(80.0))
                     .show(ui, |ui| {
                         for &tool in &EditorTool::ALL {
-                            let selected = self.session.active_tool == tool;
+                            let selected = !self.photo_marquee && self.session.active_tool == tool;
                             let label =
                                 format!("{} ({})", editor_tool_label(tool), tool.shortcut_key());
                             if ui.selectable_label(selected, label).clicked() {
@@ -711,6 +753,7 @@ impl EditorView {
         // 4. Central interactive canvas
         egui::CentralPanel::default().show(ui, |ui| {
             self.ensure_rendered_texture(ui.ctx());
+            self.update_photo_selection_outline();
 
             let avail = ui.available_rect_before_wrap();
             let resp = ui.allocate_rect(avail, Sense::click_and_drag());
@@ -733,6 +776,18 @@ impl EditorView {
 
                 // Selection outline + resize handle markers
                 let image_origin = self.image_origin(img_rect);
+                if let Some(selection) = self.selection_outline {
+                    let min = image_origin + Vec2::new(selection.x, selection.y) * self.zoom;
+                    let max = min + Vec2::new(selection.width, selection.height) * self.zoom;
+                    ui.painter()
+                        .with_clip_rect(img_rect.intersect(avail))
+                        .rect_stroke(
+                            Rect::from_min_max(min, max),
+                            CornerRadius::ZERO,
+                            Stroke::new(1.5, tokens.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                }
                 if let Some(sel_id) = self.session.selected_id
                     && let Some(ann) = self.session.annotations.iter().find(|a| a.id == sel_id)
                 {
@@ -1291,6 +1346,22 @@ impl EditorView {
             }
         }
         if self.photo_tools {
+            let select_all = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
+            let reselect =
+                egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::D);
+            let deselect = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
+            if ui.input_mut(|i| i.consume_shortcut(&select_all)) {
+                self.select_all_photo();
+                return;
+            }
+            if ui.input_mut(|i| i.consume_shortcut(&reselect)) {
+                self.change_photo_selection(true);
+                return;
+            }
+            if ui.input_mut(|i| i.consume_shortcut(&deselect)) {
+                self.change_photo_selection(false);
+                return;
+            }
             let levels = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
             let invert = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
             let black_and_white = egui::KeyboardShortcut::new(
@@ -1510,6 +1581,10 @@ impl EditorView {
 
     fn commit_drawn_tool(&mut self, a: Point2f, b: Point2f) {
         let rect = Rect2f::from_points(a, b);
+        if self.photo_marquee {
+            self.select_photo_rect(rect);
+            return;
+        }
         if rect.width < 3.0 && rect.height < 3.0 && self.session.active_tool != EditorTool::Freehand
         {
             return;
@@ -1613,6 +1688,77 @@ impl EditorView {
         };
         self.session.add_annotation(kind, None);
         self.mark_dirty();
+    }
+
+    fn select_photo_rect(&mut self, rect: Rect2f) {
+        match self.session.select_photo_rect(rect) {
+            Ok(true) => self.mark_dirty(),
+            Ok(false) => {}
+            Err(error) => self.set_status_note(error.to_string()),
+        }
+    }
+
+    fn select_all_photo(&mut self) {
+        let base = self.session.base_image();
+        let crop = self.session.crop.unwrap_or(PixelRect {
+            x: 0,
+            y: 0,
+            width: base.width,
+            height: base.height,
+        });
+        self.select_photo_rect(Rect2f::new(
+            crop.x as f32,
+            crop.y as f32,
+            crop.width as f32,
+            crop.height as f32,
+        ));
+    }
+
+    fn change_photo_selection(&mut self, reselect: bool) {
+        let changed = if reselect {
+            self.session.reselect_photo()
+        } else {
+            self.session.set_photo_selection(None)
+        };
+        if changed {
+            self.mark_dirty();
+        }
+    }
+
+    fn update_photo_selection_outline(&mut self) {
+        let current = &self.session.photo_selection;
+        match (&self.selection_outline_source, current) {
+            (Some(previous), Some(current)) if Arc::ptr_eq(previous, current) => return,
+            (None, None) => return,
+            _ => {}
+        }
+        self.selection_outline_source.clone_from(current);
+        self.selection_outline = current.as_ref().and_then(|mask| {
+            let (mut left, mut top, mut right, mut bottom) = (mask.width, mask.height, 0, 0);
+            for (y, row) in mask
+                .pixels
+                .chunks_exact(mask.width as usize * 4)
+                .enumerate()
+            {
+                for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+                    if pixel[3] != 0 && pixel[..3].iter().any(|&channel| channel != 0) {
+                        left = left.min(x as u32);
+                        top = top.min(y as u32);
+                        right = right.max(x as u32 + 1);
+                        bottom = bottom.max(y as u32 + 1);
+                    }
+                }
+            }
+            // shortcut: irregular selections show their bounds until shape outlines are implemented.
+            (left < right && top < bottom).then(|| {
+                Rect2f::new(
+                    left as f32,
+                    top as f32,
+                    (right - left) as f32,
+                    (bottom - top) as f32,
+                )
+            })
+        });
     }
 }
 

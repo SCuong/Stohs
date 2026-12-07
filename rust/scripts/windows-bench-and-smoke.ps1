@@ -1767,6 +1767,12 @@ function Test-PhotoEditorRasterProject([switch]$Masked) {
                 $graphics.Clear([Drawing.Color]::Black)
                 $graphics.FillRectangle([Drawing.Brushes]::White,0,0,14,48)
                 $mask.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+                $stream.Dispose()
+                $manifest.Selection = 'selection/partial.png'
+                $stream = $archive.CreateEntry($manifest.Selection).Open()
+                $graphics.Clear([Drawing.Color]::Black)
+                $graphics.FillRectangle([Drawing.Brushes]::White,0,0,10,48)
+                $mask.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
             } finally { $stream.Dispose(); $graphics.Dispose(); $mask.Dispose() }
         }
         $writer = [IO.StreamWriter]::new($archive.CreateEntry('document.json').Open())
@@ -1796,6 +1802,9 @@ function Test-PhotoEditorRasterProject([switch]$Masked) {
         try {
             $isolated = $after.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() -and
                 $after.GetPixel(1,1).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
+            if ($Masked) {
+                $isolated = $isolated -and $after.GetPixel(12,10).ToArgb() -eq [Drawing.Color]::FromArgb(255,191,255).ToArgb()
+            }
             $after.Save((Join-Path $OutDir "$tag-preview.png"))
         } finally { $after.Dispose() }
         if ((Get-FileHash -LiteralPath $project).Hash -ne $original) { throw 'The source project changed before Save' }
@@ -1823,6 +1832,7 @@ function Test-PhotoEditorRasterProject([switch]$Masked) {
                     $kept = $kept -and $saved.Layers[1].BlendMode -eq 'Screen' -and $saved.Layers[1].MaskEnabled -and
                         $mask.GetPixel(8,10).R -eq 255 -and $mask.GetPixel(18,10).R -eq 0
                 } finally { $mask.Dispose(); $stream.Dispose() }
+                $kept = $kept -and $null -ne $archive.GetEntry($saved.Selection)
             }
         } finally { $archive.Dispose() }
         $check = if ($Masked) { 'PhotoRasterMaskRoundTrip' } else { 'PhotoEditorRasterProject' }
