@@ -21,10 +21,8 @@ param(
     [string]$Exe = '',
     [string]$WorkRoot = '',
     [string]$OutDir = '',
-    [string]$CSharpExe = '',
     [switch]$UseExtractedPackage,
     [switch]$RunSoak,
-    [switch]$MeasurePairedLaunch,
     [switch]$FailOnUiaMissing
 )
 
@@ -1020,105 +1018,6 @@ print(json.dumps({"Rows": rows, "Sequence": 42, "Integrity": "ok"}))
     $untouched = (Get-FileHash -LiteralPath $source).Hash -eq $before -and
         (Get-FileHash -LiteralPath "$source-wal").Hash -eq $walBefore
     Add-Check 'LegacySqliteWal' $(if ($verified -and $untouched) { 'PASS' } else { 'FAIL' }) "WalOnlyRowAndSequence=$verified, SourceDbAndWalUnchanged=$untouched"
-    if ($CSharpExe -and $verified -and $untouched) {
-        try {
-            Test-CSharpRollback $exe $stage $source $before $walBefore
-        } catch {
-            Add-Check 'CSharpReopensRustRollback' 'FAIL' $_.Exception.Message
-            $_.ScriptStackTrace | Set-Content -LiteralPath (Join-Path $OutDir 'csharp-rollback-error.txt')
-        }
-    }
-}
-
-function Test-CSharpRollback([string]$RustExe, [string]$RustRoot, [string]$LegacyDb, [string]$LegacyHash, [string]$WalHash) {
-    $config = Join-Path $RustRoot 'Stohs-Rust/ApplicationConfig.json'
-    $settings = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
-    $settings.Language = 'English'
-    $settings.ShowStartScreen = $false
-    $settings.HistorySaveTasks = $true
-    $settings.DefaultTaskSettings.AfterCaptureJob = 'SaveImageToFile'
-    $settings.DefaultTaskSettings.UploadSettings.NameFormatPattern = 'rollback-new-capture'
-    $settings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $config -Encoding UTF8
-    $process = Start-Process -FilePath $RustExe -WorkingDirectory $RustRoot -ArgumentList '-NoHotkeys' -PassThru
-    try {
-        $window = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs' -TimeoutMs 10000
-        if (-not $window) { throw 'The imported Rust profile did not open' }
-        $capture = Invoke-RegionCaptureCycle $process.Id 'CutoverDelta' $false $false $RustExe $RustRoot
-        if (-not $capture.Closed) { throw 'The capture overlay did not close' }
-        $screenshots = Join-Path $RustRoot 'Stohs-Rust/Screenshots'
-        $file = $null
-        for ($attempt = 0; $attempt -lt 40 -and -not $file; $attempt++) {
-            $file = Get-ChildItem -LiteralPath $screenshots -Filter 'rollback-new-capture*.png' -File -Recurse -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-            if (-not $file) { Start-Sleep -Milliseconds 100 }
-        }
-        if (-not $file) { throw 'The Rust profile did not create the post-cutover capture' }
-    } finally {
-        if (-not $process.HasExited) {
-            $stop = Start-Process -FilePath $RustExe -WorkingDirectory $RustRoot -ArgumentList '-ExitStohs' -PassThru
-            $null = $stop.WaitForExit(3000)
-            if (-not $process.WaitForExit(5000)) { $process.Kill(); throw 'The Rust profile did not close cleanly before export' }
-        }
-    }
-    $captureHash = (Get-FileHash -LiteralPath $file.FullName).Hash
-    $archive = Join-Path $RustRoot 'rollback snapshot.sxb'
-    $export = Start-Process -FilePath $RustExe -WorkingDirectory $RustRoot -ArgumentList '-ExportBackup',('"' + $archive + '"') -PassThru
-    if (-not $export.WaitForExit(15000)) { $export.Kill(); throw 'Rollback archive export did not exit' }
-    if ($export.ExitCode -ne 0) { throw "Rollback archive export returned $($export.ExitCode)" }
-
-    $rollback = (New-Item -ItemType Directory (Join-Path $WorkRoot 'CSharpRollback')).FullName
-    $baseline = Split-Path (Resolve-Path -LiteralPath $CSharpExe).Path
-    Get-ChildItem -LiteralPath $baseline | Where-Object Name -ne 'Stohs' | Copy-Item -Destination $rollback -Recurse
-    $exe = Join-Path $rollback 'Stohs.exe'
-    New-Item -ItemType File -Force -Path (Join-Path $rollback 'Portable') | Out-Null
-    # The C# in-app import filters out databases. Restore the complete snapshot before starting it.
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory($archive, (Join-Path $rollback 'Stohs'))
-    $db = Join-Path $rollback 'Stohs/History.db'
-    $profileHash = (Get-FileHash -LiteralPath $db).Hash
-    $process = Start-Process -FilePath $exe -WorkingDirectory $rollback -ArgumentList '-portable','-NoHotkeys' -PassThru
-    try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 18000
-        if (-not $main) { throw 'C# did not open the staged rollback profile' }
-        $opened = $false
-        for ($attempt = 0; $attempt -lt 35 -and -not $opened; $attempt++) {
-            $opened = Click-OwnedUiaControl $main 'History...'
-            if (-not $opened) { Start-Sleep -Milliseconds 100 }
-        }
-        if (-not $opened) {
-            Dump-UiaDescendants $main (Join-Path $OutDir 'csharp-rollback-main.txt')
-            throw 'C# History was unavailable after rollback'
-        }
-        $history = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs - History' -TimeoutMs 10000
-        if (-not $history) { throw 'C# did not open restored history' }
-        $names = @(('anh-' + [char]0x1ec7 + '.png'), $file.Name)
-        $tree = Join-Path $OutDir 'csharp-rollback-history.txt'
-        $found = $false
-        for ($attempt = 0; $attempt -lt 35 -and -not $found; $attempt++) {
-            Dump-UiaDescendants $history $tree
-            $displayed = Get-Content -LiteralPath $tree -Raw
-            $found = $displayed.Contains($names[0]) -and $displayed.Contains($names[1])
-            if (-not $found) { Start-Sleep -Milliseconds 100 }
-        }
-        [StohsVerifyNative]::SaveWindowPng([IntPtr]$history.Current.NativeWindowHandle, (Join-Path $OutDir 'csharp-rollback-history.png')) | Out-Null
-        $original = (Get-FileHash -LiteralPath $LegacyDb).Hash -eq $LegacyHash -and
-            (Get-FileHash -LiteralPath "$LegacyDb-wal").Hash -eq $WalHash
-        $image = (Get-FileHash -LiteralPath $file.FullName).Hash -eq $captureHash
-        $pass = $found -and $original -and $image
-        Add-Check 'CSharpReopensRustRollback' $(if ($pass) { 'PASS' } else { 'FAIL' }) "LegacyAndNewRowsVisible=$found, OriginalProfileIntact=$original, CaptureUnchanged=$image"
-        [ordered]@{
-            CSharpExeSha256 = (Get-FileHash -LiteralPath $exe).Hash
-            SnapshotSha256 = (Get-FileHash -LiteralPath $archive).Hash
-            RestoredSqliteSha256 = $profileHash
-            CaptureSha256 = $captureHash
-        } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutDir 'csharp-rollback-identity.json') -Encoding Ascii
-    } finally {
-        if (-not $process.HasExited) {
-            $stop = Start-Process -FilePath $exe -WorkingDirectory $rollback -ArgumentList '-portable','-ExitStohs' -PassThru
-            $null = $stop.WaitForExit(4000)
-            if (-not $process.WaitForExit(6000)) { $process.Kill(); throw 'C# did not exit cleanly after confirming rollback' }
-        }
-    }
 }
 
 function Test-ImportedHistorySearch([string]$RestoreExe, [string]$RestoreRoot) {
@@ -1974,18 +1873,12 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
     }
 }
 
-function Test-LegacyEffectPreset([switch]$CSharp) {
-    $name = if ($CSharp) { 'CSharpLegacyEffectPreset' } else { 'LegacyEffectPreset' }
-    $profileName = if ($CSharp) { 'Stohs' } else { 'Stohs-Rust' }
+function Test-LegacyEffectPreset {
+    $name = 'LegacyEffectPreset'
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot $name)).FullName
-    $profile = (New-Item -ItemType Directory (Join-Path $stage $profileName)).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
     $exe = Join-Path $stage 'Stohs.exe'
-    if ($CSharp) {
-        $baseline = Split-Path (Resolve-Path -LiteralPath $CSharpExe).Path
-        Get-ChildItem -LiteralPath $baseline | Where-Object Name -ne 'Stohs' | Copy-Item -Destination $stage -Recurse
-    } else {
-        Copy-Item -LiteralPath $stagedExe -Destination $exe
-    }
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
     New-Item -ItemType File -Force -Path (Join-Path $stage 'Portable') | Out-Null
     @'
 {"Language":"English","ShowTray":false,"ShowStartScreen":false,"AutoCheckUpdate":false,"DefaultTaskSettings":{
@@ -2034,10 +1927,8 @@ function Test-LegacyEffectPreset([switch]$CSharp) {
             $matched = $top.ToArgb() -eq [Drawing.Color]::FromArgb(0, 0, 0).ToArgb() -and
                 $bottom.ToArgb() -eq [Drawing.Color]::FromArgb(170, 170, 170).ToArgb()
             Add-Check "${name}Capture" $(if ($matched) { 'PASS' } else { 'FAIL' }) "SelectedPreset=1, Cropped=$($result.Width)x$($result.Height), Top=$top, Bottom=$bottom"
-            $imageName = if ($CSharp) { 'csharp-legacy-effect-preset.png' } else { 'legacy-effect-preset.png' }
-            $result.Save((Join-Path $OutDir $imageName), [Drawing.Imaging.ImageFormat]::Png)
+            $result.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
         } finally { if ($result) { $result.Dispose() } }
-        if ($CSharp) { return }
         $activate = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-OpenMainWindow' -PassThru
         $null = $activate.WaitForExit(3000)
         $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 5000
@@ -2256,10 +2147,10 @@ function Test-LocalizedNavigation {
     $repo = Join-Path $PSScriptRoot '../..'
     foreach ($case in @(@('Vietnamese','vi-VN'), @('German','de'))) {
         $language = $case[0]
-        $resource = Join-Path $repo "Stohs/Localization/Strings.$($case[1]).resx"
+        $resource = Join-Path $repo "rust/assets/localization/Strings.$($case[1]).resx"
         [xml]$xml = [IO.File]::ReadAllText($resource)
         $expected = $xml.root.data | Where-Object name -eq 'MainMenuBuilder_Capture' | Select-Object -ExpandProperty value
-        if (-not $expected) { throw "Missing C# Capture resource for $language" }
+        if (-not $expected) { throw "Missing Capture translation for $language" }
         $stage = Join-Path $WorkRoot "Locale-$language"
         New-Item -ItemType Directory -Path $stage | Out-Null
         $exe = Join-Path $stage 'Stohs.exe'
@@ -3077,7 +2968,7 @@ function Test-GalleryCombine([switch]$Configured, [switch]$Multiple) {
                 }
                 Add-Check "${prefix}$direction" $(if ($validSize -and $pixels) { 'PASS' } else { 'FAIL' }) "Size=$($joined.Width)x$($joined.Height), OrderedSourcePixels=$pixels"
                 $imageName = if ($Configured) { "gallery-combine-legacy-$direction.png" } else { "gallery-combine-$direction.png" }
-                $joined.Save((Join-Path $OutDir $imageName), [Drawing.Imaging.ImageFormat]::Png)
+                $joined.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
             } finally { $joined.Dispose() }
         }
         $matches = @(foreach ($path in $originals.Keys) { if ((Get-FileHash -LiteralPath $path).Hash -eq $originals[$path]) { $path } }).Count
@@ -3493,7 +3384,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                         $status = if ($passed) { 'PASS' } else { 'FAIL' }
                         $detail = "CapturedSize=$($image.Width)x$($image.Height), ExpectedHeight=$expectedHeight, OrderedRows=$matchedRows"
                         $imageName = if ($sticky) { 'scrolling-sticky-edges.png' } else { 'scrolling-fixture.png' }
-                        $image.Save((Join-Path $OutDir $imageName), [System.Drawing.Imaging.ImageFormat]::Png)
+                        $image.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [System.Drawing.Imaging.ImageFormat]::Png)
                     } finally { $image.Dispose() }
                 }
             } else {
@@ -3596,77 +3487,6 @@ function Write-SoakSample($Proc, [string]$Phase, [int]$Elapsed, [int]$Cycle, [st
         UserObjects = $m.UserObjects
         CpuTotalMs = $m.CpuTotalMs
     } | Export-Csv -LiteralPath $Path -Append -NoTypeInformation -Encoding UTF8
-}
-
-function Measure-PairedLaunches {
-    if (-not $CSharpExe) {
-        Add-Check 'PairedLaunchEvidence' 'BLOCKED' 'The pinned C# comparison executable is unavailable'
-        return
-    }
-    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'PairedLaunches')).FullName
-    $editions = foreach ($name in @('CSharp', 'Rust')) {
-        $folder = (New-Item -ItemType Directory (Join-Path $stage $name)).FullName
-        if ($name -eq 'CSharp') {
-            $baseline = Split-Path -Parent (Resolve-Path -LiteralPath $CSharpExe).Path
-            Get-ChildItem -LiteralPath $baseline | Where-Object Name -ne 'Stohs' | Copy-Item -Destination $folder -Recurse
-        } else {
-            Copy-Item -LiteralPath $stagedExe -Destination $folder
-        }
-        New-Item -ItemType File -Force -Path (Join-Path $folder 'Portable') | Out-Null
-        $profileName = if ($name -eq 'CSharp') { 'Stohs' } else { 'Stohs-Rust' }
-        $profile = (New-Item -ItemType Directory (Join-Path $folder $profileName)).FullName
-        '{"Language":"English","ShowTray":false,"ShowStartScreen":false}' |
-            Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
-        $binary = Join-Path $folder 'Stohs.exe'
-        [pscustomobject]@{ Name = $name; Folder = $folder; Exe = $binary; SHA256 = (Get-FileHash -LiteralPath $binary).Hash }
-    }
-    $evidence = Join-Path $OutDir 'paired-startup.csv'
-    for ($sample = 0; $sample -le 30; $sample++) {
-        $order = if ($sample % 2 -eq 0) { @(0, 1) } else { @(1, 0) }
-        foreach ($index in $order) {
-            $edition = $editions[$index]
-            $timer = [Diagnostics.Stopwatch]::StartNew()
-            $process = Start-Process -FilePath $edition.Exe -WorkingDirectory $edition.Folder -ArgumentList '-portable','-NoHotkeys' -PassThru
-            try {
-                $window = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 18000
-                if (-not $window -or -not [StohsVerifyNative]::IsWindowVisible([IntPtr]$window.Current.NativeWindowHandle)) {
-                    throw "$($edition.Name) sample $sample has no visible main window"
-                }
-                $hwndMs = $timer.ElapsedMilliseconds
-                $ready = $false
-                $deadline = $hwndMs + 5000
-                while ($timer.ElapsedMilliseconds -lt $deadline -and -not $ready) {
-                    $nodes = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                        [System.Windows.Automation.Condition]::TrueCondition)
-                    $ready = $nodes.Count -ge 8
-                    if (-not $ready) { Start-Sleep -Milliseconds 30 }
-                }
-                if (-not $ready) { throw "$($edition.Name) sample $sample did not expose its UI controls" }
-                $uiaMs = $timer.ElapsedMilliseconds
-                Start-Sleep -Milliseconds 750
-                $metrics = Get-MetricsSnapshot $process
-                [pscustomobject]@{
-                    Edition = $edition.Name; SHA256 = $edition.SHA256; Sample = $sample
-                    Scenario = if ($sample -eq 0) { 'NewFixtureProfile' } else { 'FreshProcessWithExistingProfile' }
-                    VisibleHwndMs = $hwndMs; UiAutomationMs = $uiaMs
-                    WorkingSetMiB = $metrics.WorkingSetMB; PrivateMiB = $metrics.PrivateMB
-                    Gdi = $metrics.GdiObjects; User = $metrics.UserObjects
-                } | Export-Csv -LiteralPath $evidence -Append -Encoding UTF8 -NoTypeInformation
-            } finally {
-                if ($process.HasExited) { throw "$($edition.Name) sample $sample exited before shutdown" }
-                $stop = Start-Process -FilePath $edition.Exe -WorkingDirectory $edition.Folder -ArgumentList '-portable','-ExitStohs' -PassThru
-                $null = $stop.WaitForExit(4000)
-                if (-not $process.WaitForExit(12000)) {
-                    if ($window) {
-                        Dump-UiaDescendants $window (Join-Path $OutDir "paired-$($edition.Name)-$sample-exit.txt")
-                    }
-                    $process.Kill()
-                    throw "$($edition.Name) sample $sample did not exit cleanly"
-                }
-            }
-        }
-    }
-    Add-Check 'PairedLaunchEvidence' 'PASS' 'Both executables completed one new fixture-profile launch and 30 fresh-process relaunches on this Windows runner'
 }
 
 function Test-DesktopSoak {
@@ -3792,13 +3612,6 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     } catch {
         Add-Check 'LegacyEffectPresetCapture' 'FAIL' $_.Exception.Message
     }
-    if ($CSharpExe) {
-        try {
-            Test-LegacyEffectPreset -CSharp
-        } catch {
-            Add-Check 'CSharpLegacyEffectPresetCapture' 'FAIL' $_.Exception.Message
-        }
-    }
     try {
         Test-PhotoEditor
     } catch {
@@ -3890,13 +3703,6 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
             Test-CaptureViewport $viewportTest
         } catch {
             Add-Check $viewportTest 'FAIL' $_.Exception.Message
-        }
-    }
-    if ($MeasurePairedLaunch) {
-        try {
-            Measure-PairedLaunches
-        } catch {
-            Add-Check 'PairedLaunchEvidence' 'FAIL' $_.Exception.Message
         }
     }
     try {

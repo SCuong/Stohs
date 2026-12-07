@@ -13,11 +13,10 @@ Stohs modifications: Copyright (c) 2026 Stohs contributors.
 The full GNU GPL v3 licence text is in [`LICENSE.txt`](LICENSE.txt). The upstream
 ShareX licence notice is also preserved in [`Licenses/ShareX_license.txt`](Licenses/ShareX_license.txt).
 
-Third-party components retain their own licences. For the C# edition, see
-`Licenses` and `Directory.Packages.props`. For the Rust edition, see
-`rust/Cargo.lock` and the crate notices in the Windows package's `Notices`
-directory. The Rust menu translations are built from the existing Stohs
-localization resources. The Rust PE and tray icons are built from the artwork
+Third-party components retain their own licences. See `rust/Cargo.lock` and the
+crate notices in the Windows package's `Notices` directory. The Rust menu
+translations are built from the Stohs resources in `rust/assets/localization`.
+The Rust PE and tray icons are built from the artwork
 and generator under `rust/assets/icons` and `rust/scripts/generate_brand_icons.py`.
 The legacy screen color picker uses the named RGB values from the .NET 10
 [`KnownColorTable`](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Drawing.Primitives/src/System/Drawing/KnownColorTable.cs).

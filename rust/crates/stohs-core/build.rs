@@ -1,4 +1,4 @@
-//! Use the existing, licensed application translations for labels shared with C#.
+//! Build the licensed, shared Stohs translations into the Rust application.
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = env::var("CARGO_MANIFEST_DIR")?;
-    let resources = PathBuf::from(manifest).join("../../../Stohs/Localization");
+    let resources = PathBuf::from(manifest).join("../../assets/localization");
     let output = PathBuf::from(env::var("OUT_DIR")?).join("stohs_translations.rs");
     println!("cargo:rerun-if-changed={}", resources.display());
     let mut paths = fs::read_dir(&resources)?.collect::<io::Result<Vec<_>>>()?;
