@@ -1,9 +1,0 @@
-﻿{
-  "name": "ShareX",
-  "description": "Stohs",
-  "path": "Stohs_NativeMessagingHost.exe",
-  "type": "stdio",
-  "allowed_extensions": [
-    "firefox@getsharex.com"
-  ]
-}

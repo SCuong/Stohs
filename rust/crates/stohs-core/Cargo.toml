@@ -1,0 +1,33 @@
+[package]
+name = "stohs-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["sqlite"]
+sqlite = ["dep:rusqlite", "dep:sha2", "dep:zip"]
+
+[dependencies]
+bitflags.workspace = true
+chrono.workspace = true
+getrandom.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "webp"] }
+jpeg-encoder.workspace = true
+png.workspace = true
+rusqlite = { workspace = true, optional = true, features = ["backup"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { version = "0.11", optional = true }
+zip = { version = "9.9", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+roxmltree = "0.21"
+
+[dev-dependencies]
+proptest.workspace = true

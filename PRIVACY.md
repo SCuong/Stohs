@@ -5,25 +5,21 @@ telemetry or analytics, and it does not create an account for the user.
 
 ## Data stored locally
 
-Stohs stores its configuration, logs, history and captures in the user's personal
-folder (`Documents\Stohs` by default, or the folder beside the executable in portable
-mode). Capture history is stored in a local SQLite database. Logs are written only
-when logging is enabled and can be disabled through the system options.
+Stohs uses a `Stohs-Rust` profile by default, beside the executable in portable
+mode or under Documents otherwise. Capture history is stored in a local SQLite
+database, and captures are saved to the selected output folder. Diagnostic logs contain
+operational events and can be disabled in the advanced settings for the next
+launch. Windows administrators can also set `DisableLogging` in the Stohs
+system options. Log cleanup is optional. It retains the active log and applies
+the configured file count to dated logs in the Rust profile. Sandbox mode
+uses temporary storage and keeps capture history in memory.
 
 ## Network access
 
-Stohs only contacts the network when a feature the user invokes needs it:
-
-- Uploading to a destination configured by the user.
-- Checking for updates against the Stohs GitHub releases API. Update checking can be
-  disabled by the user or by the `DisableUpdateCheck` system option.
-- OAuth authorisation for uploaders that require it.
-- Downloading optional components (for example FFmpeg or OCR models) when the user
-  requests them.
-
-Uploads are sent directly to the destination the user selects. Stohs does not proxy
-uploads through a Stohs-operated server. Third-party destinations have their own
-privacy policies.
+Stohs processes captures, recordings, editor files and history on
+the device. The About link opens GitHub in the default browser when clicked.
+If you choose a network folder for your files, Windows accesses that folder
+with your existing permissions.
 
 ## Upstream
 
