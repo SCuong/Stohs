@@ -11,6 +11,35 @@ use stohs_editor::render::{render_flattened, render_with_photo_preview};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
 #[test]
+fn photo_group_undo_and_order_preserve_child_composite() {
+    let mut session = EditorSession::new(solid_image(8, 8, 0, 255, 0));
+    assert!(session.import_photo_layer(solid_image(8, 8, 255, 0, 0), "Red".into()));
+    assert!(session.new_photo_group(true));
+    let grouped = session.photo_project().unwrap();
+    assert_eq!(grouped.panel_order(), vec![1, 2, 0]);
+    assert_eq!(grouped.layers[2].depth, 1);
+    assert_eq!(
+        &render_flattened(&session).unwrap().pixels[..4],
+        &[255, 0, 0, 255]
+    );
+    assert!(session.edit_photo_layers(|project| {
+        project.move_active(false);
+        true
+    }));
+    assert_eq!(
+        &render_flattened(&session).unwrap().pixels[..4],
+        &[0, 255, 0, 255]
+    );
+    assert!(session.undo());
+    assert!(session.ungroup_photo_layer());
+    assert_eq!(session.photo_project().unwrap().layers.len(), 2);
+    assert_eq!(
+        &render_flattened(&session).unwrap().pixels[..4],
+        &[255, 0, 0, 255]
+    );
+}
+
+#[test]
 fn photo_selection_limits_preview_and_apply_and_undo_preserves_unselected_pixels() {
     let base = solid_image(4, 3, 17, 31, 127);
     let mut session = EditorSession::new(base.clone());

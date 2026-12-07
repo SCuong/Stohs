@@ -1167,6 +1167,32 @@ impl EditorView {
         if ui.button("Add image layer…").clicked() {
             self.pending_actions.push(EditorAction::BrowsePhotoLayer);
         }
+        ui.menu_button("Groups", |ui| {
+            let command = if ui.button("New group").clicked() {
+                Some(self.session.new_photo_group(false))
+            } else if ui.button("Group active layer").clicked() {
+                Some(self.session.new_photo_group(true))
+            } else if ui
+                .add_enabled(
+                    self.session
+                        .photo_project()
+                        .is_some_and(|project| project.layers[project.active].is_group()),
+                    egui::Button::new("Ungroup"),
+                )
+                .clicked()
+            {
+                Some(self.session.ungroup_photo_layer())
+            } else {
+                None
+            };
+            if let Some(changed) = command {
+                if changed {
+                    self.layer_name_edit = None;
+                    self.mark_dirty();
+                }
+                ui.close();
+            }
+        });
         ui.separator();
         let Some(project) = self.session.photo_project() else {
             ui.label("Background");
@@ -1176,13 +1202,17 @@ impl EditorView {
         ScrollArea::vertical()
             .max_height(ui.spacing().interact_size.y * 4.0)
             .show(ui, |ui| {
-                for (index, layer) in project.layers.iter().enumerate().rev() {
-                    if ui
-                        .selectable_label(index == selected, &layer.name)
-                        .clicked()
-                    {
-                        selected = index;
-                    }
+                for index in project.panel_order() {
+                    let layer = &project.layers[index];
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0 * layer.depth.min(8) as f32);
+                        if ui
+                            .selectable_label(index == selected, &layer.name)
+                            .clicked()
+                        {
+                            selected = index;
+                        }
+                    });
                 }
             });
         let layer = &project.layers[selected];
@@ -1192,6 +1222,7 @@ impl EditorView {
         let mut blend_mode = layer.blend_mode;
         let mut mask_enabled = layer.mask_enabled;
         let has_mask = layer.mask.is_some();
+        let group = layer.is_group();
         if selected != project.active {
             self.layer_name_edit = None;
         }
@@ -1200,9 +1231,9 @@ impl EditorView {
             .get_or_insert_with(|| layer.name.clone());
         let response = ui.add(egui::TextEdit::singleline(name).hint_text("Layer name"));
         let rename = response.lost_focus().then(|| name.trim().to_owned());
-        let can_move_up = selected + 1 < project.layers.len();
-        let can_move_down = selected > 0;
-        let can_delete = project.layers.len() > 1 && !locked;
+        let can_move_up = project.sibling(selected, true).is_some();
+        let can_move_down = project.sibling(selected, false).is_some();
+        let can_delete = project.subtree_end(selected) - selected < project.layers.len() && !locked;
         self.session.select_photo_layer(selected);
         if ui.button("Duplicate layer").clicked() {
             if self.session.duplicate_photo_layer() {
@@ -1239,6 +1270,13 @@ impl EditorView {
         ComboBox::from_label("Blend mode")
             .selected_text(blend_mode.label())
             .show_ui(ui, |ui| {
+                if group {
+                    ui.selectable_value(
+                        &mut blend_mode,
+                        PhotoBlendMode::PassThrough,
+                        PhotoBlendMode::PassThrough.label(),
+                    );
+                }
                 for mode in PhotoBlendMode::ALL {
                     ui.selectable_value(&mut blend_mode, mode, mode.label());
                 }
@@ -1278,9 +1316,7 @@ impl EditorView {
             && self.session.edit_photo_layers(|project| {
                 let active = project.active;
                 if delete {
-                    project.layers.remove(active);
-                    project.active = active.saturating_sub(1);
-                    return true;
+                    return project.delete_active();
                 }
                 let layer = &mut project.layers[active];
                 let name_changed = rename
@@ -1300,9 +1336,7 @@ impl EditorView {
                     layer.opacity = f32::from(opacity) / 100.0;
                 }
                 if movement != 0 {
-                    let target = active.saturating_add_signed(movement);
-                    project.layers.swap(active, target);
-                    project.active = target;
+                    project.move_active(movement > 0);
                 }
                 visibility_changed
                     || locked_changed

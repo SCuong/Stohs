@@ -177,11 +177,12 @@ impl EditorSession {
             {
                 return false;
             }
+            let x = (project.width as i32 - image.width as i32) / 2;
+            let y = (project.height as i32 - image.height as i32) / 2;
             let mut layer = PhotoLayer::new(name, Arc::new(image));
-            layer.x = (project.width as i32 - layer.image.width as i32) / 2;
-            layer.y = (project.height as i32 - layer.image.height as i32) / 2;
-            project.active += 1;
-            project.layers.insert(project.active, layer);
+            layer.x = x;
+            layer.y = y;
+            project.insert_above(layer);
             true
         })
     }
@@ -257,27 +258,77 @@ impl EditorSession {
                 return false;
             };
             let name = format!("Layer {}", project.layers.len() + 1);
-            project.active += 1;
-            project
-                .layers
-                .insert(project.active, PhotoLayer::new(name, Arc::new(image)));
+            project.insert_above(PhotoLayer::new(name, Arc::new(image)));
             true
         })
     }
 
     pub fn duplicate_photo_layer(&mut self) -> bool {
         self.edit_photo_layers(|project| {
-            let source = &project.layers[project.active];
-            if project.layers.len() >= crate::photo_project::MAX_LAYERS
-                || !project.fits_layer_bytes(source.pixel_bytes(), 0)
+            let end = project.subtree_end(project.active);
+            let subtree = &project.layers[project.active..end];
+            if project.layers.len() + subtree.len() > crate::photo_project::MAX_LAYERS
+                || !project.fits_layer_bytes(subtree.iter().map(PhotoLayer::pixel_bytes).sum(), 0)
             {
                 return false;
             }
-            let mut duplicate = source.clone();
-            duplicate.name = format!("{} copy", source.name);
-            duplicate.background = false;
-            project.active += 1;
-            project.layers.insert(project.active, duplicate);
+            let mut duplicate = subtree.to_vec();
+            duplicate[0].name.push_str(" copy");
+            duplicate
+                .iter_mut()
+                .for_each(|layer| layer.background = false);
+            project.layers.splice(end..end, duplicate);
+            project.active = end;
+            true
+        })
+    }
+
+    pub fn new_photo_group(&mut self, wrap_active: bool) -> bool {
+        self.edit_photo_layers(|project| {
+            if project.layers.len() >= crate::photo_project::MAX_LAYERS {
+                return false;
+            }
+            let number = 1 + project
+                .layers
+                .iter()
+                .filter(|layer| layer.is_group())
+                .count();
+            let mut group = PhotoLayer::group(format!("Group {number}"));
+            if wrap_active {
+                let start = project.active;
+                let end = project.subtree_end(start);
+                if project.layers[start].lock_all
+                    || project.layers[start..end]
+                        .iter()
+                        .any(|layer| layer.depth >= 16)
+                {
+                    return false;
+                }
+                group.depth = project.layers[start].depth;
+                for child in &mut project.layers[start..end] {
+                    child.depth += 1;
+                }
+                project.layers.insert(start, group);
+            } else {
+                project.insert_above(group);
+            }
+            true
+        })
+    }
+
+    pub fn ungroup_photo_layer(&mut self) -> bool {
+        self.edit_photo_layers(|project| {
+            let start = project.active;
+            let end = project.subtree_end(start);
+            let group = &project.layers[start];
+            if !group.is_group() || group.lock_all || project.layers.len() == 1 {
+                return false;
+            }
+            for child in &mut project.layers[start + 1..end] {
+                child.depth -= 1;
+            }
+            project.layers.remove(start);
+            project.active = start.min(project.layers.len() - 1);
             true
         })
     }
@@ -296,11 +347,11 @@ impl EditorSession {
             &self.default_style,
             self.photo_selection.as_deref(),
         )?;
-        if output == *layer.image {
+        if layer.image.as_deref() == Some(&output) {
             return Ok(false);
         }
         Ok(self.edit_photo_layers(|project| {
-            project.layers[project.active].image = Arc::new(output);
+            project.layers[project.active].image = Some(Arc::new(output));
             true
         }))
     }
@@ -325,15 +376,14 @@ impl EditorSession {
     pub fn photo_adjustment_image(&self) -> &RgbaImage {
         self.photo_project
             .as_ref()
-            .map_or(&self.base_image, |project| {
-                &project.layers[project.active].image
-            })
+            .and_then(|project| project.layers[project.active].image.as_deref())
+            .unwrap_or(&self.base_image)
     }
 
     pub fn can_adjust_photo_layer(&self) -> bool {
         self.photo_project.as_ref().is_none_or(|project| {
             let layer = &project.layers[project.active];
-            layer.visible && !layer.lock_all && !layer.lock_pixels
+            !layer.is_group() && layer.visible && !layer.lock_all && !layer.lock_pixels
         })
     }
 
@@ -391,7 +441,10 @@ impl EditorSession {
             let selection = self.photo_selection.clone();
             self.edit_photo_layers(|project| {
                 let layer = &mut project.layers[project.active];
-                let mut output = layer.image.as_ref().clone();
+                let Some(image) = layer.image.as_deref() else {
+                    return false;
+                };
+                let mut output = image.clone();
                 apply_in_selection(
                     adjustment,
                     &mut output,
@@ -399,10 +452,10 @@ impl EditorSession {
                     layer.x,
                     layer.y,
                 );
-                if output == *layer.image {
+                if output == *image {
                     return false;
                 }
-                layer.image = Arc::new(output);
+                layer.image = Some(Arc::new(output));
                 true
             });
             return;

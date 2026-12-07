@@ -1729,10 +1729,10 @@ function Test-PhotoEditor {
     }
 }
 
-function Test-PhotoEditorRasterProject([switch]$Masked) {
+function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $scenario = if ($Masked) { 'PhotoRasterMask' } else { 'PhotoRasterProject' }
-    $tag = if ($Masked) { 'photo-raster-mask' } else { 'photo-raster-project' }
+    $scenario = if ($Grouped) {'PhotoRasterGroup'} elseif ($Masked) { 'PhotoRasterMask' } else { 'PhotoRasterProject' }
+    $tag = if ($Grouped) {'photo-raster-group'} elseif ($Masked) { 'photo-raster-mask' } else { 'photo-raster-project' }
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot $scenario)).FullName
     $exe = Join-Path $stage 'Stohs.exe'
     Copy-Item -LiteralPath $stagedExe -Destination $exe
@@ -1774,6 +1774,16 @@ function Test-PhotoEditorRasterProject([switch]$Masked) {
                 $graphics.FillRectangle([Drawing.Brushes]::White,0,0,10,48)
                 $mask.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
             } finally { $stream.Dispose(); $graphics.Dispose(); $mask.Dispose() }
+        }
+        if ($Grouped) {
+            $group = $manifest.Layers[1].Clone()
+            $group.Kind = 'Group'
+            $group.Name = 'Upper group'
+            $group.BlendMode = 'PassThrough'
+            $group.Remove('Pixels')
+            $group.Children = @($manifest.Layers[1])
+            $manifest.Layers[1] = $group
+            $manifest.ActiveLayerIndex = 2
         }
         $writer = [IO.StreamWriter]::new($archive.CreateEntry('document.json').Open())
         try { $writer.Write(($manifest | ConvertTo-Json -Depth 6)) } finally { $writer.Dispose() }
@@ -1818,13 +1828,15 @@ function Test-PhotoEditorRasterProject([switch]$Masked) {
         try {
             $reader = [IO.StreamReader]::new($archive.GetEntry('document.json').Open())
             try { $saved = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-            $stream = $archive.GetEntry($saved.Layers[1].Pixels).Open()
+            $raster = if ($Grouped) { $saved.Layers[1].Children[0] } else { $saved.Layers[1] }
+            $stream = $archive.GetEntry($raster.Pixels).Open()
             $top = [Drawing.Bitmap]::new($stream)
             try { $topPx = $top.GetPixel(0,0).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() }
             finally { $top.Dispose(); $stream.Dispose() }
-            $kept = $saved.Layers.Count -eq 2 -and $saved.ActiveLayerIndex -eq 1 -and $saved.Resolution -eq 144 -and
+            $kept = $saved.Layers.Count -eq 2 -and $saved.ActiveLayerIndex -eq $manifest.ActiveLayerIndex -and $saved.Resolution -eq 144 -and
                 $saved.CountGroups[0].Name -eq 'Count Group 1' -and
-                $saved.Layers[1].Name -eq 'Upper red' -and $saved.Layers[1].OffsetX -eq 6 -and $saved.Layers[1].OffsetY -eq 8 -and $topPx
+                $raster.Name -eq 'Upper red' -and $raster.OffsetX -eq 6 -and $raster.OffsetY -eq 8 -and $topPx
+            if ($Grouped) { $kept = $kept -and $saved.Layers[1].Name -eq 'Upper group' -and $saved.Layers[1].BlendMode -eq 'PassThrough' }
             if ($Masked) {
                 $stream = $archive.GetEntry($saved.Layers[1].Mask).Open()
                 $mask = [Drawing.Bitmap]::new($stream)
@@ -1835,11 +1847,11 @@ function Test-PhotoEditorRasterProject([switch]$Masked) {
                 $kept = $kept -and $null -ne $archive.GetEntry($saved.Selection)
             }
         } finally { $archive.Dispose() }
-        $check = if ($Masked) { 'PhotoRasterMaskRoundTrip' } else { 'PhotoEditorRasterProject' }
+        $check = if ($Grouped) {'PhotoRasterGroupRoundTrip'} elseif ($Masked) { 'PhotoRasterMaskRoundTrip' } else { 'PhotoEditorRasterProject' }
         Add-Check $check $(if ($beforeMatches -and $hid -and $isolated -and $kept) {'PASS'} else {'FAIL'}) `
             "OriginalComposite=$beforeMatches, Visibility=$hid, ActiveLayerOnly=$isolated, PreservedLayerMetadata=$kept"
         Copy-Item $project (Join-Path $OutDir "$tag-after.sxpe")
-        if ($Masked) {
+        if ($Masked -or $Grouped) {
             [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
             Start-Sleep -Milliseconds 350
             return
@@ -3720,6 +3732,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-PhotoEditorRasterProject -Masked
     } catch {
         Add-Check 'PhotoRasterMaskRoundTrip' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-PhotoEditorRasterProject -Grouped
+    } catch {
+        Add-Check 'PhotoRasterGroupRoundTrip' 'FAIL' $_.Exception.Message
     }
     try {
         Test-LocalizedNavigation

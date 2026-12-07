@@ -23,7 +23,7 @@ use crate::model::{
     Annotation, AnnotationKind, AnnotationStyle, ArrowStyle, BeautifyConfig, BorderStyle,
     ColorRgba, Point2f, Rect2f,
 };
-use crate::photo_project::{PhotoBlendMode, PhotoLayer, mask_pixel_coverage, selection_coverage};
+use crate::photo_project::{PhotoBlendMode, mask_pixel_coverage, selection_coverage};
 use crate::session::EditorSession;
 
 /// Render the entire `EditorSession` (annotations -> crop -> optional beautify)
@@ -57,42 +57,13 @@ pub fn render_with_photo_preview(
                 reason: "failed to allocate photo project canvas",
             },
         )?;
-        for (index, layer) in project.layers.iter().enumerate() {
-            if layer.visible
-                && layer.opacity > 0.0
-                && i64::from(layer.x) + i64::from(layer.image.width) > 0
-                && i64::from(layer.y) + i64::from(layer.image.height) > 0
-                && i64::from(layer.x) < i64::from(project.width)
-                && i64::from(layer.y) < i64::from(project.height)
-            {
-                let adjustment = preview.filter(|_| index == project.active).map(|preview| {
-                    (
-                        preview,
-                        session.photo_selection.as_deref(),
-                        [layer.x, layer.y],
-                    )
-                });
-                let mut source = rgba_to_pixmap(&layer.image, adjustment)?;
-                if layer.mask_enabled
-                    && let Some(mask) = &layer.mask
-                {
-                    apply_layer_mask(&mut source, layer, mask);
-                }
-                let paint = tiny_skia::PixmapPaint {
-                    opacity: layer.opacity,
-                    blend_mode: layer_blend_mode(layer.blend_mode),
-                    ..Default::default()
-                };
-                canvas.draw_pixmap(
-                    layer.x,
-                    layer.y,
-                    source.as_ref(),
-                    &paint,
-                    Transform::identity(),
-                    None,
-                );
-            }
-        }
+        draw_photo_layers(
+            &mut canvas,
+            project,
+            0..project.layers.len(),
+            preview,
+            MAX_IMAGE_BYTES,
+        )?;
         canvas
     } else {
         rgba_to_pixmap(
@@ -119,9 +90,111 @@ pub fn render_with_photo_preview(
     Ok(current)
 }
 
+fn draw_photo_layers(
+    canvas: &mut Pixmap,
+    project: &crate::photo_project::PhotoProject,
+    range: std::ops::Range<usize>,
+    preview: Option<&PreparedPhotoAdjustment>,
+    buffer_budget: usize,
+) -> EditorResult<()> {
+    let mut index = range.start;
+    while index < range.end {
+        let layer = &project.layers[index];
+        let end = if layer.is_group() {
+            project.subtree_end(index)
+        } else {
+            index + 1
+        };
+        if layer.visible && layer.opacity > 0.0 {
+            let paint = tiny_skia::PixmapPaint {
+                opacity: layer.opacity,
+                blend_mode: layer_blend_mode(layer.blend_mode),
+                ..Default::default()
+            };
+            let mask = layer.mask.as_deref().filter(|_| layer.mask_enabled);
+            if let Some(image) = layer.image.as_deref() {
+                let adjustment = preview
+                    .filter(|_| index == project.active)
+                    .map(|preview| (preview, project.selection.as_deref(), [layer.x, layer.y]));
+                if i64::from(layer.x) + i64::from(image.width) > 0
+                    && i64::from(layer.y) + i64::from(image.height) > 0
+                    && i64::from(layer.x) < i64::from(project.width)
+                    && i64::from(layer.y) < i64::from(project.height)
+                {
+                    let mut source = rgba_to_pixmap(image, adjustment)?;
+                    if let Some(mask) = mask {
+                        apply_layer_mask(&mut source, layer.x, layer.y, mask);
+                    }
+                    canvas.draw_pixmap(
+                        layer.x,
+                        layer.y,
+                        source.as_ref(),
+                        &paint,
+                        Transform::identity(),
+                        None,
+                    );
+                }
+            } else if index + 1 < end {
+                let pass_through = layer.blend_mode == PhotoBlendMode::PassThrough;
+                if pass_through && mask.is_none() && layer.opacity == 1.0 {
+                    draw_photo_layers(canvas, project, index + 1..end, preview, buffer_budget)?;
+                } else {
+                    let cost = canvas.data().len();
+                    let error = || stohs_core::CoreError::InvalidImage {
+                        width: project.width,
+                        height: project.height,
+                        reason: "nested layer compositing exceeds the image memory limit",
+                    };
+                    let left = buffer_budget.checked_sub(cost).ok_or_else(error)?;
+                    let mut content = if pass_through {
+                        canvas.clone()
+                    } else {
+                        Pixmap::new(project.width, project.height).ok_or_else(error)?
+                    };
+                    draw_photo_layers(&mut content, project, index + 1..end, preview, left)?;
+                    if pass_through {
+                        for (index, (dst, src)) in canvas
+                            .data_mut()
+                            .as_chunks_mut::<4>()
+                            .0
+                            .iter_mut()
+                            .zip(content.data().as_chunks::<4>().0)
+                            .enumerate()
+                        {
+                            let weight = layer.opacity
+                                * mask.map_or(1.0, |mask| {
+                                    f32::from(mask_pixel_coverage(
+                                        mask.pixels.as_chunks::<4>().0[index],
+                                    )) / 255.0
+                                });
+                            for (dst, src) in dst.iter_mut().zip(src) {
+                                *dst = (f32::from(*dst) * (1.0 - weight) + f32::from(*src) * weight)
+                                    .round() as u8;
+                            }
+                        }
+                    } else {
+                        if let Some(mask) = mask {
+                            apply_layer_mask(&mut content, 0, 0, mask);
+                        }
+                        canvas.draw_pixmap(
+                            0,
+                            0,
+                            content.as_ref(),
+                            &paint,
+                            Transform::identity(),
+                            None,
+                        );
+                    }
+                }
+            }
+        }
+        index = end;
+    }
+    Ok(())
+}
 fn layer_blend_mode(blend: PhotoBlendMode) -> BlendMode {
     match blend {
-        PhotoBlendMode::Normal => BlendMode::SourceOver,
+        PhotoBlendMode::Normal | PhotoBlendMode::PassThrough => BlendMode::SourceOver,
         PhotoBlendMode::Darken => BlendMode::Darken,
         PhotoBlendMode::Multiply => BlendMode::Multiply,
         PhotoBlendMode::ColorBurn => BlendMode::ColorBurn,
@@ -142,11 +215,11 @@ fn layer_blend_mode(blend: PhotoBlendMode) -> BlendMode {
     }
 }
 
-fn apply_layer_mask(source: &mut Pixmap, layer: &PhotoLayer, mask: &RgbaImage) {
+fn apply_layer_mask(source: &mut Pixmap, offset_x: i32, offset_y: i32, mask: &RgbaImage) {
     let stride = source.width() as usize * 4;
     let mask_width = mask.width as usize;
     for (y, row) in source.data_mut().chunks_exact_mut(stride).enumerate() {
-        let mask_y = i64::from(layer.y) + y as i64;
+        let mask_y = i64::from(offset_y) + y as i64;
         if !(0..i64::from(mask.height)).contains(&mask_y) {
             row.fill(0);
             continue;
@@ -154,7 +227,7 @@ fn apply_layer_mask(source: &mut Pixmap, layer: &PhotoLayer, mask: &RgbaImage) {
         let mask_row =
             &mask.pixels.as_chunks::<4>().0[mask_y as usize * mask_width..][..mask_width];
         for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let mask_x = i64::from(layer.x) + x as i64;
+            let mask_x = i64::from(offset_x) + x as i64;
             let coverage = u16::from(
                 mask_row
                     .get(mask_x as usize)
@@ -502,7 +575,11 @@ pub(crate) fn paint_photo_stroke(
     style: &AnnotationStyle,
     selection: Option<&RgbaImage>,
 ) -> EditorResult<RgbaImage> {
-    let mut pixmap = rgba_to_pixmap(&layer.image, None)?;
+    let image = layer
+        .image
+        .as_deref()
+        .ok_or(crate::EditorError::LayeredCanvasOperation)?;
+    let mut pixmap = rgba_to_pixmap(image, None)?;
     let blend = if layer.lock_transparency {
         BlendMode::SourceAtop
     } else {
@@ -515,13 +592,13 @@ pub(crate) fn paint_photo_stroke(
     let offset = Transform::from_translate(-(layer.x as f32), -(layer.y as f32));
     stroke_freehand(&mut pixmap, points, style, stroke, blend, offset);
     if let Some(selection) = selection {
-        let width = layer.image.width as usize;
+        let width = image.width as usize;
         for (index, (new, old)) in pixmap
             .data_mut()
             .as_chunks_mut::<4>()
             .0
             .iter_mut()
-            .zip(layer.image.pixels.as_chunks::<4>().0)
+            .zip(image.pixels.as_chunks::<4>().0)
             .enumerate()
         {
             let x = i64::from(layer.x) + (index % width) as i64;
@@ -546,7 +623,7 @@ pub(crate) fn paint_photo_stroke(
         .as_chunks_mut::<4>()
         .0
         .iter_mut()
-        .zip(layer.image.pixels.as_chunks::<4>().0)
+        .zip(image.pixels.as_chunks::<4>().0)
         .zip(pixmap.data().as_chunks::<4>().0)
     {
         if new[3] == old[3]
