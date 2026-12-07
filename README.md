@@ -25,7 +25,8 @@ architecture and desktop regression harness.
 
 ## Licensing
 
-Stohs is derived from [ShareX](https://github.com/ShareX/ShareX) and is licensed
-under [GNU GPL v3](LICENSE.txt). See [NOTICE](NOTICE.md) for attribution and
-[Privacy](PRIVACY.md) for data handling. The previous implementation is available
-in Git history.
+Stohs is derived from [ShareX](https://github.com/ShareX/ShareX), copyright
+2007–2026 ShareX Team, and is licensed under [GNU GPL v3](LICENSE.txt). See
+[NOTICE](NOTICE.md) for the upstream source revision and third-party attribution,
+and [Privacy](PRIVACY.md) for data handling. The previous implementation is
+available in Git history.
