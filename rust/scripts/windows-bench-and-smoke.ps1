@@ -1851,6 +1851,41 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
         Add-Check $check $(if ($beforeMatches -and $hid -and $isolated -and $kept) {'PASS'} else {'FAIL'}) `
             "OriginalComposite=$beforeMatches, Visibility=$hid, ActiveLayerOnly=$isolated, PreservedLayerMetadata=$kept"
         Copy-Item $project (Join-Path $OutDir "$tag-after.sxpe")
+        if ($Masked) {
+            try {
+                if (-not (Click-OwnedUiaControl $editor 'Selection') -or
+                    -not (Click-OwnedUiaControl $editor 'Inverse') -or
+                    -not (Click-OwnedUiaControl $editor 'Filters') -or
+                    -not (Click-OwnedUiaControl $editor 'Find Edges')) {
+                    throw 'Inverse selection or Find Edges controls were unavailable'
+                }
+                $inverted = Read-EditorClipboardImage $editor
+                try {
+                    $inverse = $inverted.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() -and
+                        $inverted.GetPixel(12,10).ToArgb() -eq [Drawing.Color]::White.ToArgb() -and
+                        $inverted.GetPixel(18,10).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
+                    $inverted.Save((Join-Path $OutDir 'photo-inverse-find-edges.png'))
+                } finally { $inverted.Dispose() }
+                if (-not (Click-OwnedUiaControl $editor 'Undo') -or -not (Click-OwnedUiaControl $editor 'Undo') -or
+                    -not (Click-OwnedUiaControl $editor 'Selection') -or -not (Click-OwnedUiaControl $editor 'Feather…') -or
+                    -not (Click-OwnedUiaControl $editor 'Apply selection') -or
+                    -not (Click-OwnedUiaControl $editor 'Invert colors')) {
+                    throw 'Selection or filter undo, Feather dialog or masked adjustment were unavailable'
+                }
+                $output = Read-EditorClipboardImage $editor
+                try {
+                    $edge = $output.GetPixel(10,10)
+                    $soft = $edge.R -gt 0 -and $edge.R -lt 255 -and
+                        $output.GetPixel(18,10).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
+                    $output.Save((Join-Path $OutDir 'photo-feather-selection.png'))
+                } finally { $output.Dispose() }
+                Add-Check 'PhotoAdvancedSelectionAndFilters' $(if ($inverse -and $soft) {'PASS'} else {'FAIL'}) `
+                    "InverseAndFindEdges=$inverse, FeatherUsesPartialCoverage=$soft"
+            } catch {
+                Dump-UiaDescendants $editor (Join-Path $OutDir 'photo-advanced-selection-controls.txt')
+                Add-Check 'PhotoAdvancedSelectionAndFilters' 'FAIL' $_.Exception.Message
+            }
+        }
         if ($Masked -or $Grouped) {
             [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
             Start-Sleep -Milliseconds 350

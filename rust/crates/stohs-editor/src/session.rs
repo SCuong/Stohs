@@ -8,7 +8,9 @@ use crate::history::{CanvasSnapshot, EditorCommand, EditorHistory};
 use crate::model::{
     Annotation, AnnotationKind, AnnotationStyle, BeautifyConfig, EditorTool, Point2f, Rect2f,
 };
+use crate::photo_filter::PhotoFilter;
 use crate::photo_project::{PhotoLayer, PhotoProject};
+use crate::photo_selection::SelectionEdit;
 use crate::{EditorError, EditorResult};
 
 /// The 8 resize handles around a selected annotation.
@@ -198,6 +200,20 @@ impl EditorSession {
         if left >= right || top >= bottom {
             return Ok(false);
         }
+        let mut mask = self.new_photo_selection_mask()?;
+        for row in mask
+            .pixels
+            .chunks_exact_mut(width as usize * 4)
+            .take(bottom as usize)
+            .skip(top as usize)
+        {
+            row[left as usize * 4..right as usize * 4].fill(255);
+        }
+        Ok(self.set_photo_selection(Some(Arc::new(mask))))
+    }
+
+    fn new_photo_selection_mask(&self) -> EditorResult<RgbaImage> {
+        let (width, height) = (self.base_image.width, self.base_image.height);
         let bytes = width as usize * height as usize * 4;
         if let Some(project) = self.photo_project() {
             let existing = project
@@ -208,16 +224,21 @@ impl EditorSession {
                 return Err(EditorError::LayeredCanvasOperation);
             }
         }
-        let mut mask = RgbaImage::new(width, height)?;
-        for row in mask
-            .pixels
-            .chunks_exact_mut(width as usize * 4)
-            .take(bottom as usize)
-            .skip(top as usize)
-        {
-            row[left as usize * 4..right as usize * 4].fill(255);
-        }
-        Ok(self.set_photo_selection(Some(Arc::new(mask))))
+        Ok(RgbaImage::new(width, height)?)
+    }
+
+    pub fn modify_photo_selection(
+        &mut self,
+        edit: SelectionEdit,
+        radius: f32,
+    ) -> EditorResult<bool> {
+        let mut mask = match &self.photo_selection {
+            Some(mask) => mask.as_ref().clone(),
+            None if edit == SelectionEdit::Inverse => self.new_photo_selection_mask()?,
+            None => return Ok(false),
+        };
+        let nonempty = edit.apply(&mut mask, radius);
+        Ok(self.set_photo_selection(nonempty.then(|| Arc::new(mask))))
     }
 
     pub fn set_photo_selection(&mut self, selection: Option<Arc<RgbaImage>>) -> bool {
@@ -437,45 +458,57 @@ impl EditorSession {
         if !self.can_adjust_photo_layer() {
             return;
         }
+        self.edit_photo_pixels(|image, selection, x, y| {
+            let mut output = image.clone();
+            apply_in_selection(adjustment, &mut output, selection, x, y);
+            output
+        });
+    }
+
+    pub fn apply_photo_filter(&mut self, filter: PhotoFilter) -> bool {
+        self.can_adjust_photo_layer()
+            && self.edit_photo_pixels(|image, selection, x, y| {
+                filter.apply(image, |px, py| {
+                    selection.map_or(255, |mask| {
+                        crate::photo_project::selection_coverage(
+                            mask,
+                            i64::from(px) + i64::from(x),
+                            i64::from(py) + i64::from(y),
+                        )
+                    })
+                })
+            })
+    }
+
+    fn edit_photo_pixels(
+        &mut self,
+        edit: impl FnOnce(&RgbaImage, Option<&RgbaImage>, i32, i32) -> RgbaImage,
+    ) -> bool {
         if self.photo_project.is_some() {
             let selection = self.photo_selection.clone();
-            self.edit_photo_layers(|project| {
+            return self.edit_photo_layers(|project| {
                 let layer = &mut project.layers[project.active];
                 let Some(image) = layer.image.as_deref() else {
                     return false;
                 };
-                let mut output = image.clone();
-                apply_in_selection(
-                    adjustment,
-                    &mut output,
-                    selection.as_deref(),
-                    layer.x,
-                    layer.y,
-                );
+                let output = edit(image, selection.as_deref(), layer.x, layer.y);
                 if output == *image {
                     return false;
                 }
                 layer.image = Some(Arc::new(output));
                 true
             });
-            return;
         }
-        let mut adjusted = self.base_image.as_ref().clone();
-        apply_in_selection(
-            adjustment,
-            &mut adjusted,
-            self.photo_selection.as_deref(),
-            0,
-            0,
-        );
+        let adjusted = edit(&self.base_image, self.photo_selection.as_deref(), 0, 0);
         if adjusted == *self.base_image {
-            return;
+            return false;
         }
         let before = Arc::new(self.snapshot());
         self.base_image = Arc::new(adjusted);
         let after = Arc::new(self.snapshot());
         self.history
             .push(EditorCommand::ReplaceCanvas { before, after });
+        true
     }
 
     /// Strictly respects `after-capture-copy-regression.md`:

@@ -2,7 +2,9 @@
 
 pub mod history;
 pub mod model;
+pub mod photo_filter;
 pub mod photo_project;
+pub mod photo_selection;
 pub mod render;
 pub mod session;
 

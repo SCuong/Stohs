@@ -14,7 +14,9 @@ use stohs_editor::model::{
     AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, EditorTool, Point2f,
     Rect2f, StepType,
 };
+use stohs_editor::photo_filter::PhotoFilter;
 use stohs_editor::photo_project::PhotoBlendMode;
+use stohs_editor::photo_selection::{SelectionEdge, SelectionEdit};
 use stohs_editor::render::{render_flattened, render_with_photo_preview};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
@@ -88,6 +90,9 @@ pub struct EditorView {
     photo_marquee: bool,
     selection_outline_source: Option<Arc<RgbaImage>>,
     selection_outline: Option<Rect2f>,
+    selection_edges: Vec<SelectionEdge>,
+    selection_edit: Option<(&'static str, SelectionEdit, f32)>,
+    last_photo_filter: Option<PhotoFilter>,
     layer_name_edit: Option<String>,
     photo_adjustment: Option<PhotoAdjustment>,
     photo_preview_enabled: bool,
@@ -132,6 +137,9 @@ impl EditorView {
             photo_marquee: false,
             selection_outline_source: None,
             selection_outline: None,
+            selection_edges: Vec::new(),
+            selection_edit: None,
+            last_photo_filter: None,
             layer_name_edit: None,
             photo_adjustment: None,
             photo_preview_enabled: true,
@@ -459,6 +467,57 @@ impl EditorView {
                             self.change_photo_selection(true);
                             ui.close();
                         }
+                        if ui.button("Inverse").clicked() {
+                            self.apply_selection_edit(SelectionEdit::Inverse, 0.0);
+                            ui.close();
+                        }
+                        ui.separator();
+                        for (label, edit, size) in [
+                            ("Border", SelectionEdit::Border, 10.0),
+                            ("Smooth", SelectionEdit::Smooth, 2.0),
+                            ("Expand", SelectionEdit::Expand, 5.0),
+                            ("Contract", SelectionEdit::Contract, 5.0),
+                            ("Feather", SelectionEdit::Feather, 5.0),
+                        ] {
+                            if ui
+                                .add_enabled(
+                                    self.session.photo_selection.is_some(),
+                                    egui::Button::new(format!("{label}…")),
+                                )
+                                .clicked()
+                            {
+                                self.selection_edit = Some((label, edit, size));
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.menu_button("Filters", |ui| {
+                        ui.add_enabled_ui(self.session.can_adjust_photo_layer(), |ui| {
+                            if ui
+                                .add_enabled(
+                                    self.last_photo_filter.is_some(),
+                                    egui::Button::new("Last filter"),
+                                )
+                                .clicked()
+                                && let Some(filter) = self.last_photo_filter
+                            {
+                                self.apply_photo_filter(filter);
+                                ui.close();
+                            }
+                            ui.separator();
+                            for (label, filter) in [
+                                ("Blur", PhotoFilter::Blur),
+                                ("Sharpen", PhotoFilter::Sharpen),
+                                ("Sharpen More", PhotoFilter::SharpenMore),
+                                ("Find Edges", PhotoFilter::FindEdges),
+                                ("Solarize", PhotoFilter::Solarize),
+                            ] {
+                                if ui.button(label).clicked() {
+                                    self.apply_photo_filter(filter);
+                                    ui.close();
+                                }
+                            }
+                        });
                     });
                     if self.session.photo_project().is_some()
                         && ui.button("Export image…").clicked()
@@ -776,7 +835,17 @@ impl EditorView {
 
                 // Selection outline + resize handle markers
                 let image_origin = self.image_origin(img_rect);
-                if let Some(selection) = self.selection_outline {
+                if !self.selection_edges.is_empty() {
+                    let painter = ui.painter().with_clip_rect(img_rect.intersect(avail));
+                    for edge in &self.selection_edges {
+                        painter.line_segment(
+                            edge.map(|(x, y)| {
+                                image_origin + Vec2::new(x as f32, y as f32) * self.zoom
+                            }),
+                            Stroke::new(1.5, tokens.accent),
+                        );
+                    }
+                } else if let Some(selection) = self.selection_outline {
                     let min = image_origin + Vec2::new(selection.x, selection.y) * self.zoom;
                     let max = min + Vec2::new(selection.width, selection.height) * self.zoom;
                     ui.painter()
@@ -859,6 +928,39 @@ impl EditorView {
                 }
             } else if choice.should_close() {
                 self.pending_insert = None;
+            }
+        }
+        if let Some((label, edit, size)) = &mut self.selection_edit {
+            let dialog =
+                egui::Modal::new(egui::Id::unique("photo_selection_edit")).show(ui.ctx(), |ui| {
+                    ui.heading(format!("{label} selection"));
+                    let size_label = ui.label(if *edit == SelectionEdit::Border {
+                        "Width (px)"
+                    } else {
+                        "Radius (px)"
+                    });
+                    ui.add(
+                        egui::DragValue::new(size)
+                            .range(0.5..=1000.0)
+                            .speed(0.5)
+                            .max_decimals(1),
+                    )
+                    .labelled_by(size_label.id);
+                    ui.horizontal(|ui| {
+                        let apply = ui.button("Apply selection").clicked();
+                        if ui.button("Cancel").clicked() {
+                            ui.close();
+                        }
+                        apply
+                    })
+                    .inner
+                });
+            if dialog.inner {
+                let (edit, size) = (*edit, *size);
+                self.selection_edit = None;
+                self.apply_selection_edit(edit, size);
+            } else if dialog.should_close() {
+                self.selection_edit = None;
             }
         }
         if let Some(draft) = &mut self.photo_adjustment {
@@ -1380,6 +1482,27 @@ impl EditorView {
             }
         }
         if self.photo_tools {
+            let inverse =
+                egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::I);
+            if ui.input_mut(|i| i.consume_shortcut(&inverse)) {
+                self.apply_selection_edit(SelectionEdit::Inverse, 0.0);
+                return;
+            }
+            let feather = egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::F6);
+            if self.session.photo_selection.is_some()
+                && ui.input_mut(|i| i.consume_shortcut(&feather))
+            {
+                self.selection_edit = Some(("Feather", SelectionEdit::Feather, 5.0));
+                return;
+            }
+            let repeat = egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::ALT, Key::F);
+            if let Some(filter) = self.last_photo_filter
+                && self.session.can_adjust_photo_layer()
+                && ui.input_mut(|i| i.consume_shortcut(&repeat))
+            {
+                self.apply_photo_filter(filter);
+                return;
+            }
             let select_all = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
             let reselect =
                 egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::D);
@@ -1759,6 +1882,21 @@ impl EditorView {
         }
     }
 
+    fn apply_selection_edit(&mut self, edit: SelectionEdit, size: f32) {
+        match self.session.modify_photo_selection(edit, size) {
+            Ok(true) => self.mark_dirty(),
+            Ok(false) => {}
+            Err(error) => self.set_status_note(error.to_string()),
+        }
+    }
+
+    fn apply_photo_filter(&mut self, filter: PhotoFilter) {
+        self.last_photo_filter = Some(filter);
+        if self.session.apply_photo_filter(filter) {
+            self.mark_dirty();
+        }
+    }
+
     fn update_photo_selection_outline(&mut self) {
         let current = &self.session.photo_selection;
         match (&self.selection_outline_source, current) {
@@ -1767,7 +1905,12 @@ impl EditorView {
             _ => {}
         }
         self.selection_outline_source.clone_from(current);
+        self.selection_edges.clear();
         self.selection_outline = current.as_ref().and_then(|mask| {
+            if let Some(edges) = stohs_editor::photo_selection::outline(mask) {
+                self.selection_edges = edges;
+                return None;
+            }
             let (mut left, mut top, mut right, mut bottom) = (mask.width, mask.height, 0, 0);
             for (y, row) in mask
                 .pixels
@@ -1783,7 +1926,7 @@ impl EditorView {
                     }
                 }
             }
-            // shortcut: irregular selections show their bounds until shape outlines are implemented.
+            // shortcut: show bounds when the contour exceeds the interactive draw budget.
             (left < right && top < bottom).then(|| {
                 Rect2f::new(
                     left as f32,
