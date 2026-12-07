@@ -1729,9 +1729,11 @@ function Test-PhotoEditor {
     }
 }
 
-function Test-PhotoEditorRasterProject {
+function Test-PhotoEditorRasterProject([switch]$Masked) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'PhotoRasterProject')).FullName
+    $scenario = if ($Masked) { 'PhotoRasterMask' } else { 'PhotoRasterProject' }
+    $tag = if ($Masked) { 'photo-raster-mask' } else { 'photo-raster-project' }
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot $scenario)).FullName
     $exe = Join-Path $stage 'Stohs.exe'
     Copy-Item -LiteralPath $stagedExe -Destination $exe
     New-Item -ItemType File (Join-Path $stage 'Portable') | Out-Null
@@ -1754,6 +1756,19 @@ function Test-PhotoEditorRasterProject {
                 $image.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
             } finally { $stream.Dispose(); $graphics.Dispose(); $image.Dispose() }
         }
+        if ($Masked) {
+            $manifest.Layers[1].BlendMode = 'Screen'
+            $manifest.Layers[1].Mask = 'masks/top.png'
+            $manifest.Layers[1].MaskEnabled = $true
+            $mask = [Drawing.Bitmap]::new(64,48)
+            $graphics = [Drawing.Graphics]::FromImage($mask)
+            $stream = $archive.CreateEntry('masks/top.png').Open()
+            try {
+                $graphics.Clear([Drawing.Color]::Black)
+                $graphics.FillRectangle([Drawing.Brushes]::White,0,0,14,48)
+                $mask.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $stream.Dispose(); $graphics.Dispose(); $mask.Dispose() }
+        }
         $writer = [IO.StreamWriter]::new($archive.CreateEntry('document.json').Open())
         try { $writer.Write(($manifest | ConvertTo-Json -Depth 6)) } finally { $writer.Dispose() }
     } finally { $archive.Dispose() }
@@ -1764,8 +1779,10 @@ function Test-PhotoEditorRasterProject {
         if (-not $editor) { throw 'SXPE was not opened in Photo Editor' }
         $before = Read-EditorClipboardImage $editor
         try {
-            $beforeMatches = $before.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::Red.ToArgb() -and
+            $expected = if ($Masked) { [Drawing.Color]::FromArgb(255,191,255) } else { [Drawing.Color]::Red }
+            $beforeMatches = $before.GetPixel(8,10).ToArgb() -eq $expected.ToArgb() -and
                 $before.GetPixel(1,1).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
+            if ($Masked) { $beforeMatches = $beforeMatches -and $before.GetPixel(18,10).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb() }
         } finally { $before.Dispose() }
         if (-not (Click-OwnedUiaControl $editor 'Layers')) { throw 'Could not open layer controls' }
         Start-Sleep -Milliseconds 180
@@ -1779,7 +1796,7 @@ function Test-PhotoEditorRasterProject {
         try {
             $isolated = $after.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() -and
                 $after.GetPixel(1,1).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
-            $after.Save((Join-Path $OutDir 'photo-raster-project-preview.png'))
+            $after.Save((Join-Path $OutDir "$tag-preview.png"))
         } finally { $after.Dispose() }
         if ((Get-FileHash -LiteralPath $project).Hash -ne $original) { throw 'The source project changed before Save' }
         if (-not (Invoke-UiaByName $editor 'Save')) { throw 'SXPE Save unavailable' }
@@ -1799,10 +1816,24 @@ function Test-PhotoEditorRasterProject {
             $kept = $saved.Layers.Count -eq 2 -and $saved.ActiveLayerIndex -eq 1 -and $saved.Resolution -eq 144 -and
                 $saved.CountGroups[0].Name -eq 'Count Group 1' -and
                 $saved.Layers[1].Name -eq 'Upper red' -and $saved.Layers[1].OffsetX -eq 6 -and $saved.Layers[1].OffsetY -eq 8 -and $topPx
+            if ($Masked) {
+                $stream = $archive.GetEntry($saved.Layers[1].Mask).Open()
+                $mask = [Drawing.Bitmap]::new($stream)
+                try {
+                    $kept = $kept -and $saved.Layers[1].BlendMode -eq 'Screen' -and $saved.Layers[1].MaskEnabled -and
+                        $mask.GetPixel(8,10).R -eq 255 -and $mask.GetPixel(18,10).R -eq 0
+                } finally { $mask.Dispose(); $stream.Dispose() }
+            }
         } finally { $archive.Dispose() }
-        Add-Check 'PhotoEditorRasterProject' $(if ($beforeMatches -and $hid -and $isolated -and $kept) {'PASS'} else {'FAIL'}) `
+        $check = if ($Masked) { 'PhotoRasterMaskRoundTrip' } else { 'PhotoEditorRasterProject' }
+        Add-Check $check $(if ($beforeMatches -and $hid -and $isolated -and $kept) {'PASS'} else {'FAIL'}) `
             "OriginalComposite=$beforeMatches, Visibility=$hid, ActiveLayerOnly=$isolated, PreservedLayerMetadata=$kept"
-        Copy-Item $project (Join-Path $OutDir 'photo-raster-project-after.sxpe')
+        Copy-Item $project (Join-Path $OutDir "$tag-after.sxpe")
+        if ($Masked) {
+            [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+            Start-Sleep -Milliseconds 350
+            return
+        }
         if (-not (Click-OwnedUiaControl $editor 'New layer') -or -not (Click-OwnedUiaControl $editor 'Freehand (F)') -or
             -not (Click-OwnedUiaControl $editor 'Stroke color Black')) {
             throw 'Raster layer brush controls were unavailable'
@@ -3674,6 +3705,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-PhotoEditorRasterProject
     } catch {
         Add-Check 'PhotoEditorRasterProject' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-PhotoEditorRasterProject -Masked
+    } catch {
+        Add-Check 'PhotoRasterMaskRoundTrip' 'FAIL' $_.Exception.Message
     }
     try {
         Test-LocalizedNavigation

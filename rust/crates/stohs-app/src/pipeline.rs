@@ -1235,9 +1235,12 @@ fn run_modal_editor(
                     win.request_repaint();
                     continue;
                 }
-                EditorAction::BrowsePhotoLayer => {
+                EditorAction::BrowsePhotoLayer | EditorAction::BrowsePhotoMask => {
                     match stohs_win32::file_dialog::choose_open_image(win.hwnd()) {
                         Ok(Some(path)) => match decode_image_file(&path) {
+                            Ok(image) if matches!(action, EditorAction::BrowsePhotoMask) => {
+                                shared.borrow_mut().import_photo_mask(image);
+                            }
                             Ok(image) => {
                                 let name = path
                                     .file_stem()
@@ -1392,16 +1395,11 @@ fn run_modal_editor(
                     let view = shared.borrow();
                     view.session.photo_project().map(|project| {
                         if !view.session.annotations.is_empty() || view.session.beautify.enabled {
-                            Err("This version cannot preserve annotations or Beautify in SXPE. Use Export image to save a separate flat copy.")
+                            Err("This version cannot preserve annotations or Beautify in SXPE. Use Export image to save a separate flat copy.".to_owned())
                         } else {
                             let mut project = project.clone();
                             if let Some(crop) = view.session.crop {
-                                project.width = crop.width;
-                                project.height = crop.height;
-                                for layer in &mut project.layers {
-                                    layer.x = layer.x.saturating_sub(crop.x as i32);
-                                    layer.y = layer.y.saturating_sub(crop.y as i32);
-                                }
+                                project.crop(crop).map_err(|error| error.to_string())?;
                             }
                             Ok(project)
                         }

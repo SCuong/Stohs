@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use stohs_core::config::PngBitDepth;
-use stohs_core::image_io::{MAX_IMAGE_BYTES, MAX_IMAGE_DIM, RgbaImage, decode_png, encode_png};
+use stohs_core::image_io::{
+    MAX_IMAGE_BYTES, MAX_IMAGE_DIM, PixelRect, RgbaImage, decode_png, encode_png,
+};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 type ProjectResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -33,12 +35,83 @@ pub struct PhotoLayer {
     pub y: i32,
     pub visible: bool,
     pub opacity: f32,
+    pub blend_mode: PhotoBlendMode,
+    pub mask: Option<Arc<RgbaImage>>,
+    pub mask_enabled: bool,
     pub lock_all: bool,
     pub lock_transparency: bool,
     pub lock_pixels: bool,
     pub lock_position: bool,
     pub background: bool,
     metadata: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PhotoBlendMode {
+    Normal,
+    Darken,
+    Multiply,
+    ColorBurn,
+    Lighten,
+    Screen,
+    ColorDodge,
+    Overlay,
+    SoftLight,
+    HardLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+    Behind,
+    Clear,
+}
+
+impl PhotoBlendMode {
+    pub const ALL: [Self; 18] = [
+        Self::Normal,
+        Self::Darken,
+        Self::Multiply,
+        Self::ColorBurn,
+        Self::Lighten,
+        Self::Screen,
+        Self::ColorDodge,
+        Self::Overlay,
+        Self::SoftLight,
+        Self::HardLight,
+        Self::Difference,
+        Self::Exclusion,
+        Self::Hue,
+        Self::Saturation,
+        Self::Color,
+        Self::Luminosity,
+        Self::Behind,
+        Self::Clear,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal",
+            Self::Darken => "Darken",
+            Self::Multiply => "Multiply",
+            Self::ColorBurn => "Color Burn",
+            Self::ColorDodge => "Color Dodge",
+            Self::Lighten => "Lighten",
+            Self::Screen => "Screen",
+            Self::Overlay => "Overlay",
+            Self::SoftLight => "Soft Light",
+            Self::HardLight => "Hard Light",
+            Self::Difference => "Difference",
+            Self::Exclusion => "Exclusion",
+            Self::Hue => "Hue",
+            Self::Saturation => "Saturation",
+            Self::Color => "Color",
+            Self::Luminosity => "Luminosity",
+            Self::Behind => "Behind",
+            Self::Clear => "Clear",
+        }
+    }
 }
 
 impl PhotoLayer {
@@ -50,6 +123,9 @@ impl PhotoLayer {
             y: 0,
             visible: true,
             opacity: 1.0,
+            blend_mode: PhotoBlendMode::Normal,
+            mask: None,
+            mask_enabled: true,
             lock_all: false,
             lock_transparency: false,
             lock_pixels: false,
@@ -84,7 +160,11 @@ struct LayerEntry {
     visible: bool,
     opacity: f32,
     fill_opacity: f32,
-    blend_mode: String,
+    blend_mode: PhotoBlendMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mask: Option<String>,
+    #[serde(default = "mask_enabled_by_default")]
+    mask_enabled: bool,
     clipped: bool,
     lock_all: bool,
     lock_transparency: bool,
@@ -95,13 +175,26 @@ struct LayerEntry {
     metadata: serde_json::Map<String, serde_json::Value>,
 }
 
+fn mask_enabled_by_default() -> bool {
+    true
+}
+
 impl PhotoProject {
+    pub fn crop(&mut self, rect: PixelRect) -> stohs_core::CoreResult<()> {
+        for layer in &mut self.layers {
+            layer.x = layer.x.saturating_sub(rect.x as i32);
+            layer.y = layer.y.saturating_sub(rect.y as i32);
+            if let Some(mask) = &mut layer.mask {
+                *mask = Arc::new(mask.crop(rect)?);
+            }
+        }
+        self.width = rect.width;
+        self.height = rect.height;
+        Ok(())
+    }
+
     pub(crate) fn fits_layer_bytes(&self, added: usize, removed: usize) -> bool {
-        let kept: usize = self
-            .layers
-            .iter()
-            .map(|layer| layer.image.pixels.len())
-            .sum();
+        let kept: usize = self.layers.iter().map(PhotoLayer::pixel_bytes).sum();
         kept.saturating_sub(removed).saturating_add(added) <= MAX_IMAGE_BYTES
     }
 
@@ -140,12 +233,11 @@ impl PhotoProject {
         let mut layers = Vec::with_capacity(manifest.layers.len());
         for layer in manifest.layers {
             if layer.kind != "Raster"
-                || layer.blend_mode != "Normal"
                 || layer.clipped
                 || layer.fill_opacity != 1.0
                 || !layer.opacity.is_finite()
                 || !(0.0..=1.0).contains(&layer.opacity)
-                || ["Mask", "Style", "LabelColor", "Adjustment", "Children"]
+                || ["Style", "LabelColor", "Adjustment", "Children"]
                     .iter()
                     .any(|key| {
                         layer
@@ -164,17 +256,18 @@ impl PhotoProject {
                 .pixels
                 .as_deref()
                 .ok_or("SXPE raster layer has no pixels.")?;
-            let bytes = read_entry(&mut zip, name, MAX_IMAGE_BYTES as u64)?;
-            // A PNG IHDR declares its size before decompression. Enforce a total decoded budget.
-            let dimensions = bytes.get(16..24).ok_or("Invalid SXPE layer PNG header.")?;
-            let w = u32::from_be_bytes(dimensions[..4].try_into()?);
-            let h = u32::from_be_bytes(dimensions[4..].try_into()?);
-            let length = u64::from(w).saturating_mul(u64::from(h)).saturating_mul(4);
-            if length > budget as u64 {
-                return Err("The decoded SXPE layers exceed the image memory limit.".into());
+            let image = read_png(&mut zip, name, &mut budget)?;
+            let mask = layer
+                .mask
+                .as_deref()
+                .map(|path| read_png(&mut zip, path, &mut budget))
+                .transpose()?;
+            if mask
+                .as_ref()
+                .is_some_and(|mask| mask.width != manifest.width || mask.height != manifest.height)
+            {
+                return Err("The SXPE layer mask does not match the document size.".into());
             }
-            let image = decode_png(&bytes)?;
-            budget -= image.pixels.len();
             layers.push(PhotoLayer {
                 name: layer.name,
                 image: Arc::new(image),
@@ -182,6 +275,9 @@ impl PhotoProject {
                 y: layer.offset_y,
                 visible: layer.visible,
                 opacity: layer.opacity,
+                blend_mode: layer.blend_mode,
+                mask: mask.map(Arc::new),
+                mask_enabled: layer.mask_enabled,
                 lock_all: layer.lock_all,
                 lock_transparency: layer.lock_transparency,
                 lock_pixels: layer.lock_pixels,
@@ -236,7 +332,20 @@ impl PhotoProject {
                 visible: layer.visible,
                 opacity: layer.opacity,
                 fill_opacity: 1.0,
-                blend_mode: "Normal".into(),
+                blend_mode: layer.blend_mode,
+                mask: if let Some(mask) = &layer.mask {
+                    let name = format!("masks/{index:04}.png");
+                    zip.start_file(
+                        &name,
+                        SimpleFileOptions::default()
+                            .compression_method(zip::CompressionMethod::Stored),
+                    )?;
+                    zip.write_all(&encode_png(mask, PngBitDepth::Bit32, 1)?)?;
+                    Some(name)
+                } else {
+                    None
+                },
+                mask_enabled: layer.mask_enabled,
                 clipped: false,
                 lock_all: layer.lock_all,
                 lock_transparency: layer.lock_transparency,
@@ -253,6 +362,33 @@ impl PhotoProject {
         serde_json::to_writer(&mut zip, &manifest)?;
         Ok(zip.finish()?.into_inner())
     }
+}
+
+impl PhotoLayer {
+    pub(crate) fn pixel_bytes(&self) -> usize {
+        self.image.pixels.len() + self.mask.as_ref().map_or(0, |mask| mask.pixels.len())
+    }
+}
+
+fn read_png(
+    zip: &mut ZipArchive<File>,
+    name: &str,
+    budget: &mut usize,
+) -> ProjectResult<RgbaImage> {
+    let bytes = read_entry(zip, name, MAX_IMAGE_BYTES as u64)?;
+    // Check the IHDR before allocating the decoded layer or mask.
+    let dimensions = bytes.get(16..24).ok_or("Invalid SXPE PNG header.")?;
+    let w = u32::from_be_bytes(dimensions[..4].try_into()?);
+    let h = u32::from_be_bytes(dimensions[4..].try_into()?);
+    let length = u64::from(w).saturating_mul(u64::from(h)).saturating_mul(4);
+    if length > *budget as u64 {
+        return Err("The decoded SXPE layers and masks exceed the image memory limit.".into());
+    }
+    let image = decode_png(&bytes)?;
+    *budget = budget
+        .checked_sub(image.pixels.len())
+        .ok_or("SXPE decoded image exceeded its memory limit.")?;
+    Ok(image)
 }
 
 fn validate_document(width: u32, height: u32, layers: usize) -> ProjectResult<()> {

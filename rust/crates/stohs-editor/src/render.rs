@@ -23,6 +23,7 @@ use crate::model::{
     Annotation, AnnotationKind, AnnotationStyle, ArrowStyle, BeautifyConfig, BorderStyle,
     ColorRgba, Point2f, Rect2f,
 };
+use crate::photo_project::{PhotoBlendMode, PhotoLayer};
 use crate::session::EditorSession;
 
 /// Render the entire `EditorSession` (annotations -> crop -> optional beautify)
@@ -65,9 +66,15 @@ pub fn render_with_photo_preview(
                 && i64::from(layer.y) < i64::from(project.height)
             {
                 let adjustment = preview.filter(|_| index == project.active);
-                let source = rgba_to_pixmap(&layer.image, adjustment)?;
+                let mut source = rgba_to_pixmap(&layer.image, adjustment)?;
+                if layer.mask_enabled
+                    && let Some(mask) = &layer.mask
+                {
+                    apply_layer_mask(&mut source, layer, mask);
+                }
                 let paint = tiny_skia::PixmapPaint {
                     opacity: layer.opacity,
+                    blend_mode: layer_blend_mode(layer.blend_mode),
                     ..Default::default()
                 };
                 canvas.draw_pixmap(
@@ -101,6 +108,53 @@ pub fn render_with_photo_preview(
     }
 
     Ok(current)
+}
+
+fn layer_blend_mode(blend: PhotoBlendMode) -> BlendMode {
+    match blend {
+        PhotoBlendMode::Normal => BlendMode::SourceOver,
+        PhotoBlendMode::Darken => BlendMode::Darken,
+        PhotoBlendMode::Multiply => BlendMode::Multiply,
+        PhotoBlendMode::ColorBurn => BlendMode::ColorBurn,
+        PhotoBlendMode::Lighten => BlendMode::Lighten,
+        PhotoBlendMode::Screen => BlendMode::Screen,
+        PhotoBlendMode::ColorDodge => BlendMode::ColorDodge,
+        PhotoBlendMode::Overlay => BlendMode::Overlay,
+        PhotoBlendMode::SoftLight => BlendMode::SoftLight,
+        PhotoBlendMode::HardLight => BlendMode::HardLight,
+        PhotoBlendMode::Difference => BlendMode::Difference,
+        PhotoBlendMode::Exclusion => BlendMode::Exclusion,
+        PhotoBlendMode::Hue => BlendMode::Hue,
+        PhotoBlendMode::Saturation => BlendMode::Saturation,
+        PhotoBlendMode::Color => BlendMode::Color,
+        PhotoBlendMode::Luminosity => BlendMode::Luminosity,
+        PhotoBlendMode::Behind => BlendMode::DestinationOver,
+        PhotoBlendMode::Clear => BlendMode::DestinationOut,
+    }
+}
+
+fn apply_layer_mask(source: &mut Pixmap, layer: &PhotoLayer, mask: &RgbaImage) {
+    let stride = source.width() as usize * 4;
+    let mask_width = mask.width as usize;
+    for (y, row) in source.data_mut().chunks_exact_mut(stride).enumerate() {
+        let mask_y = i64::from(layer.y) + y as i64;
+        if !(0..i64::from(mask.height)).contains(&mask_y) {
+            row.fill(0);
+            continue;
+        }
+        let mask_row =
+            &mask.pixels.as_chunks::<4>().0[mask_y as usize * mask_width..][..mask_width];
+        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let mask_x = i64::from(layer.x) + x as i64;
+            let coverage = mask_row.get(mask_x as usize).map_or(0, |[r, g, b, a]| {
+                let luma = 299 * u32::from(*r) + 587 * u32::from(*g) + 114 * u32::from(*b);
+                (luma * u32::from(*a) / 255_000) as u16
+            });
+            for value in pixel {
+                *value = ((u16::from(*value) * coverage + 127) / 255) as u8;
+            }
+        }
+    }
 }
 
 fn rgba_to_pixmap(

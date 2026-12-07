@@ -14,6 +14,7 @@ use stohs_editor::model::{
     AnnotationKind, ArrowStyle, BeautifyConfig, BorderStyle, ColorRgba, EditorTool, Point2f,
     Rect2f, StepType,
 };
+use stohs_editor::photo_project::PhotoBlendMode;
 use stohs_editor::render::{render_flattened, render_with_photo_preview};
 use stohs_editor::session::{CutAxis, EditorSession, ImagePlacement, ResizeHandle};
 
@@ -30,6 +31,7 @@ pub enum EditorAction {
     BrowseImage,
     PasteImage,
     BrowsePhotoLayer,
+    BrowsePhotoMask,
     ExportFlat { image: RgbaImage },
     InsertCursor { kind: CursorStamp, rect: Rect2f },
     InsertSticker { label: String, rect: Rect2f },
@@ -210,6 +212,16 @@ impl EditorView {
         } else {
             self.set_status_note(
                 "The combined layer pixel data exceeds the supported limit.".into(),
+            );
+        }
+    }
+
+    pub fn import_photo_mask(&mut self, image: RgbaImage) {
+        if self.session.replace_photo_mask(image) {
+            self.mark_dirty();
+        } else {
+            self.set_status_note(
+                "The mask must match the document size and fit the layer memory limit.".into(),
             );
         }
     }
@@ -1122,6 +1134,9 @@ impl EditorView {
         let mut visible = layer.visible;
         let mut opacity = (layer.opacity * 100.0).round() as u8;
         let mut locked = layer.lock_all;
+        let mut blend_mode = layer.blend_mode;
+        let mut mask_enabled = layer.mask_enabled;
+        let has_mask = layer.mask.is_some();
         if selected != project.active {
             self.layer_name_edit = None;
         }
@@ -1165,12 +1180,46 @@ impl EditorView {
                 .add_enabled(can_delete, egui::Button::new("Delete layer"))
                 .clicked();
         });
+        let previous_blend = blend_mode;
+        ComboBox::from_label("Blend mode")
+            .selected_text(blend_mode.label())
+            .show_ui(ui, |ui| {
+                for mode in PhotoBlendMode::ALL {
+                    ui.selectable_value(&mut blend_mode, mode, mode.label());
+                }
+            });
+        let mut remove_mask = false;
+        let mut mask_changed = false;
+        ui.add_enabled_ui(!locked, |ui| {
+            if ui
+                .button(if has_mask {
+                    "Replace mask…"
+                } else {
+                    "Add mask…"
+                })
+                .clicked()
+            {
+                self.pending_actions.push(EditorAction::BrowsePhotoMask);
+            }
+        });
+        if has_mask {
+            mask_changed = ui
+                .checkbox(&mut mask_enabled, "Enable layer mask")
+                .changed();
+            remove_mask = ui
+                .add_enabled(!locked, egui::Button::new("Remove mask"))
+                .clicked();
+        }
+        let blend_changed = previous_blend != blend_mode;
         if (visibility_changed
             || locked_changed
             || opacity_change
             || rename.is_some()
             || movement != 0
-            || delete)
+            || delete
+            || blend_changed
+            || mask_changed
+            || remove_mask)
             && self.session.edit_photo_layers(|project| {
                 let active = project.active;
                 if delete {
@@ -1187,6 +1236,11 @@ impl EditorView {
                 }
                 layer.visible = visible;
                 layer.lock_all = locked;
+                layer.blend_mode = blend_mode;
+                layer.mask_enabled = mask_enabled;
+                if remove_mask {
+                    layer.mask = None;
+                }
                 if opacity_change {
                     layer.opacity = f32::from(opacity) / 100.0;
                 }
@@ -1200,6 +1254,9 @@ impl EditorView {
                     || opacity_change
                     || name_changed
                     || movement != 0
+                    || blend_changed
+                    || mask_changed
+                    || remove_mask
             })
         {
             if delete {

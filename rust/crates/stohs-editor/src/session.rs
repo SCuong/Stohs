@@ -203,7 +203,7 @@ impl EditorSession {
         self.edit_photo_layers(|project| {
             let source = &project.layers[project.active];
             if project.layers.len() >= crate::photo_project::MAX_LAYERS
-                || !project.fits_layer_bytes(source.image.pixels.len(), 0)
+                || !project.fits_layer_bytes(source.pixel_bytes(), 0)
             {
                 return false;
             }
@@ -232,6 +232,23 @@ impl EditorSession {
             project.layers[project.active].image = Arc::new(output);
             true
         }))
+    }
+
+    pub fn replace_photo_mask(&mut self, image: RgbaImage) -> bool {
+        self.edit_photo_layers(|project| {
+            let layer = &project.layers[project.active];
+            let removed = layer.mask.as_ref().map_or(0, |mask| mask.pixels.len());
+            if (image.width, image.height) != (project.width, project.height)
+                || layer.lock_all
+                || !project.fits_layer_bytes(image.pixels.len(), removed)
+            {
+                return false;
+            }
+            let layer = &mut project.layers[project.active];
+            layer.mask = Some(Arc::new(image));
+            layer.mask_enabled = true;
+            true
+        })
     }
 
     pub fn photo_adjustment_image(&self) -> &RgbaImage {
