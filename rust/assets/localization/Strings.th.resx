@@ -3173,4 +3173,88 @@
   <data name="YourSystemAdminDisabledTheUploadFeature" xml:space="preserve">
     <value>ผู้ดูแลระบบของคุณปิดใช้งานคุณลักษณะการอัปโหลด</value>
   </data>
+  <data name="HotkeySettingsWindow_HotkeysOff" xml:space="preserve">
+    <value>ปิดปุ่มลัด</value>
+  </data>
+  <data name="HotkeySettingsWindow_HotkeysOn" xml:space="preserve">
+    <value>เปิดปุ่มลัด</value>
+  </data>
+  <data name="StohsUi_Appearance" xml:space="preserve">
+    <value>รูปลักษณ์</value>
+  </data>
+  <data name="StohsUi_Automatic" xml:space="preserve">
+    <value>อัตโนมัติ</value>
+  </data>
+  <data name="StohsUi_AutostartConflict" xml:space="preserve">
+    <value>มี Stohs อีกชุดที่ตั้งให้เริ่มทำงานเมื่อลงชื่อเข้าใช้</value>
+  </data>
+  <data name="StohsUi_CaptureDelaySeconds" xml:space="preserve">
+    <value>เวลาหน่วง (วินาที)</value>
+  </data>
+  <data name="StohsUi_ClipboardPng" xml:space="preserve">
+    <value>คัดลอกทั้ง DIB และ PNG ไปยังคลิปบอร์ด (คงความโปร่งใส)</value>
+  </data>
+  <data name="StohsUi_Diagnostics" xml:space="preserve">
+    <value>การวินิจฉัย</value>
+  </data>
+  <data name="StohsUi_DisableLogs" xml:space="preserve">
+    <value>ปิดบันทึกการวินิจฉัยตั้งแต่เปิดแอปครั้งถัดไป</value>
+  </data>
+  <data name="StohsUi_Dismiss" xml:space="preserve">
+    <value>ปิด</value>
+  </data>
+  <data name="StohsUi_Folder" xml:space="preserve">
+    <value>โฟลเดอร์</value>
+  </data>
+  <data name="StohsUi_FullscreenHotkeysOff" xml:space="preserve">
+    <value>ปิดปุ่มลัดเมื่อใช้แอปแบบเต็มหน้าจอ</value>
+  </data>
+  <data name="StohsUi_GlobalHotkeysOff" xml:space="preserve">
+    <value>ปิดปุ่มลัดส่วนกลางทั้งหมด</value>
+  </data>
+  <data name="StohsUi_LogsToKeep" xml:space="preserve">
+    <value>จำนวนไฟล์บันทึกที่เก็บไว้</value>
+  </data>
+  <data name="StohsUi_NoRecentCaptures" xml:space="preserve">
+    <value>ยังไม่มีภาพจับหน้าจอในเซสชันนี้</value>
+  </data>
+  <data name="StohsUi_StartupWindow" xml:space="preserve">
+    <value>การเริ่มต้นและหน้าต่าง</value>
+  </data>
+  <data name="StohsUi_StopAction" xml:space="preserve">
+    <value>หยุด</value>
+  </data>
+  <data name="StohsUi_StopRecording" xml:space="preserve">
+    <value>หยุดบันทึกหน้าจอ</value>
+  </data>
+  <data name="StohsUi_StripPngColor" xml:space="preserve">
+    <value>ลบข้อมูลปริภูมิสีเมื่อบันทึก PNG</value>
+  </data>
+  <data name="StohsUi_SubfolderHint" xml:space="preserve">
+    <value>โทเคนอย่าง %y-%mo จะแปลงเป็นชื่อโฟลเดอร์ย่อยภายในโฟลเดอร์ภาพหน้าจอ</value>
+  </data>
+  <data name="StohsUi_SubfolderPattern" xml:space="preserve">
+    <value>รูปแบบชื่อโฟลเดอร์ย่อย:</value>
+  </data>
+  <data name="StohsUi_TrayClickActions" xml:space="preserve">
+    <value>การคลิกไอคอนในถาดระบบ</value>
+  </data>
+  <data name="StohsUi_TrayDoubleClick" xml:space="preserve">
+    <value>คลิกสองครั้ง</value>
+  </data>
+  <data name="StohsUi_TrayLeftClick" xml:space="preserve">
+    <value>คลิกซ้าย</value>
+  </data>
+  <data name="StohsUi_TrayMiddleClick" xml:space="preserve">
+    <value>คลิกกลาง</value>
+  </data>
+  <data name="StohsUi_Welcome" xml:space="preserve">
+    <value>ยินดีต้อนรับสู่ Stohs</value>
+  </data>
+  <data name="StohsUi_WelcomeSetting" xml:space="preserve">
+    <value>แสดงการ์ดต้อนรับเมื่อยังไม่มีภาพในเซสชัน</value>
+  </data>
+  <data name="StohsUi_WhiteFillDib" xml:space="preserve">
+    <value>เติมพื้นหลังโปร่งใสด้วยสีขาวเมื่อคัดลอกเป็น DIB</value>
+  </data>
 </root>

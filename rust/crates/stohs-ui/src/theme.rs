@@ -7,6 +7,8 @@ use egui::{
     Button, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Margin, RichText, Stroke,
     TextStyle, Ui, Visuals,
 };
+use stohs_core::CoreResult;
+use stohs_core::image_io::{MAX_IMAGE_DIM, RgbaImage, generate_thumbnail};
 
 #[derive(Clone, Copy)]
 pub struct ThemeTokens {
@@ -164,14 +166,43 @@ pub fn apply_stohs_theme(ctx: &Context, dark: bool) {
     });
 }
 
+pub fn action_width(ui: &Ui, count: u8) -> f32 {
+    let count = f32::from(count);
+    ((ui.available_width() - ui.spacing().item_spacing.x * (count - 1.0)) / count)
+        .clamp(44.0, 112.0)
+}
+
+pub fn action_button(ui: &mut Ui, label: &str, width: f32, primary: bool) -> egui::Response {
+    let tokens = ThemeTokens::for_ui(ui);
+    let button = if primary {
+        accent_button(label, tokens)
+    } else {
+        Button::new(label)
+    };
+    ui.add_sized(
+        egui::vec2(width, 44.0),
+        button.corner_radius(8.0).truncate(),
+    )
+    .on_hover_text(label)
+}
+
+pub fn action_name(response: egui::Response, name: &str) -> egui::Response {
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), name));
+    response.on_hover_text(name)
+}
+
 /// Draw a primary call-to-action button filled with the accent color and high-contrast text.
 pub fn primary_button(ui: &mut Ui, label: &str) -> egui::Response {
     let tokens = ThemeTokens::for_ui(ui);
-    let btn = Button::new(RichText::new(label).color(tokens.accent_fg).strong())
+    ui.add(accent_button(label, tokens).min_size(egui::vec2(44.0, 44.0)))
+}
+
+fn accent_button(label: &str, tokens: ThemeTokens) -> Button<'_> {
+    Button::new(RichText::new(label).color(tokens.accent_fg).strong())
         .fill(tokens.accent)
         .stroke(Stroke::new(1.0, tokens.accent))
-        .corner_radius(CornerRadius::same(6));
-    ui.add(btn)
+        .corner_radius(CornerRadius::same(8))
 }
 
 /// Framed card container for grouped controls or empty states.
@@ -185,6 +216,19 @@ pub fn section_card_frame(ui: &Ui) -> Frame {
 }
 
 /// Helper to convert `stohs_core::image_io::RgbaImage` directly to an `egui::ColorImage`.
-pub fn rgba_to_color_image(img: &stohs_core::image_io::RgbaImage) -> egui::ColorImage {
+pub fn rgba_to_color_image(img: &RgbaImage) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.pixels)
+}
+
+pub(crate) fn rgba_preview(ctx: &Context, image: &RgbaImage) -> CoreResult<egui::ColorImage> {
+    let max_side = ctx
+        .input(|input| input.max_texture_side)
+        .clamp(1, MAX_IMAGE_DIM as usize) as i32;
+    let (width, height) = if image.width >= image.height {
+        (max_side, 0)
+    } else {
+        (0, max_side)
+    };
+    let bounded = generate_thumbnail(image, width, height, true)?;
+    Ok(rgba_to_color_image(bounded.as_ref().unwrap_or(image)))
 }

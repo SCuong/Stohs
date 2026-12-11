@@ -170,19 +170,35 @@ public static class StohsVerifyNative {
     }
 
     public static void DragRegion(int x1, int y1, int x2, int y2) {
+        DragRegion(x1, y1, x2, y2, IntPtr.Zero);
+    }
+
+    public static void DragRegion(int x1, int y1, int x2, int y2, IntPtr cancelWindow) {
         SetCursorPos(x1, y1);
-        System.Threading.Thread.Sleep(40);
+        Thread.Sleep(40);
         mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
-        System.Threading.Thread.Sleep(50);
-        int steps = 10;
-        for (int i = 1; i <= steps; i++) {
-            int cx = x1 + ((x2 - x1) * i) / steps;
-            int cy = y1 + ((y2 - y1) * i) / steps;
-            SetCursorPos(cx, cy);
-            System.Threading.Thread.Sleep(15);
+        try {
+            Thread.Sleep(50);
+            int steps = 10;
+            for (int i = 1; i <= steps; i++) {
+                int cx = x1 + ((x2 - x1) * i) / steps;
+                int cy = y1 + ((y2 - y1) * i) / steps;
+                SetCursorPos(cx, cy);
+                Thread.Sleep(15);
+            }
+            Thread.Sleep(40);
+            if (cancelWindow != IntPtr.Zero) {
+                const uint WM_CANCELMODE = 0x001f;
+                const uint SMTO_ABORTIFHUNG = 2;
+                UIntPtr result;
+                if (SendMessageTimeout(cancelWindow, WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero,
+                    SMTO_ABORTIFHUNG, 2000, out result) == IntPtr.Zero) {
+                    throw new InvalidOperationException("Could not cancel the active overlay drag");
+                }
+            }
+        } finally {
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
         }
-        System.Threading.Thread.Sleep(40);
-        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
     }
 
     public static bool ClickOwned(IntPtr hwnd, int x, int y) {
@@ -242,7 +258,7 @@ public static class StohsVerifyNative {
         if (ctrl) keybd_event(0x11, 0, 0, UIntPtr.Zero);
         if (shift) keybd_event(0x10, 0, 0, UIntPtr.Zero);
         if (alt) keybd_event(0x12, 0, 0, UIntPtr.Zero);
-        uint flags = key == 0x2c ? 1u : 0u;
+        uint flags = key == 0x2c || (key >= 0x25 && key <= 0x28) ? 1u : 0u;
         keybd_event(key, 0, flags, UIntPtr.Zero);
         Thread.Sleep(45);
         keybd_event(key, 0, flags | KEYEVENTF_KEYUP, UIntPtr.Zero);
@@ -401,9 +417,14 @@ function Invoke-UiaByName($MainWin, [string]$TargetName) {
     return $false
 }
 
-function Click-OwnedUiaControl($Window, [string]$Name) {
-    $condition = [System.Windows.Automation.PropertyCondition]::new(
+function Click-OwnedUiaControl($Window, [string]$Name, [System.Windows.Automation.ControlType]$ControlType) {
+    $byName = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $condition = if ($ControlType) {
+        $byType = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, $ControlType)
+        [System.Windows.Automation.AndCondition]::new($byName, $byType)
+    } else { $byName }
     $node = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
     if (-not $node -or -not $node.Current.IsEnabled) { return $false }
     $rect = $node.Current.BoundingRectangle
@@ -413,6 +434,15 @@ function Click-OwnedUiaControl($Window, [string]$Name) {
     $x = [int]($rect.Left + $rect.Width * 0.5)
     $y = [int]($rect.Top + $rect.Height * 0.5)
     return [StohsVerifyNative]::ClickOwned($hwnd, $x, $y)
+}
+
+function Click-PhotoAdjustment($Window, [string]$Name) {
+    if (-not (Click-OwnedUiaControl $Window 'Adjustments')) { return $false }
+    for ($attempt = 0; $attempt -lt 12; $attempt++) {
+        if (Click-OwnedUiaControl $Window $Name) { return $true }
+        Start-Sleep -Milliseconds 50
+    }
+    return $false
 }
 
 function Set-SentinelClipboard([int]$Width = 64, [int]$Height = 48) {
@@ -593,6 +623,157 @@ function Invoke-RegionCaptureCycle(
     }
 }
 
+function Test-RegionMarkup([int]$MainPid, [char]$FillKey = 'F', [string]$Tag = 'region-markup', [switch]$DrawFirst) {
+    $screen = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
+    $x = [int]($screen.Width / 4)
+    $y = [int]($screen.Height / 4)
+    $fixture = New-Object System.Windows.Forms.Form
+    $hwnd = [IntPtr]::Zero
+    try {
+        $fixture.FormBorderStyle = 'None'
+        $fixture.StartPosition = 'Manual'
+        $fixture.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $fixture.ShowInTaskbar = $false
+        $fixture.TopMost = $true
+        $fixture.BackColor = [Drawing.Color]::FromArgb(64,72,87)
+        $fixture.Show()
+        [System.Windows.Forms.Application]::DoEvents()
+        $fixture.Refresh()
+        [void][StohsVerifyNative]::SetCursorPos($x, $y)
+        $before = [StohsVerifyNative]::GetClipboardSequenceNumber()
+        $request = Start-Process -FilePath $stagedExe -ArgumentList '-RectangleRegion' -WorkingDirectory $WorkRoot -PassThru
+        $overlay = Find-WindowByPidAndTitle -TargetPid $MainPid -TitleSubstring 'Region capture' -TimeoutMs 10000
+        $null = $request.WaitForExit(3000)
+        if (-not $overlay) { throw 'Region drawing overlay did not open' }
+        $hwnd = [IntPtr]$overlay.Current.NativeWindowHandle
+        $checkHud = {
+            param($Name, $CursorX, $CursorY)
+            [void][StohsVerifyNative]::SetCursorPos($CursorX, $CursorY)
+            Start-Sleep -Milliseconds 150
+            $path = Join-Path $OutDir $Name
+            if (-not [StohsVerifyNative]::SaveWindowPng($hwnd, $path)) { throw 'Could not photograph the magnifier' }
+            $bitmap = [Drawing.Bitmap]::new($path)
+            try {
+                if ($bitmap.GetPixel(($CursorX + 12), ($CursorY + 12)).ToArgb() -ne
+                    $bitmap.GetPixel(($CursorX + 5), ($CursorY + 12)).ToArgb()) {
+                    throw 'Magnifier painted across the old square corner position'
+                }
+            } finally { $bitmap.Dispose() }
+        }
+        if ($Tag -eq 'region-markup') {
+            & $checkHud 'region-magnifier-clean-corners.png' $x $y
+        }
+        $scale = [StohsVerifyNative]::GetDpiForWindow($hwnd) / 96.0
+        $inset = [int][Math]::Round(12 * $scale)
+        $padding = [int][Math]::Round(6 * $scale)
+        $unit = [int][Math]::Round(44 * $scale)
+        $columns = [Math]::Max(1, [Math]::Min(16, [int][Math]::Floor(($screen.Width - 2 * ($inset + $padding)) / $unit)))
+        $left = [Math]::Floor(($screen.Width - $columns * $unit) / 2)
+        $clickButton = {
+            param($Index)
+            $row = 0
+            $column = 0
+            for ($i = 0; $i -le $Index; $i++) {
+                $span = if ($i -eq 1) { [Math]::Min(2, $columns) } else { 1 }
+                if (($column + $span) -gt $columns) { $column = 0; $row++ }
+                if ($i -ne $Index) { $column += $span }
+            }
+            $bx = [int]($left + ($column + $span / 2.0) * $unit)
+            $by = [int]($inset + $padding + ($row + 0.5) * $unit)
+            if (-not [StohsVerifyNative]::ClickOwned($hwnd, $bx, $by)) { throw "Could not click region toolbar button $Index" }
+            Start-Sleep -Milliseconds 80
+        }
+        & $clickButton 1 # Hold selection until returning from drawing.
+        if (-not $DrawFirst) {
+            [StohsVerifyNative]::DragRegion($x, $y, ($x+240), ($y+156))
+            if (-not [StohsVerifyNative]::IsWindowVisible($hwnd)) { throw 'Edit mode did not keep the selected region open' }
+            [StohsVerifyNative]::DragRegion(($x+7), ($y+14), ($x+110), ($y+90), $hwnd)
+            & $checkHud 'region-magnifier-outside-selection.png' ($x+120) ($y+78)
+        }
+        [StohsVerifyNative]::SendShortcut([byte][char]'P', $false, $false, $false)
+        [StohsVerifyNative]::DragRegion(($x+32), ($y+16), ($x+74), ($y+16))
+        & $clickButton 3 # Box
+        & $clickButton 10 # Blue
+        [StohsVerifyNative]::DragRegion(($x+26), ($y+32), ($x+105), ($y+94))
+        [StohsVerifyNative]::SendShortcut([byte]$FillKey, $false, $false, $false)
+        [StohsVerifyNative]::DragRegion(($x+194), ($y+49), ($x+220), ($y+76))
+        [void][StohsVerifyNative]::PostMessage($hwnd, 0x100, [IntPtr]0x4E, [IntPtr]::Zero) # N
+        if (-not [StohsVerifyNative]::ClickOwned($hwnd, ($x+159), ($y+65))) { throw 'Could not place a number on the overlay' }
+        & $clickButton 13 # Undo
+        & $clickButton 14 # Redo
+        if (-not $DrawFirst) {
+            [StohsVerifyNative]::SendShortcut([byte][char]'P', $false, $false, $false)
+            [StohsVerifyNative]::DragRegion(($x+32), ($y+110), ($x+74), ($y+110), $hwnd)
+            [StohsVerifyNative]::SendShortcut(0x27, $false, $false, $true) # Alt+Right
+            [StohsVerifyNative]::SendShortcut(0x28, $false, $false, $true) # Alt+Down
+        }
+        [void][StohsVerifyNative]::SaveWindowPng($hwnd, (Join-Path $OutDir "$Tag-overlay.png"))
+        [StohsVerifyNative]::SendShortcut([byte][char]'R', $false, $false, $false)
+        if ($DrawFirst) {
+            if (-not [StohsVerifyNative]::IsWindowVisible($hwnd)) { throw 'R closed the overlay before a region was chosen' }
+            [StohsVerifyNative]::DragRegion($x, $y, ($x+240), ($y+156))
+        }
+        for ($i = 0; $i -lt 60 -and [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before; $i++) { Start-Sleep -Milliseconds 50 }
+        if ([StohsVerifyNative]::IsWindowVisible($hwnd)) { throw 'The overlay stayed open after the final capture action' }
+        $image = [System.Windows.Forms.Clipboard]::GetImage()
+        if (-not $image -or [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before) { throw 'Annotated capture did not reach the clipboard' }
+        try {
+            $expectedWidth = if ($DrawFirst) { 241 } else { 242 }
+            $expectedHeight = if ($DrawFirst) { 157 } else { 158 }
+            if ($image.Width -ne $expectedWidth -or $image.Height -ne $expectedHeight) {
+                throw "Expected ${expectedWidth}x${expectedHeight} after region shortcuts, got $($image.Width)x$($image.Height)"
+            }
+            if (-not $DrawFirst -and $image.GetPixel(52,110).ToArgb() -ne $fixture.BackColor.ToArgb()) {
+                throw 'Interrupted pen stroke was included in the capture'
+            }
+            $blue = [Drawing.Color]::FromArgb(46,155,255).ToArgb()
+            $pen = $image.GetPixel(52,16).ToArgb() -eq [Drawing.Color]::FromArgb(242,60,60).ToArgb()
+            $box = $image.GetPixel(50,32).ToArgb() -eq $blue
+            $number = $image.GetPixel(166,65).ToArgb() -eq $blue
+            $paint = $image.GetPixel(204,60)
+            $filled = [Math]::Abs($paint.R - 58) -le 2 -and
+                [Math]::Abs($paint.G - 99) -le 2 -and [Math]::Abs($paint.B - 142) -le 2
+            $image.Save((Join-Path $OutDir "$Tag-capture.png"))
+            if (-not $pen -or -not $box -or -not $number -or -not $filled) {
+                throw "Capture lost annotations. Pen=$pen Rectangle=$box NumberMarker=$number FillKey=$FillKey Fill=$paint"
+            }
+        } finally { $image.Dispose() }
+    } finally {
+        if ($hwnd -ne [IntPtr]::Zero -and [StohsVerifyNative]::IsWindowVisible($hwnd)) {
+            [void][StohsVerifyNative]::PostMessage($hwnd, 0x100, [IntPtr]0x1B, [IntPtr]::Zero)
+        }
+        $fixture.Dispose()
+    }
+}
+
+function Test-RegionShortcutSettings($mainWin) {
+    $combo = [System.Windows.Automation.ControlType]::ComboBox
+    foreach ($target in @('Task settings', 'Region capture', 'Drawing shortcuts', 'Fill', 'D', 'Done')) {
+        $controlType = if ($target -eq 'Fill') { $combo } else { $null }
+        $clicked = $false
+        for ($attempt = 0; $attempt -lt 28 -and -not $clicked; $attempt++) {
+            $clicked = Click-OwnedUiaControl $mainWin $target $controlType
+            if (-not $clicked) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $clicked) {
+            Dump-UiaDescendants $mainWin (Join-Path $OutDir 'region-shortcut-settings-uia.txt')
+            throw "Could not activate drawing shortcut control $target"
+        }
+        if ($target -eq 'D') {
+            Start-Sleep -Milliseconds 150
+            [void][StohsVerifyNative]::SaveWindowPng(
+                [IntPtr]$mainWin.Current.NativeWindowHandle, (Join-Path $OutDir 'region-shortcut-settings.png'))
+        }
+    }
+    $path = Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json'
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+        if ($config.DefaultTaskSettings.CaptureSettings.RegionCaptureOptions.DrawingShortcuts.Fill -eq 'D') { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'The reassigned Fill shortcut was not saved to the portable profile'
+}
+
 $proc = $null
 $startupColdHwndMs = -1
 $startupColdUiaMs = -1
@@ -757,6 +938,20 @@ try {
     Start-Sleep -Seconds 3
     $cycle3Metrics = Get-MetricsSnapshot $proc
     Add-Check "Cycle3SettleFootprint" "PASS" ("WS={0}MB Priv={1}MB Handles={2} GDI={3} USER={4}" -f $cycle3Metrics.WorkingSetMB, $cycle3Metrics.PrivateMB, $cycle3Metrics.Handles, $cycle3Metrics.GdiObjects, $cycle3Metrics.UserObjects)
+
+    try {
+        Test-RegionMarkup $proc.Id
+        Add-Check 'RegionMarkup' 'PASS' 'Interrupted drags preserved the selected region and annotations, Alt+arrows resized it, and R captured it'
+    } catch {
+        Add-Check 'RegionMarkup' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-RegionShortcutSettings $mainWin
+        Test-RegionMarkup $proc.Id 'D' 'region-markup-rebound' -DrawFirst
+        Add-Check 'RegionMarkupShortcutSettings' 'PASS' 'Fill used the saved D shortcut and a drag captured immediately after drawing and pressing R with Hold enabled'
+    } catch {
+        Add-Check 'RegionMarkupShortcutSettings' 'FAIL' $_.Exception.Message
+    }
 
     # 6. A sandbox session cannot reach the running portable profile or Documents.
     if ($env:GITHUB_ACTIONS -eq 'true') {
@@ -1471,7 +1666,7 @@ function Test-PhotoEditor {
         if (-not $editor) { throw 'The Photo Editor entry point did not open the selected file' }
         $clicked = $false
         for ($attempt = 0; $attempt -lt 30 -and -not $clicked; $attempt++) {
-            $clicked = Click-OwnedUiaControl $editor 'Invert colors'
+            $clicked = Click-PhotoAdjustment $editor 'Invert colors'
             if (-not $clicked) { Start-Sleep -Milliseconds 100 }
         }
         if (-not $clicked) { throw 'The Photo Editor adjustment control is unavailable' }
@@ -1506,7 +1701,7 @@ function Test-PhotoEditor {
             [System.Windows.Automation.ControlType]::Slider)
         foreach ($decision in @('Cancel', 'Apply')) {
             $clipboardBefore = Set-SentinelClipboard 23 17
-            if (-not (Click-OwnedUiaControl $editor 'Brightness / Contrast')) { throw 'Photo Editor brightness control was unavailable' }
+            if (-not (Click-PhotoAdjustment $editor 'Brightness / Contrast')) { throw 'Photo Editor brightness control was unavailable' }
             $control = $null
             for ($attempt = 0; $attempt -lt 30 -and -not $control; $attempt++) {
                 $control = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
@@ -1556,7 +1751,7 @@ function Test-PhotoEditor {
         foreach ($case in $toneCases) {
             $tag = if ($case.FileTag) { $case.FileTag } else { $case.Name }
             $clipboardBefore = Set-SentinelClipboard 23 17
-            if (-not (Click-OwnedUiaControl $editor $case.Name)) { throw "Missing adjustment $($case.Name)" }
+            if (-not (Click-PhotoAdjustment $editor $case.Name)) { throw "Missing adjustment $($case.Name)" }
             $sliders = if ($case.Sliders) { $case.Sliders } else { @{ $case.Label = $case.Value } }
             foreach ($setting in $sliders.GetEnumerator()) {
                 $label = [System.Windows.Automation.PropertyCondition]::new(
@@ -1604,7 +1799,7 @@ function Test-PhotoEditor {
             throw 'Could not resize the editor fixture'
         }
         Start-Sleep -Milliseconds 250
-        if (-not (Click-OwnedUiaControl $editor 'Levels')) { throw 'Levels is unavailable at a small window size' }
+        if (-not (Click-PhotoAdjustment $editor 'Levels')) { throw 'Levels is unavailable at a small window size' }
         $applyName = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::NameProperty, 'Apply')
         $apply = $null
@@ -1629,6 +1824,7 @@ function Test-PhotoEditor {
 }
 
 function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $scenario = if ($Grouped) {'PhotoRasterGroup'} elseif ($Masked) { 'PhotoRasterMask' } else { 'PhotoRasterProject' }
     $tag = if ($Grouped) {'photo-raster-group'} elseif ($Masked) { 'photo-raster-mask' } else { 'photo-raster-project' }
@@ -1706,7 +1902,7 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
         try { $hid = $hidden.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb() }
         finally { $hidden.Dispose() }
         if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw 'Layer visibility could not be undone' }
-        if (-not (Click-OwnedUiaControl $editor 'Invert colors')) { throw 'Layer adjustment was unavailable' }
+        if (-not (Click-PhotoAdjustment $editor 'Invert colors')) { throw 'Layer adjustment was unavailable' }
         $after = Read-EditorClipboardImage $editor
         try {
             $isolated = $after.GetPixel(8,10).ToArgb() -eq [Drawing.Color]::Cyan.ToArgb() -and
@@ -1933,16 +2129,17 @@ function Test-LegacyEffectPreset {
         $null = $activate.WaitForExit(3000)
         $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 5000
         if (-not $main) { throw 'Effect settings could not open the main window' }
-        $selected = $true
+        $missedControl = ''
         foreach ($control in @('Task settings', 'Image effects', 'Selected preset', 'Unselected', 'Done')) {
+            $type = if ($control -eq 'Selected preset') { [System.Windows.Automation.ControlType]::ComboBox }
             $clicked = $false
             for ($attempt = 0; $attempt -lt 24 -and -not $clicked; $attempt++) {
-                $clicked = Click-OwnedUiaControl $main $control
+                $clicked = Click-OwnedUiaControl $main $control $type
                 if (-not $clicked) { Start-Sleep -Milliseconds 100 }
             }
             if (-not $clicked) {
                 Dump-UiaDescendants $main (Join-Path $OutDir 'legacy-effect-settings.txt')
-                $selected = $false
+                $missedControl = $control
                 break
             }
         }
@@ -1952,13 +2149,14 @@ function Test-LegacyEffectPreset {
             if ($config.DefaultTaskSettings.ImageSettings.SelectedImageEffectPreset -eq 0) { $saved = $config.DefaultTaskSettings.ImageSettings }
             if (-not $saved) { Start-Sleep -Milliseconds 100 }
         }
-        $persisted = $selected -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 9 -and
+        $persisted = (-not $missedControl) -and $saved -and $saved.ImageEffectPresets[1].Effects.Count -eq 9 -and
             $saved.ImageEffectPresets[1].Effects[2].Margin -eq '3, 5, 7, 2' -and
             $saved.ImageEffectPresets[1].Effects[3].Angle -eq 90 -and
             $saved.ImageEffectPresets[1].Effects[5].Rb -eq 1 -and
             $saved.ImageEffectPresets[1].Effects[6].Color -eq '128, 20, 40, 60' -and
             $saved.ImageEffectPresets[1].Effects[8].PaletteSize -eq 4
-        Add-Check 'LegacyEffectPresetSelectionPersists' $(if ($persisted) { 'PASS' } else { 'FAIL' }) "UiSelectedPresetAndPreservedEffects=$persisted"
+        $index = $config.DefaultTaskSettings.ImageSettings.SelectedImageEffectPreset
+        Add-Check 'LegacyEffectPresetSelectionPersists' $(if ($persisted) { 'PASS' } else { 'FAIL' }) "SavedPreset=$index, MissedControl=$missedControl, UiSelectedPresetAndPreservedEffects=$persisted"
     } finally {
         $fixture.CloseFixture()
         if (-not $process.HasExited) {
@@ -2024,6 +2222,52 @@ function Test-AfterCaptureBeautify {
                 } finally { if ($result) { $result.Dispose() } }
             }
         }
+    } finally {
+        if ($process -and -not (Stop-StohsInstance $process)) { $process.Kill() }
+        [IO.File]::WriteAllBytes($config, $savedConfig)
+    }
+}
+
+function Test-AfterCapturePhotoOriginal {
+    $config = Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json'
+    $savedConfig = [IO.File]::ReadAllBytes($config)
+    $process = $null
+    try {
+        Set-AfterCaptureJobConfig 'OpenInPhotoEditor, CopyImageToClipboard, SaveImageToFile'
+        $process = (Launch-StohsAndWaitReady @('-NoHotkeys')).Process
+        $before = @(Get-ChildItem -LiteralPath $screenshotsDir -Filter '*.png' -File -Recurse | Select-Object -ExpandProperty FullName)
+        $sequence = Set-SentinelClipboard 23 17
+        $capture = Invoke-RegionCaptureCycle -MainPid $process.Id -Label 'PhotoOriginal' -CaptureOverlayPng $false -CancelWithEsc $false
+        $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Photo editor' -TimeoutMs 10000
+        if (-not $capture.Closed -or -not $editor) { throw 'The region capture did not open Photo Editor' }
+        if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence) {
+            throw 'Photo Editor changed the clipboard before the user chose an image'
+        }
+        $handle = [IntPtr]$editor.Current.NativeWindowHandle
+        if (-not (Click-OwnedUiaControl $editor 'Use original')) { throw 'Use original was unavailable in Photo Editor' }
+        $created = @()
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            $created = @(Get-ChildItem -LiteralPath $screenshotsDir -Filter '*.png' -File -Recurse |
+                Where-Object { $_.FullName -notin $before })
+            if (-not [StohsVerifyNative]::IsWindowVisible($handle) -and
+                [StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence -and $created.Count -gt 0) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        $closed = -not [StohsVerifyNative]::IsWindowVisible($handle)
+        $copied = $false
+        $clipboard = [System.Windows.Forms.Clipboard]::GetImage()
+        if ($clipboard) {
+            try { $copied = $clipboard.Width -eq 301 -and $clipboard.Height -eq 201 }
+            finally { $clipboard.Dispose() }
+        }
+        $saved = $false
+        if ($created.Count -eq 1) {
+            $file = [Drawing.Bitmap]::new($created[0].FullName)
+            try { $saved = $file.Width -eq 301 -and $file.Height -eq 201 }
+            finally { $file.Dispose() }
+        }
+        $passed = $closed -and $copied -and $saved
+        Add-Check 'AfterCapturePhotoOriginal' $(if ($passed) { 'PASS' } else { 'FAIL' }) "EditorClosed=$closed, OriginalCopied=$copied, OriginalSaved=$saved"
     } finally {
         if ($process -and -not (Stop-StohsInstance $process)) { $process.Kill() }
         [IO.File]::WriteAllBytes($config, $savedConfig)
@@ -2114,6 +2358,27 @@ function Test-EditorCutOutAndClose {
                 $stayed = -not [StohsVerifyNative]::IsWindowVisible($dh) -and [StohsVerifyNative]::IsWindowVisible($hwnd) -and
                     ((Get-FileHash -LiteralPath $source).Hash -eq $original)
                 Add-Check 'EditorDirtyStay' $(if ($stayed) { 'PASS' } else { 'FAIL' }) "EditorAndSourcePreserved=$stayed"
+            }
+            if (-not $columns) {
+                $lock = [IO.File]::Open($source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+                try {
+                    if (-not [StohsVerifyNative]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Could not close the editor for the locked-file attempt' }
+                    $dialog = Find-EditorOwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
+                    if (-not $dialog -or -not (Invoke-UiaByName $dialog 'Yes')) { throw 'Could not retry saving from the editor close dialog' }
+                    $reported = $false
+                    for ($attempt = 0; $attempt -lt 40 -and -not $reported -and [StohsVerifyNative]::IsWindowVisible($hwnd); $attempt++) {
+                        $nodes = $editor.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                        foreach ($node in $nodes) {
+                            if ($node.Current.Name -like 'Could not save image*') { $reported = $true; break }
+                        }
+                        if (-not $reported) { Start-Sleep -Milliseconds 100 }
+                    }
+                    $sourcePreserved = (Get-FileHash -LiteralPath $source).Hash -eq $original
+                    $editorOpen = [StohsVerifyNative]::IsWindowVisible($hwnd)
+                    $retryable = $reported -and $sourcePreserved -and $editorOpen
+                    Add-Check 'EditorDirtySaveLockedFile' $(if ($retryable) { 'PASS' } else { 'FAIL' }) "ErrorShown=$reported, SourceUnchanged=$sourcePreserved, EditorOpen=$editorOpen"
+                    if (-not $retryable) { throw 'The locked destination did not preserve a retryable edit' }
+                } finally { $lock.Dispose() }
             }
             if (-not [StohsVerifyNative]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Native editor close unavailable' }
             $dialog = Find-EditorOwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
@@ -2642,13 +2907,180 @@ function Test-LoggingPrivacy {
     }
 }
 
+function Test-SettingsSaveRetry {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'SettingsSaveRetry')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    $config = Join-Path $profile 'ApplicationConfig.json'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"SaveImageToFile, CopyImageToClipboard"}}' |
+        Set-Content -LiteralPath $config -Encoding ASCII
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+    $held = $null
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        if (-not $main) { throw 'Settings retry fixture main window did not open' }
+        $held = [IO.File]::Open($config, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        $original = Get-Content -LiteralPath $config -Raw
+        if (-not (Click-OwnedUiaControl $main 'After capture tasks')) { throw 'Default tasks UI unavailable' }
+        Start-Sleep -Milliseconds 150
+        if (-not (Click-OwnedUiaControl $main 'Save image to file')) { throw 'Save task checkbox unavailable' }
+        $failure = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Settings could not be saved')
+        $failureNode = $null
+        for ($attempt = 0; $attempt -lt 25 -and -not $failureNode; $attempt++) {
+            $failureNode = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $failure)
+            if (-not $failureNode) { Start-Sleep -Milliseconds 100 }
+        }
+        $originalPreserved = (Get-Content -LiteralPath $config -Raw) -ceq $original
+        if ($failureNode) {
+            [StohsVerifyNative]::SaveWindowPng([IntPtr]$main.Current.NativeWindowHandle,
+                (Join-Path $OutDir 'settings-save-blocked.png')) | Out-Null
+        }
+        $held.Dispose()
+        $held = $null
+        if (-not $failureNode -or -not (Click-OwnedUiaControl $main 'Retry save')) { throw 'The in-app save retry was unavailable' }
+        $recovered = $false
+        for ($attempt = 0; $attempt -lt 25 -and -not $recovered; $attempt++) {
+            $saved = (Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).DefaultTaskSettings.AfterCaptureJob
+            $recovered = $saved -eq 'CopyImageToClipboard' -and
+                -not $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $failure)
+            if (-not $recovered) { Start-Sleep -Milliseconds 100 }
+        }
+        $passed = $originalPreserved -and $recovered
+        Add-Check 'SettingsSaveRetry' $(if ($passed) { 'PASS' } else { 'FAIL' }) "OriginalPreserved=$originalPreserved, RetrySavedAndClearedWarning=$recovered"
+    } finally {
+        if ($held) { $held.Dispose() }
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill() }
+        }
+    }
+}
+
+function Test-AfterCaptureOverrideRestart {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'AfterCaptureOverrideRestart')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    $appConfig = Join-Path $profile 'ApplicationConfig.json'
+    $hotkeyConfig = Join-Path $profile 'HotkeysConfig.json'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"CopyImageToClipboard","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false}}}' |
+        Set-Content -LiteralPath $appConfig -Encoding ASCII
+    '{"Hotkeys":[{"HotkeyInfo":{"Hotkey":"F8, Control, Alt"},"TaskSettings":{"Job":"RectangleRegion","UseDefaultAfterCaptureJob":false,"AfterCaptureJob":"ShowAfterCaptureWindow, SaveImageToFile"}}]}' |
+        Set-Content -LiteralPath $hotkeyConfig -Encoding ASCII
+    $openPrompt = {
+        param($Process)
+        if (-not (Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000)) {
+            throw 'The portable profile did not open'
+        }
+        [StohsVerifyNative]::SendShortcut([byte]0x77, $true, $false, $true)
+        $overlay = Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring 'Region capture' -TimeoutMs 8000
+        if (-not $overlay) { throw 'The explicit capture hotkey did not open the region overlay' }
+        $size = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
+        $x = [int]($size.Width / 4)
+        $y = [int]($size.Height / 4)
+        [StohsVerifyNative]::DragRegion($x, $y, ($x + 120), ($y + 80))
+        $dialog = Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring 'After capture' -TimeoutMs 6000
+        if (-not $dialog) { throw 'The hotkey did not open the after-capture prompt' }
+        return $dialog
+    }
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -PassThru
+    try {
+        $before = Set-SentinelClipboard 23 17
+        $dialog = & $openPrompt $process
+        if (-not (Invoke-UiaByName $dialog 'Copy only')) { throw 'Copy only was unavailable' }
+        $saved = $null
+        for ($attempt = 0; $attempt -lt 40 -and -not $saved; $attempt++) {
+            $task = (Get-Content -LiteralPath $hotkeyConfig -Raw | ConvertFrom-Json).Hotkeys[0].TaskSettings
+            $flags = $task.AfterCaptureJob -split ', *'
+            if (-not $task.UseDefaultAfterCaptureJob -and 'ShowAfterCaptureWindow' -in $flags -and
+                'CopyImageToClipboard' -in $flags -and 'SaveImageToFile' -notin $flags) { $saved = $task }
+            if (-not $saved) { Start-Sleep -Milliseconds 100 }
+        }
+        $copied = [StohsVerifyNative]::GetClipboardSequenceNumber() -ne $before
+        $defaults = (Get-Content -LiteralPath $appConfig -Raw | ConvertFrom-Json).DefaultTaskSettings.AfterCaptureJob
+        if (-not ($saved -and $copied -and $defaults -eq 'CopyImageToClipboard')) {
+            throw "ExplicitOverrideSaved=$([bool]$saved), ClipboardChanged=$copied, DefaultTasks=$defaults"
+        }
+        $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+        $null = $stop.WaitForExit(4000)
+        if (-not $process.WaitForExit(6000)) { throw 'The portable instance did not close before restart' }
+        $process = Start-Process -FilePath $exe -WorkingDirectory $stage -PassThru
+        $dialog = & $openPrompt $process
+        if (-not (Invoke-UiaByName $dialog 'Cancel')) { throw 'The reopened prompt did not expose Cancel' }
+        Add-Check 'AfterCaptureOverrideRestart' 'PASS' 'Copy only updated the explicit shortcut, preserved defaults, and the prompt reopened after restart'
+    } finally {
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill() }
+        }
+    }
+}
+
+function Test-SelectedWindowCapture {
+    $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'SelectedWindowCapture')).FullName
+    $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
+    $exe = Join-Path $stage 'Stohs.exe'
+    Copy-Item -LiteralPath $stagedExe -Destination $exe
+    New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+    '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"CopyImageToClipboard","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false}}}' |
+        Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
+    $fixture = [StohsVerifyViewport]::Launch($false)
+    $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
+    try {
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        if (-not $main -or -not (Click-OwnedUiaControl $main 'Window')) { throw 'Could not open the window chooser' }
+        $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
+        if ([StohsVerifyNative]::GetForegroundWindow() -ne $mainHandle) { throw 'Stohs was not foreground before selecting the fixture' }
+        $before = Set-SentinelClipboard 23 17
+        $clicked = $false
+        for ($attempt = 0; $attempt -lt 24 -and -not $clicked; $attempt++) {
+            $clicked = Click-OwnedUiaControl $main 'Synthetic scrolling viewport'
+            if (-not $clicked) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $clicked) { throw 'Synthetic viewport was missing from the window chooser' }
+        for ($attempt = 0; $attempt -lt 40 -and [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $before; $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $image = [System.Windows.Forms.Clipboard]::GetImage()
+        try {
+            $activated = [StohsVerifyNative]::GetForegroundWindow() -eq $fixture.ViewportHwnd
+            $rightSize = $image -and $image.Width -ge $fixture.Viewport.Width -and
+                $image.Width -le ($fixture.Viewport.Width + 80) -and $image.Height -ge $fixture.Viewport.Height -and
+                $image.Height -le ($fixture.Viewport.Height + 110)
+            $fixtureColor = $false
+            if ($rightSize) {
+                $background = [Drawing.Color]::FromArgb(29, 37, 51).ToArgb()
+                for ($y = 0; $y -lt 100 -and -not $fixtureColor; $y++) {
+                    $fixtureColor = $image.GetPixel(60, $y).ToArgb() -eq $background
+                }
+                $image.Save((Join-Path $OutDir 'selected-window-capture.png'), [Drawing.Imaging.ImageFormat]::Png)
+            }
+            $passed = $activated -and $rightSize -and $fixtureColor
+            Add-Check 'SelectedWindowCapture' $(if ($passed) { 'PASS' } else { 'FAIL' }) "TargetForeground=$activated, WindowSized=$rightSize, FixturePixels=$fixtureColor"
+        } finally { if ($image) { $image.Dispose() } }
+    } finally {
+        $fixture.CloseFixture()
+        if (-not $process.HasExited) {
+            $stop = Start-Process -FilePath $exe -ArgumentList '-ExitStohs' -WorkingDirectory $stage -PassThru
+            $null = $stop.WaitForExit(4000)
+            if (-not $process.WaitForExit(6000)) { $process.Kill() }
+        }
+    }
+}
+
 function Test-ClipboardBusy {
     $stage = (New-Item -ItemType Directory (Join-Path $WorkRoot 'BusyClipboard')).FullName
     $profile = (New-Item -ItemType Directory (Join-Path $stage 'Stohs-Rust')).FullName
     $exe = Join-Path $stage 'Stohs.exe'
     Copy-Item -LiteralPath $stagedExe -Destination $exe
     New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
-    '{"DefaultTaskSettings":{"AfterCaptureJob":"SaveImageToFile, CopyImageToClipboard","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false,"DisableNotificationsOnFullscreen":false}}}' |
+    '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"SaveImageToFile, CopyImageToClipboard","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":true,"DisableNotificationsOnFullscreen":false,"ToastWindowDuration":12,"ToastWindowLeftClickAction":"CloseNotification"}}}' |
         Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     try {
@@ -2683,6 +3115,39 @@ function Test-ClipboardBusy {
         $retry = Invoke-RegionCaptureCycle @capturing -Label 'ReleasedClipboard'
         $retried = $retry.Closed -and $retry.ClipboardChanged -and $retry.ImgSize -eq '301x201'
         Add-Check 'ClipboardRecoversAfterContention' $(if ($retried) { 'PASS' } else { 'FAIL' }) "RetriedImage=$($retry.ImgSize)"
+        $toast = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Screenshot saved' -TimeoutMs 5000
+        if (-not $toast) {
+            Add-Check 'CaptureSuccessToast' 'FAIL' 'The screenshot saved notification did not appear'
+        } else {
+            $handle = [IntPtr]$toast.Current.NativeWindowHandle
+            $bounds = $toast.Current.BoundingRectangle
+            $visible = -not $bounds.IsEmpty -and [StohsVerifyNative]::IsWindowVisible($handle)
+            $hasPreview = $false
+            $dismissed = $false
+            if ($visible) {
+                # A landscape capture uses most of the card height. A caption-only toast is much shorter.
+                $hasPreview = $bounds.Height -gt ($bounds.Width * 0.55)
+                $sample = [Drawing.Bitmap]::new([int]$bounds.Width, [int]$bounds.Height)
+                $graphics = [Drawing.Graphics]::FromImage($sample)
+                try {
+                    $graphics.CopyFromScreen([int]$bounds.Left, [int]$bounds.Top, 0, 0, $sample.Size)
+                    $sample.Save((Join-Path $OutDir 'capture-success-toast.png'), [Drawing.Imaging.ImageFormat]::Png)
+                } finally {
+                    $graphics.Dispose()
+                    $sample.Dispose()
+                }
+                $x = [int]($bounds.Left + $bounds.Width / 2)
+                $y = [int]($bounds.Top + $bounds.Height / 2)
+                if ([StohsVerifyNative]::ClickOwned($handle, $x, $y)) {
+                    for ($attempt = 0; $attempt -lt 20 -and [StohsVerifyNative]::IsWindowVisible($handle); $attempt++) {
+                        Start-Sleep -Milliseconds 50
+                    }
+                    $dismissed = -not [StohsVerifyNative]::IsWindowVisible($handle)
+                }
+            }
+            $passed = $visible -and $hasPreview -and $dismissed
+            Add-Check 'CaptureSuccessToast' $(if ($passed) { 'PASS' } else { 'FAIL' }) "Visible=$visible, PreviewSized=$hasPreview, ClickDismissed=$dismissed"
+        }
     } finally {
         if (-not $process.HasExited) {
             $stop = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-ExitStohs' -PassThru
@@ -2758,6 +3223,89 @@ function Test-ClipboardPin {
         }
         $closed = -not [StohsVerifyNative]::IsWindowVisible($handle) -and -not $process.HasExited
         Add-Check 'PinEscapeClosesOnlyPin' $(if ($closed) { 'PASS' } else { 'FAIL' }) "PinClosedAndApplicationAlive=$closed"
+
+        $fixture.CloseFixture()
+        $fixture = $null
+
+        $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $originalWidth = [Math]::Min(32768, 2 * $work.Width)
+        $originalHeight = 192
+        [void](Set-SentinelClipboard $originalWidth $originalHeight)
+        if (-not (Click-OwnedUiaControl $main 'Tools')) { throw 'Could not open Tools for the large pin' }
+        Start-Sleep -Milliseconds 250
+        if (-not (Click-OwnedUiaControl $main 'Pin from clipboard')) { throw 'Could not pin the large fixture' }
+        $largePin = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs Pin' -TimeoutMs 8000
+        if (-not $largePin) { throw 'The large fixture did not open a pin' }
+        $largeHandle = [IntPtr]$largePin.Current.NativeWindowHandle
+        $rect = New-Object StohsVerifyNative+RECT
+        if (-not [StohsVerifyNative]::GetWindowRect($largeHandle, [ref]$rect)) { throw 'Could not read large pin bounds' }
+        $actual = [Drawing.Rectangle]::FromLTRB($rect.Left, $rect.Top, $rect.Right, $rect.Bottom)
+        $area = [System.Windows.Forms.Screen]::FromRectangle($actual).WorkingArea
+        $fits = $area.Contains($actual) -and $actual.Width -lt $originalWidth -and
+            [Math]::Abs($actual.Height - ($actual.Width * $originalHeight / $originalWidth)) -le 1
+        $sequence = Set-SentinelClipboard 23 17
+        if ([StohsVerifyNative]::OpenClipboard([IntPtr]::Zero)) {
+            $warning = $null
+            try {
+                if (-not [StohsVerifyNative]::PostMessage($largeHandle, 0x0111, [IntPtr]1001, [IntPtr]::Zero)) {
+                    throw 'Could not request pin copy while the clipboard is locked'
+                }
+                $warning = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Clipboard copy failed' -TimeoutMs 5000
+                $untouched = [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $sequence
+            } finally {
+                if (-not [StohsVerifyNative]::CloseClipboard()) { throw 'Could not release the pin fixture clipboard' }
+            }
+            if ($warning) {
+                $warningHandle = [IntPtr]$warning.Current.NativeWindowHandle
+                [StohsVerifyNative]::SaveWindowPng($warningHandle, (Join-Path $OutDir 'pin-clipboard-busy.png')) | Out-Null
+                if (-not (Invoke-UiaByName $warning 'OK')) { throw 'Could not dismiss the pin clipboard warning' }
+                for ($attempt = 0; $attempt -lt 25 -and [StohsVerifyNative]::IsWindowVisible($warningHandle); $attempt++) {
+                    Start-Sleep -Milliseconds 100
+                }
+                if ([StohsVerifyNative]::IsWindowVisible($warningHandle)) { throw 'The pin clipboard warning stayed open' }
+            }
+            $preserved = [StohsVerifyNative]::IsWindowVisible($largeHandle)
+            $busyPassed = $warning -and $untouched -and $preserved
+            Add-Check 'PinClipboardBusyFeedback' $(if ($busyPassed) { 'PASS' } else { 'FAIL' }) "Warning=$([bool]$warning), ClipboardUnchanged=$untouched, PinStillOpen=$preserved"
+        } else {
+            Add-Check 'PinClipboardBusyFeedback' 'BLOCKED' 'Could not lock the fixture clipboard for pin copy'
+        }
+        if (-not [StohsVerifyNative]::PostMessage($largeHandle, 0x0111, [IntPtr]1001, [IntPtr]::Zero)) { throw 'Could not copy the large pin image' }
+        for ($attempt = 0; $attempt -lt 35 -and [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $sequence; $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        $copied = $false
+        if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence) {
+            $image = [System.Windows.Forms.Clipboard]::GetImage()
+            if ($image) {
+                try { $copied = $image.Width -eq $originalWidth -and $image.Height -eq $originalHeight }
+                finally { $image.Dispose() }
+            }
+        }
+        Add-Check 'LargePinFitsAndCopiesOriginal' $(if ($fits -and $copied) { 'PASS' } else { 'FAIL' }) "Bounds=$actual, WorkArea=$area, CopiedOriginal=$copied"
+        if (-not [StohsVerifyNative]::PostMessage($largeHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Could not close the large pin' }
+        for ($attempt = 0; $attempt -lt 30 -and [StohsVerifyNative]::IsWindowVisible($largeHandle); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+        if ([StohsVerifyNative]::IsWindowVisible($largeHandle)) { throw 'The large pin remained open' }
+
+        $sentinel = 'Stohs pin clipboard text fixture'
+        [System.Windows.Forms.Clipboard]::SetText($sentinel)
+        if (-not (Click-OwnedUiaControl $main 'Tools')) { throw 'Could not reopen the Tools menu' }
+        Start-Sleep -Milliseconds 250
+        if (-not (Click-OwnedUiaControl $main 'Pin from clipboard')) {
+            throw 'Could not open Pin from clipboard for the text-only fixture'
+        }
+        $errorDialog = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Could not pin image' -TimeoutMs 5000
+        $textPreserved = [System.Windows.Forms.Clipboard]::GetText() -eq $sentinel
+        if ($errorDialog) {
+            $dialogHwnd = [IntPtr]$errorDialog.Current.NativeWindowHandle
+            [StohsVerifyNative]::SaveWindowPng($dialogHwnd, (Join-Path $OutDir 'pin-clipboard-no-image.png')) | Out-Null
+            [StohsVerifyNative]::SetForegroundWindow($dialogHwnd) | Out-Null
+            [StohsVerifyNative]::SendEscape()
+        }
+        $reported = [bool]$errorDialog -and $textPreserved
+        Add-Check 'PinClipboardWithoutImageReportsError' $(if ($reported) { 'PASS' } else { 'FAIL' }) "ErrorDialog=$([bool]$errorDialog), ClipboardPreserved=$textPreserved"
     } finally {
         if ($fixture) { $fixture.CloseFixture() }
         if (-not $process.HasExited) {
@@ -2809,6 +3357,26 @@ function Test-ScreenColorPicker {
                 $color = [System.Windows.Forms.Clipboard]::GetText()
                 $match = $color -ceq $case.Expected -and -not [StohsVerifyNative]::IsWindowVisible($oh)
                 Add-Check $case.Name $(if ($match) { 'PASS' } else { 'FAIL' }) "Clipboard=$color; Expected=$($case.Expected)"
+                if ($case.Name -eq 'ScreenColorPickerDefaultHex' -and $match) {
+                    try {
+                        foreach ($name in @('Tools', 'Color picker', 'Copy hex')) {
+                            $clicked = $false
+                            for ($attempt = 0; $attempt -lt 24 -and -not $clicked; $attempt++) {
+                                $clicked = Invoke-UiaByName $main $name
+                                if (-not $clicked) { Start-Sleep -Milliseconds 100 }
+                            }
+                            if (-not $clicked) { throw "Could not invoke $name in the color workbench" }
+                        }
+                        for ($attempt = 0; $attempt -lt 20 -and [System.Windows.Forms.Clipboard]::GetText() -eq $color; $attempt++) {
+                            Start-Sleep -Milliseconds 50
+                        }
+                        $copied = [System.Windows.Forms.Clipboard]::GetText()
+                        $sampleMatches = $copied -ceq '#1D2533'
+                        Add-Check 'ScreenColorPickerUpdatesWorkbench' $(if ($sampleMatches) { 'PASS' } else { 'FAIL' }) "WorkbenchClipboard=$copied"
+                    } catch {
+                        Add-Check 'ScreenColorPickerUpdatesWorkbench' 'FAIL' $_.Exception.Message
+                    }
+                }
             } catch {
                 Add-Check $case.Name 'FAIL' $_.Exception.Message
             } finally {
@@ -3122,9 +3690,12 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
         $viewportExe = Join-Path $stage 'Stohs.exe'
         Copy-Item -LiteralPath $stagedExe -Destination $viewportExe
         New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
+        $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
+        $captureSettings = @{
+            RegionCaptureOptions=@{QuickCapture=$false; MultiRegionMode=$true}
+        }
         if ($recording) {
-            $profile = New-Item -Path (Join-Path $stage 'Stohs-Rust') -ItemType Directory
-            @{DefaultTaskSettings=@{CaptureSettings=@{
+            $captureSettings += @{
                 ScreenRecordSystemAudio=($loopback -or $missingAudio)
                 ScreenRecordSystemAudioDeviceId=$(if ($missingAudio) { 'stohs-test-nonexistent-audio-endpoint' } else { '' })
                 ScreenRecordMicrophone=$false
@@ -3132,8 +3703,11 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                 ScreenRecordAskConfirmationOnAbort=$true
                 ScreenRecordStartDelayEnabled=($Name -eq 'GifCountdownAbort')
                 ScreenRecordStartDelay=8
-            }}} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
+            }
         }
+        @{DefaultTaskSettings=@{CaptureSettings=$captureSettings}} |
+            ConvertTo-Json -Depth 5 |
+            Set-Content -LiteralPath (Join-Path $profile.FullName 'ApplicationConfig.json') -Encoding Ascii
         $sentinel = Set-SentinelClipboard 23 17
         [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
         $arguments = if ($recordingHotkeys) { @('-Silent') } else { @('-Silent', $switch, '-NoHotkeys') }
@@ -3608,6 +4182,11 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Add-Check 'AfterCaptureBeautify' 'FAIL' $_.Exception.Message
     }
     try {
+        Test-AfterCapturePhotoOriginal
+    } catch {
+        Add-Check 'AfterCapturePhotoOriginal' 'FAIL' $_.Exception.Message
+    }
+    try {
         Test-LegacyEffectPreset
     } catch {
         Add-Check 'LegacyEffectPresetCapture' 'FAIL' $_.Exception.Message
@@ -3667,6 +4246,21 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Test-LoggingPrivacy
     } catch {
         Add-Check 'LoggingPrivacy' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-SettingsSaveRetry
+    } catch {
+        Add-Check 'SettingsSaveRetry' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-AfterCaptureOverrideRestart
+    } catch {
+        Add-Check 'AfterCaptureOverrideRestart' 'FAIL' $_.Exception.Message
+    }
+    try {
+        Test-SelectedWindowCapture
+    } catch {
+        Add-Check 'SelectedWindowCapture' 'FAIL' $_.Exception.Message
     }
     try {
         Test-ClipboardBusy

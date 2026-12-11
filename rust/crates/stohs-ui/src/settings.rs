@@ -3,14 +3,14 @@
 use egui::{ComboBox, RichText, ScrollArea, Ui};
 use stohs_core::config::{
     ApplicationConfig, BmpBitDepth, ContentAlignment, FileExistAction, HotkeyType, ImageFormat,
-    PngBitDepth, SupportedLanguage, TaskSettings, ToastClickAction,
+    PngBitDepth, RegionDrawingShortcut, SupportedLanguage, TaskSettings, ToastClickAction,
 };
 use stohs_core::i18n::{LANGUAGES, configured_language, translate};
 use stohs_core::name_parser::{NameContext, format_file_name};
 
 use crate::actions::UiCommand;
-use crate::hotkey_type_label;
-use crate::theme::{ThemeTokens, primary_button, section_card_frame};
+use crate::hotkeys_window::job_label;
+use crate::theme::{ThemeTokens, action_button, action_width};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppSettingsTab {
@@ -75,6 +75,28 @@ fn recording_device_combo(
         .labelled_by(caption.id);
 }
 
+fn display_language_name(
+    ui: &Ui,
+    language: SupportedLanguage,
+    native_name: &'static str,
+) -> &'static str {
+    let fallback = match language {
+        SupportedLanguage::Hindi => "Hindi",
+        SupportedLanguage::Japanese => "Japanese",
+        SupportedLanguage::Korean => "Korean",
+        SupportedLanguage::SimplifiedChinese => "Simplified Chinese",
+        SupportedLanguage::Thai => "Thai",
+        SupportedLanguage::TraditionalChinese => "Traditional Chinese",
+        _ => return native_name,
+    };
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    if ui.fonts_mut(|fonts| fonts.has_glyphs(&font, native_name)) {
+        native_name
+    } else {
+        fallback
+    }
+}
+
 /// Render Application Settings panel (`ApplicationConfig`).
 pub fn show_application_settings(
     ui: &mut Ui,
@@ -90,49 +112,45 @@ pub fn show_application_settings(
     let language = configured_language(config.language, system_language);
     let label = |key, english| translate(language, key, english);
 
-    section_card_frame(ui).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.heading(
-                translate(
-                    language,
-                    "MainMenuBuilder_ApplicationSettings",
-                    "Application settings",
-                )
-                .trim_end_matches(['.', '…']),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary_button(ui, label("ApplicationSettingsWindow_Save", "Done")).clicked() {
-                    commands.push(UiCommand::SaveConfigs);
-                    close = true;
-                }
-            });
-        });
-        ui.separator();
-
-        ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(
-                tab,
-                AppSettingsTab::General,
-                label("ApplicationSettingsWindow_General", "General"),
-            );
-            ui.selectable_value(
-                tab,
-                AppSettingsTab::Paths,
-                label("ApplicationSettingsWindow_Paths", "Paths"),
-            );
-            ui.selectable_value(
-                tab,
-                AppSettingsTab::Advanced,
-                label("ApplicationSettingsWindow_Advanced", "Advanced"),
-            );
-        });
+    let page = egui::Frame::NONE.inner_margin(egui::Margin::same(14));
+    page.show(ui, |ui| {
+        close = settings_heading(
+            ui,
+            label(
+                "MainMenuBuilder_ApplicationSettings",
+                "Application settings",
+            ),
+            label("ApplicationSettingsWindow_Save", "Done"),
+        );
+        if close {
+            commands.push(UiCommand::SaveConfigs);
+        }
+        settings_tabs(
+            ui,
+            tab,
+            &[
+                (
+                    AppSettingsTab::General,
+                    label("ApplicationSettingsWindow_General", "General"),
+                ),
+                (
+                    AppSettingsTab::Paths,
+                    label("ApplicationSettingsWindow_Paths", "Paths"),
+                ),
+                (
+                    AppSettingsTab::Advanced,
+                    label("ApplicationSettingsWindow_Advanced", "Advanced"),
+                ),
+            ],
+        );
+        ui.add_space(8.0);
         ui.separator();
 
         ScrollArea::vertical()
-            .max_height((ui.available_height() - 8.0).max(160.0))
             .auto_shrink([false, false])
             .show(ui, |ui| match tab {
                 AppSettingsTab::General => {
+                    ui.heading(label("StohsUi_Appearance", "Appearance"));
                     if ui
                         .checkbox(
                             &mut config.theme_options.use_system_theme,
@@ -166,7 +184,10 @@ pub fn show_application_settings(
                     let display = LANGUAGES
                         .iter()
                         .find(|(language, _, _)| *language == previous)
-                        .map_or("Automatic", |(_, _, name)| *name);
+                        .map_or(
+                            label("StohsUi_Automatic", "Automatic"),
+                            |&(lang, _, name)| display_language_name(ui, lang, name),
+                        );
                     ComboBox::new(
                         "stohs_display_language",
                         translate(
@@ -180,16 +201,19 @@ pub fn show_application_settings(
                         ui.selectable_value(
                             &mut config.language,
                             SupportedLanguage::Automatic,
-                            "Automatic",
+                            label("StohsUi_Automatic", "Automatic"),
                         );
-                        for &(language, _, name) in LANGUAGES {
-                            ui.selectable_value(&mut config.language, language, name);
+                        for &(lang, _, name) in LANGUAGES {
+                            let name = display_language_name(ui, lang, name);
+                            ui.selectable_value(&mut config.language, lang, name);
                         }
                     });
                     if config.language != previous {
                         commands.push(UiCommand::SaveConfigs);
                     }
 
+                    ui.add_space(14.0);
+                    ui.heading(label("StohsUi_StartupWindow", "Startup and window"));
                     if ui
                         .checkbox(
                             autostart_enabled,
@@ -237,8 +261,13 @@ pub fn show_application_settings(
                     );
                     ui.checkbox(
                         &mut config.show_start_screen,
-                        "Show welcome card on empty session",
+                        label(
+                            "StohsUi_WelcomeSetting",
+                            "Show welcome card on empty session",
+                        ),
                     );
+                    ui.add_space(14.0);
+                    ui.heading(label("StohsUi_History", "History"));
                     ui.checkbox(
                         &mut config.history_save_tasks,
                         label(
@@ -248,14 +277,28 @@ pub fn show_application_settings(
                     );
 
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Tray click actions").strong());
-                    tray_action_combo(ui, "Left click", &mut config.tray_left_click_action);
+                    ui.label(
+                        RichText::new(label("StohsUi_TrayClickActions", "Tray click actions"))
+                            .strong(),
+                    );
                     tray_action_combo(
                         ui,
-                        "Double click",
+                        language,
+                        label("StohsUi_TrayLeftClick", "Left click"),
+                        &mut config.tray_left_click_action,
+                    );
+                    tray_action_combo(
+                        ui,
+                        language,
+                        label("StohsUi_TrayDoubleClick", "Double click"),
                         &mut config.tray_left_double_click_action,
                     );
-                    tray_action_combo(ui, "Middle click", &mut config.tray_middle_click_action);
+                    tray_action_combo(
+                        ui,
+                        language,
+                        label("StohsUi_TrayMiddleClick", "Middle click"),
+                        &mut config.tray_middle_click_action,
+                    );
                 }
                 AppSettingsTab::Paths => {
                     ui.checkbox(
@@ -266,7 +309,7 @@ pub fn show_application_settings(
                         ),
                     );
                     ui.add_space(4.0);
-                    let folder_lbl = ui.label("Folder:");
+                    let folder_lbl = ui.label(label("StohsUi_Folder", "Folder:"));
                     ui.add_enabled(
                         config.use_custom_screenshots_path,
                         egui::TextEdit::singleline(&mut config.custom_screenshots_path)
@@ -274,7 +317,7 @@ pub fn show_application_settings(
                     )
                     .labelled_by(folder_lbl.id);
                     ui.add_space(4.0);
-                    let sub_lbl = ui.label("Subfolder pattern:");
+                    let sub_lbl = ui.label(label("StohsUi_SubfolderPattern", "Subfolder pattern:"));
                     ui.add(
                         egui::TextEdit::singleline(&mut config.save_image_sub_folder_pattern)
                             .desired_width((ui.available_width() - 8.0).clamp(160.0, 320.0)),
@@ -282,13 +325,20 @@ pub fn show_application_settings(
                     .labelled_by(sub_lbl.id);
                     ui.colored_label(
                         tokens.text_secondary,
-                        "Tokens like %y-%mo expand safely inside the screenshots folder.",
+                        label(
+                            "StohsUi_SubfolderHint",
+                            "Tokens like %y-%mo expand safely inside the screenshots folder.",
+                        ),
                     );
                 }
                 AppSettingsTab::Advanced => {
+                    ui.heading(label("StohsUi_Diagnostics", "Diagnostics"));
                     ui.checkbox(
                         &mut config.disable_logging,
-                        "Disable diagnostic logging on next launch",
+                        label(
+                            "StohsUi_DisableLogs",
+                            "Disable diagnostic logging on next launch",
+                        ),
                     );
                     ui.checkbox(
                         &mut config.auto_cleanup_log_files,
@@ -298,7 +348,7 @@ pub fn show_application_settings(
                         ),
                     );
                     if config.auto_cleanup_log_files {
-                        let label = ui.label("Log files to keep");
+                        let label = ui.label(label("StohsUi_LogsToKeep", "Log files to keep"));
                         ui.add(
                             egui::DragValue::new(&mut config.cleanup_keep_file_count)
                                 .range(0..=10_000),
@@ -306,26 +356,41 @@ pub fn show_application_settings(
                         .labelled_by(label.id);
                     }
                     if ui
-                        .checkbox(&mut config.disable_hotkeys, "Disable all global hotkeys")
+                        .checkbox(
+                            &mut config.disable_hotkeys,
+                            label("StohsUi_GlobalHotkeysOff", "Disable all global hotkeys"),
+                        )
                         .changed()
                     {
                         commands.push(UiCommand::ToggleHotkeys);
                     }
                     ui.checkbox(
                         &mut config.disable_hotkeys_on_fullscreen,
-                        "Disable hotkeys while fullscreen application is focused",
+                        label(
+                            "StohsUi_FullscreenHotkeysOff",
+                            "Disable hotkeys while fullscreen application is focused",
+                        ),
                     );
                     ui.checkbox(
                         &mut config.default_clipboard_copy_image_fill_background,
-                        "Fill transparent image background with white when copying DIB",
+                        label(
+                            "StohsUi_WhiteFillDib",
+                            "Fill transparent image background with white when copying DIB",
+                        ),
                     );
                     ui.checkbox(
                         &mut config.use_alternative_clipboard_copy_image,
-                        "Write PNG format alongside DIB on clipboard (preserves alpha)",
+                        label(
+                            "StohsUi_ClipboardPng",
+                            "Write PNG format alongside DIB on clipboard (preserves alpha)",
+                        ),
                     );
                     ui.checkbox(
                         &mut config.png_strip_color_space_information,
-                        "Strip color space chunks when saving PNG",
+                        label(
+                            "StohsUi_StripPngColor",
+                            "Strip color space chunks when saving PNG",
+                        ),
                     );
                 }
             });
@@ -347,69 +412,61 @@ pub fn show_task_settings(
     let mut close = false;
     let label = |key, english| translate(language, key, english);
 
-    section_card_frame(ui).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.heading(
-                label("MainMenuBuilder_TaskSettings", "Task settings").trim_end_matches(['.', '…']),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary_button(ui, label("ApplicationSettingsWindow_Save", "Done")).clicked() {
-                    commands.push(UiCommand::SaveConfigs);
-                    close = true;
-                }
-            });
-        });
-        ui.separator();
-
-        ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::General,
-                label("TaskSettingsWindow_General", "General & Notifications"),
-            );
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::Image,
-                label("TaskSettingsWindow_Image", "Image"),
-            );
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::ImageEffects,
-                label("TaskSettingsWindow_ImageEffects", "Image effects"),
-            );
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::FileNaming,
-                label("TaskSettingsWindow_FileNaming", "File naming"),
-            );
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::Capture,
-                label("TaskSettingsWindow_Capture", "Capture"),
-            );
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::RegionCapture,
-                label("TaskSettingsWindow_RegionCapture", "Region capture"),
-            );
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::ImageEditor,
-                label("TaskSettingsWindow_ImageEditor", "Image editor"),
-            );
-            ui.selectable_value(
-                tab,
-                TaskSettingsTab::ScreenColorPicker,
-                label(
-                    "TaskSettingsWindow_ScreenColorPicker",
-                    "Screen color picker",
+    let page = egui::Frame::NONE.inner_margin(egui::Margin::same(14));
+    page.show(ui, |ui| {
+        close = settings_heading(
+            ui,
+            label("MainMenuBuilder_TaskSettings", "Task settings"),
+            label("ApplicationSettingsWindow_Save", "Done"),
+        );
+        if close {
+            commands.push(UiCommand::SaveConfigs);
+        }
+        settings_tabs(
+            ui,
+            tab,
+            &[
+                (
+                    TaskSettingsTab::General,
+                    label("TaskSettingsWindow_General", "General & Notifications"),
                 ),
-            );
-        });
+                (
+                    TaskSettingsTab::Image,
+                    label("TaskSettingsWindow_Image", "Image"),
+                ),
+                (
+                    TaskSettingsTab::ImageEffects,
+                    label("TaskSettingsWindow_ImageEffects", "Image effects"),
+                ),
+                (
+                    TaskSettingsTab::FileNaming,
+                    label("TaskSettingsWindow_FileNaming", "File naming"),
+                ),
+                (
+                    TaskSettingsTab::Capture,
+                    label("TaskSettingsWindow_Capture", "Capture"),
+                ),
+                (
+                    TaskSettingsTab::RegionCapture,
+                    label("TaskSettingsWindow_RegionCapture", "Region capture"),
+                ),
+                (
+                    TaskSettingsTab::ImageEditor,
+                    label("TaskSettingsWindow_ImageEditor", "Image editor"),
+                ),
+                (
+                    TaskSettingsTab::ScreenColorPicker,
+                    label(
+                        "TaskSettingsWindow_ScreenColorPicker",
+                        "Screen color picker",
+                    ),
+                ),
+            ],
+        );
+        ui.add_space(8.0);
         ui.separator();
 
         ScrollArea::vertical()
-            .max_height((ui.available_height() - 8.0).max(160.0))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().slider_width = (ui.available_width() * 0.42).clamp(110.0, 220.0);
@@ -433,141 +490,137 @@ pub fn show_task_settings(
                         );
                         ui.checkbox(
                             &mut task.general_settings.disable_notifications_on_fullscreen,
-                            "Suppress notifications on fullscreen app",
+                            label(
+                                "StohsUi_SuppressFullscreenToast",
+                                "Suppress notifications on fullscreen app",
+                            ),
                         );
-                        ui.add(
+                        setting_slider(
+                            ui,
+                            label("StohsUi_ToastDuration", "Toast duration (s)"),
                             egui::Slider::new(
                                 &mut task.general_settings.toast_window_duration,
                                 0.5..=10.0,
-                            )
-                            .text("Toast duration (s)"),
+                            ),
                         );
-                        ComboBox::from_label("Toast placement")
-                            .selected_text(format!(
-                                "{:?}",
-                                task.general_settings.toast_window_placement
-                            ))
-                            .show_ui(ui, |ui| {
-                                for align in [
-                                    ContentAlignment::BottomRight,
-                                    ContentAlignment::BottomLeft,
-                                    ContentAlignment::TopRight,
-                                    ContentAlignment::TopLeft,
-                                    ContentAlignment::MiddleCenter,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut task.general_settings.toast_window_placement,
-                                        align,
-                                        format!("{align:?}"),
-                                    );
-                                }
-                            });
-                        ComboBox::from_label("Toast left-click action")
-                            .selected_text(format!(
-                                "{:?}",
-                                task.general_settings.toast_window_left_click_action
-                            ))
-                            .show_ui(ui, |ui| {
-                                for act in [
-                                    ToastClickAction::None,
-                                    ToastClickAction::CloseNotification,
-                                    ToastClickAction::OpenFile,
-                                    ToastClickAction::OpenFolder,
-                                    ToastClickAction::CopyFile,
-                                    ToastClickAction::AnnotateImage,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut task.general_settings.toast_window_left_click_action,
-                                        act,
-                                        format!("{act:?}"),
-                                    );
-                                }
-                            });
+                        setting_choice(
+                            ui,
+                            label("StohsUi_ToastPlacement", "Toast placement"),
+                            &mut task.general_settings.toast_window_placement,
+                            &[
+                                ContentAlignment::BottomRight,
+                                ContentAlignment::BottomLeft,
+                                ContentAlignment::TopRight,
+                                ContentAlignment::TopLeft,
+                                ContentAlignment::MiddleCenter,
+                            ],
+                            |position| toast_position_label(language, position),
+                        );
+                        setting_choice(
+                            ui,
+                            label("StohsUi_ToastClick", "Toast left-click action"),
+                            &mut task.general_settings.toast_window_left_click_action,
+                            &[
+                                ToastClickAction::None,
+                                ToastClickAction::CloseNotification,
+                                ToastClickAction::OpenFile,
+                                ToastClickAction::OpenFolder,
+                                ToastClickAction::CopyFile,
+                                ToastClickAction::AnnotateImage,
+                            ],
+                            |action| toast_action_label(language, action),
+                        );
                     }
                     TaskSettingsTab::Image => {
-                        ComboBox::from_label(label("TaskSettingsWindow_ImageFormat", "Format"))
-                            .selected_text(format!("{:?}", task.image_settings.image_format))
-                            .show_ui(ui, |ui| {
-                                for fmt in [
-                                    ImageFormat::Png,
-                                    ImageFormat::Jpeg,
-                                    ImageFormat::Bmp,
-                                    ImageFormat::Webp,
-                                    ImageFormat::Gif,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut task.image_settings.image_format,
-                                        fmt,
-                                        format!("{fmt:?}"),
-                                    );
-                                }
-                            });
-                        ComboBox::from_label("PNG bit depth")
-                            .selected_text(format!("{:?}", task.image_settings.image_png_bit_depth))
-                            .show_ui(ui, |ui| {
-                                for d in [
-                                    PngBitDepth::Default,
-                                    PngBitDepth::Automatic,
-                                    PngBitDepth::Bit32,
-                                    PngBitDepth::Bit24,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut task.image_settings.image_png_bit_depth,
-                                        d,
-                                        format!("{d:?}"),
-                                    );
-                                }
-                            });
-                        ComboBox::from_label("BMP bit depth")
-                            .selected_text(format!("{:?}", task.image_settings.image_bmp_bit_depth))
-                            .show_ui(ui, |ui| {
-                                for d in [
-                                    BmpBitDepth::Bit24,
-                                    BmpBitDepth::Bit32,
-                                    BmpBitDepth::Automatic,
-                                ] {
-                                    ui.selectable_value(
-                                        &mut task.image_settings.image_bmp_bit_depth,
-                                        d,
-                                        format!("{d:?}"),
-                                    );
-                                }
-                            });
-                        ui.add(
+                        setting_choice(
+                            ui,
+                            label("TaskSettingsWindow_ImageFormat", "Format"),
+                            &mut task.image_settings.image_format,
+                            &[
+                                ImageFormat::Png,
+                                ImageFormat::Jpeg,
+                                ImageFormat::Bmp,
+                                ImageFormat::Webp,
+                                ImageFormat::Gif,
+                            ],
+                            |format| match format {
+                                ImageFormat::Png => "PNG",
+                                ImageFormat::Jpeg => "JPEG",
+                                ImageFormat::Bmp => "BMP",
+                                ImageFormat::Webp => "WebP",
+                                ImageFormat::Gif => "GIF",
+                            },
+                        );
+                        setting_choice(
+                            ui,
+                            label("StohsUi_PngBitDepth", "PNG bit depth"),
+                            &mut task.image_settings.image_png_bit_depth,
+                            &[
+                                PngBitDepth::Default,
+                                PngBitDepth::Automatic,
+                                PngBitDepth::Bit32,
+                                PngBitDepth::Bit24,
+                            ],
+                            |depth| match depth {
+                                PngBitDepth::Default => label("StohsUi_Default", "Default"),
+                                PngBitDepth::Automatic => label("StohsUi_Automatic", "Automatic"),
+                                PngBitDepth::Bit32 => "32 bit",
+                                PngBitDepth::Bit24 => "24 bit",
+                            },
+                        );
+                        setting_choice(
+                            ui,
+                            label("StohsUi_BmpBitDepth", "BMP bit depth"),
+                            &mut task.image_settings.image_bmp_bit_depth,
+                            &[
+                                BmpBitDepth::Bit24,
+                                BmpBitDepth::Bit32,
+                                BmpBitDepth::Automatic,
+                            ],
+                            |depth| match depth {
+                                BmpBitDepth::Bit24 => "24 bit",
+                                BmpBitDepth::Bit32 => "32 bit",
+                                BmpBitDepth::Automatic => label("StohsUi_Automatic", "Automatic"),
+                            },
+                        );
+                        setting_slider(
+                            ui,
+                            label("StohsUi_JpegQuality", "JPEG quality"),
                             egui::Slider::new(
                                 &mut task.image_settings.image_jpeg_quality,
                                 10..=100,
-                            )
-                            .text("JPEG quality"),
+                            ),
                         );
                         ui.checkbox(
                             &mut task.image_settings.image_auto_use_jpeg,
-                            "Auto convert large images to JPEG",
+                            label("StohsUi_AutoJpeg", "Auto convert large images to JPEG"),
                         );
                         ui.add(
                             egui::DragValue::new(&mut task.image_settings.image_auto_use_jpeg_size)
                                 .range(64..=50_000)
-                                .prefix("Size threshold (KB): "),
+                                .prefix(label("StohsUi_SizeThreshold", "Size threshold (KB): ")),
                         );
-                        ComboBox::from_label(label(
-                            "TaskSettingsWindow_IfFileExists",
-                            "When file exists",
-                        ))
-                        .selected_text(format!("{:?}", task.image_settings.file_exist_action))
-                        .show_ui(ui, |ui| {
-                            for act in [
+                        setting_choice(
+                            ui,
+                            label("TaskSettingsWindow_IfFileExists", "When file exists"),
+                            &mut task.image_settings.file_exist_action,
+                            &[
                                 FileExistAction::Ask,
                                 FileExistAction::Overwrite,
                                 FileExistAction::UniqueName,
                                 FileExistAction::Cancel,
-                            ] {
-                                ui.selectable_value(
-                                    &mut task.image_settings.file_exist_action,
-                                    act,
-                                    format!("{act:?}"),
-                                );
-                            }
-                        });
+                            ],
+                            |action| match action {
+                                FileExistAction::Ask => label("StohsUi_Ask", "Ask"),
+                                FileExistAction::Overwrite => {
+                                    label("FileExistWindow_Overwrite", "Overwrite")
+                                }
+                                FileExistAction::UniqueName => {
+                                    label("FileExistWindow_UseUniqueName", "Use a unique name")
+                                }
+                                FileExistAction::Cancel => label("StohsUi_Cancel", "Cancel"),
+                            },
+                        );
                     }
                     TaskSettingsTab::ImageEffects => {
                         let settings = &mut task.image_settings;
@@ -601,8 +654,14 @@ pub fn show_task_settings(
                                 "No image effect presets",
                             ));
                         } else {
-                            ComboBox::new("task_image_effect_preset", "Selected preset")
-                                .selected_text(selection.map_or_else(|| "None".to_owned(), name))
+                            let caption =
+                                ui.label(label("StohsUi_PresetSelected", "Selected preset"));
+                            ComboBox::from_id_salt("task_image_effect_preset")
+                                .width(ui.available_width().min(272.0))
+                                .selected_text(selection.map_or_else(
+                                    || label("HotkeySettingsWindow_NoAction", "None").to_owned(),
+                                    name,
+                                ))
                                 .show_ui(ui, |ui| {
                                     for index in 0..presets.len() {
                                         ui.selectable_value(
@@ -611,12 +670,14 @@ pub fn show_task_settings(
                                             name(index),
                                         );
                                     }
-                                });
+                                })
+                                .response
+                                .labelled_by(caption.id);
                         }
                     }
                     TaskSettingsTab::FileNaming => {
                         let field_w = (ui.available_width() - 8.0).clamp(160.0, 360.0);
-                        let pat_lbl = ui.label("Pattern:");
+                        let pat_lbl = ui.label(label("StohsUi_FilePattern", "Pattern:"));
                         ui.add(
                             egui::TextEdit::singleline(
                                 &mut task.upload_settings.name_format_pattern,
@@ -625,7 +686,10 @@ pub fn show_task_settings(
                         )
                         .labelled_by(pat_lbl.id);
                         ui.add_space(4.0);
-                        let win_lbl = ui.label("Active window pattern:");
+                        let win_lbl = ui.label(label(
+                            "StohsUi_ActiveWindowPattern",
+                            "Active window pattern:",
+                        ));
                         ui.add(
                             egui::TextEdit::singleline(
                                 &mut task.upload_settings.name_format_pattern_active_window,
@@ -646,7 +710,12 @@ pub fn show_task_settings(
                             &mut preview_ctx,
                         );
                         ui.add_space(6.0);
-                        ui.colored_label(tokens.text_secondary, format!("Preview: {preview}.png"));
+                        let caption = label("TaskSettingsWindow_Preview", "Preview:");
+                        let extension = task.image_settings.image_format.extension();
+                        ui.colored_label(
+                            tokens.text_secondary,
+                            format!("{caption} {preview}.{extension}"),
+                        );
                     }
                     TaskSettingsTab::Capture => {
                         ui.checkbox(
@@ -670,23 +739,24 @@ pub fn show_task_settings(
                                 "Capture client area only",
                             ),
                         );
-                        ui.add(
+                        setting_slider(
+                            ui,
+                            label(
+                                "TaskSettingsWindow_ScreenshotDelaySeconds",
+                                "Screenshot delay (s)",
+                            ),
                             egui::Slider::new(
                                 &mut task.capture_settings.screenshot_delay,
                                 0.0..=15.0,
-                            )
-                            .text(label(
-                                "TaskSettingsWindow_ScreenshotDelaySeconds",
-                                "Screenshot delay (s)",
-                            )),
+                            ),
                         );
 
                         ui.separator();
-                        ui.heading("Screen recording");
+                        ui.heading(label("StohsUi_ScreenRecording", "Screen recording"));
                         let capture = &mut task.capture_settings;
                         ui.checkbox(
                             &mut capture.screen_record_show_bar,
-                            "Show recording controls",
+                            label("StohsUi_ShowRecordingControls", "Show recording controls"),
                         );
                         ui.checkbox(
                             &mut capture.screen_record_show_cursor,
@@ -703,7 +773,12 @@ pub fn show_task_settings(
                             ),
                         );
                         if recording_devices.is_none()
-                            || ui.button("Refresh audio devices").clicked()
+                            || ui
+                                .button(label(
+                                    "StohsUi_RefreshAudioDevices",
+                                    "Refresh audio devices",
+                                ))
+                                .clicked()
                         {
                             commands.push(UiCommand::RefreshRecordingDevices);
                         }
@@ -751,58 +826,68 @@ pub fn show_task_settings(
                                 &mut capture.screen_record_microphone_device_id,
                             );
                         });
-                        ui.add(
-                            egui::Slider::new(&mut capture.screen_record_fps, 1..=60)
-                                .text("MP4 frames per second"),
+                        setting_slider(
+                            ui,
+                            label("StohsUi_RecordFpsMp4", "MP4 frames per second"),
+                            egui::Slider::new(&mut capture.screen_record_fps, 1..=60),
                         );
-                        ui.add(
-                            egui::Slider::new(&mut capture.gif_fps, 1..=50)
-                                .text("GIF frames per second"),
+                        setting_slider(
+                            ui,
+                            label("StohsUi_RecordFpsGif", "GIF frames per second"),
+                            egui::Slider::new(&mut capture.gif_fps, 1..=50),
                         );
                         ui.checkbox(
                             &mut capture.screen_record_start_delay_enabled,
-                            "Start after a countdown",
+                            label("StohsUi_RecordCountdown", "Start after a countdown"),
                         );
                         if capture.screen_record_start_delay_enabled {
-                            ui.add(
+                            setting_slider(
+                                ui,
+                                label("StohsUi_CountdownSeconds", "Countdown (seconds)"),
                                 egui::Slider::new(
                                     &mut capture.screen_record_start_delay,
                                     0.0..=30.0,
-                                )
-                                .text("Countdown (seconds)"),
+                                ),
                             );
                         }
                         ui.checkbox(
                             &mut capture.screen_record_fixed_duration,
-                            "Stop after a fixed duration",
+                            label("StohsUi_RecordFixedDuration", "Stop after a fixed duration"),
                         );
                         if capture.screen_record_fixed_duration {
-                            ui.add(
+                            setting_slider(
+                                ui,
+                                label("StohsUi_RecordDuration", "Duration (seconds)"),
                                 egui::Slider::new(
                                     &mut capture.screen_record_duration,
                                     0.1..=3600.0,
-                                )
-                                .text("Duration (seconds)"),
+                                ),
                             );
                         }
                         ui.checkbox(
                             &mut capture.screen_record_ask_confirmation_on_abort,
-                            "Confirm before discarding a recording",
+                            label(
+                                "StohsUi_RecordConfirmAbort",
+                                "Confirm before discarding a recording",
+                            ),
                         );
                     }
                     TaskSettingsTab::ImageEditor => {
                         let editor = &mut task.tools_settings.image_editor_options;
                         ui.checkbox(
                             &mut editor.show_exit_confirmation,
-                            "Confirm closing an edited image",
+                            label(
+                                "StohsUi_EditorConfirmClose",
+                                "Confirm closing an edited image",
+                            ),
                         );
                         ui.checkbox(
                             &mut editor.show_insert_image_dialog,
-                            "Ask where to insert an image",
+                            label("StohsUi_EditorAskInsert", "Ask where to insert an image"),
                         );
                         ui.checkbox(
                             &mut editor.auto_copy_image_to_clipboard,
-                            "Copy image after an edit",
+                            label("StohsUi_EditorAutoCopy", "Copy image after an edit"),
                         );
                     }
                     TaskSettingsTab::ScreenColorPicker => {
@@ -836,26 +921,95 @@ pub fn show_task_settings(
                         let rc = &mut task.capture_settings.region_capture_options;
                         ui.checkbox(
                             &mut rc.quick_capture,
-                            "Quick capture (finish on mouse release)",
+                            label(
+                                "StohsUi_RegionQuickCapture",
+                                "Quick capture (finish on mouse release)",
+                            ),
                         );
                         ui.checkbox(
                             &mut rc.multi_region_mode,
-                            "Multi-region mode (Enter to finish)",
+                            label(
+                                "StohsUi_RegionMultiple",
+                                "Multi-region mode (Enter to finish)",
+                            ),
                         );
-                        ui.checkbox(&mut rc.detect_windows, "Detect window rectangles");
-                        ui.checkbox(&mut rc.detect_controls, "Detect UI Automation controls");
+                        let vietnamese = language == SupportedLanguage::Vietnamese;
+                        let heading = if vietnamese {
+                            "Phím tắt thanh vẽ"
+                        } else {
+                            "Drawing shortcuts"
+                        };
+                        ui.collapsing(heading, |ui| {
+                            egui::Grid::new("region_drawing_shortcuts").show(ui, |ui| {
+                                for action in RegionDrawingShortcut::ALL {
+                                    let keys = rc.drawing_shortcuts.keys();
+                                    let current = keys[action as usize];
+                                    let caption = ui.label(action.label(vietnamese));
+                                    ComboBox::from_id_salt(action as usize)
+                                        .width(56.0)
+                                        .selected_text(current.to_string())
+                                        .show_ui(ui, |ui| {
+                                            for key in 'A'..='Z' {
+                                                if key == 'C'
+                                                    || (key != current && keys.contains(&key))
+                                                {
+                                                    continue;
+                                                }
+                                                if ui
+                                                    .selectable_label(
+                                                        key == current,
+                                                        key.to_string(),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    rc.drawing_shortcuts.set(action, key);
+                                                }
+                                            }
+                                        })
+                                        .response
+                                        .labelled_by(caption.id);
+                                    ui.end_row();
+                                }
+                            });
+                        });
+                        ui.checkbox(
+                            &mut rc.detect_windows,
+                            label("StohsUi_RegionDetectWindows", "Detect window rectangles"),
+                        );
+                        ui.checkbox(
+                            &mut rc.detect_controls,
+                            label(
+                                "StohsUi_RegionDetectControls",
+                                "Detect UI Automation controls",
+                            ),
+                        );
                         ui.checkbox(
                             &mut rc.enable_animations,
-                            "Enable marching ants & 200ms hover animation",
+                            label(
+                                "StohsUi_RegionAnimateBounds",
+                                "Enable marching ants & 200ms hover animation",
+                            ),
                         );
-                        ui.checkbox(&mut rc.show_magnifier, "Show pixel magnifier");
-                        ui.checkbox(&mut rc.use_square_magnifier, "Use square magnifier");
-                        ui.checkbox(&mut rc.show_info, "Show coordinates & RGB info");
-                        ui.checkbox(&mut rc.show_screen_crosshair, "Show full-screen crosshair");
-                        ui.add(
-                            egui::Slider::new(&mut rc.magnifier_pixel_count, 5..=31)
-                                .step_by(2.0)
-                                .text("Magnifier grid cells"),
+                        ui.checkbox(
+                            &mut rc.show_magnifier,
+                            label("StohsUi_RegionMagnifyPixels", "Show pixel magnifier"),
+                        );
+                        ui.checkbox(
+                            &mut rc.use_square_magnifier,
+                            label("StohsUi_RegionSquareMagnifier", "Use square magnifier"),
+                        );
+                        ui.checkbox(
+                            &mut rc.show_info,
+                            label("StohsUi_RegionPositionColor", "Show coordinates & RGB info"),
+                        );
+                        ui.checkbox(
+                            &mut rc.show_screen_crosshair,
+                            label("StohsUi_RegionCrosshair", "Show full-screen crosshair"),
+                        );
+                        setting_slider(
+                            ui,
+                            label("StohsUi_RegionMagnifierCells", "Magnifier grid cells"),
+                            egui::Slider::new(&mut rc.magnifier_pixel_count, 5..=31).step_by(2.0),
                         );
                     }
                 }
@@ -865,12 +1019,120 @@ pub fn show_task_settings(
     close
 }
 
-fn tray_action_combo(ui: &mut Ui, label: &str, current: &mut HotkeyType) {
+fn tray_action_combo(
+    ui: &mut Ui,
+    language: SupportedLanguage,
+    label: &str,
+    current: &mut HotkeyType,
+) {
     ComboBox::from_label(label)
-        .selected_text(hotkey_type_label(*current))
+        .selected_text(job_label(language, *current))
         .show_ui(ui, |ui| {
             for &job in &HotkeyType::ALLOWED_JOBS {
-                ui.selectable_value(current, job, hotkey_type_label(job));
+                ui.selectable_value(current, job, job_label(language, job));
             }
         });
+}
+
+fn settings_heading(ui: &mut Ui, title: &str, done: &str) -> bool {
+    ui.spacing_mut().interact_size.y = 44.0;
+    let close = ui
+        .horizontal_wrapped(|ui| {
+            ui.heading(
+                RichText::new(title.trim_end_matches(['.', '…']))
+                    .size(24.0)
+                    .strong(),
+            );
+            ui.add_space(5.0);
+            let width = action_width(ui, 1);
+            action_button(ui, done, width, true).clicked()
+        })
+        .inner;
+    ui.add_space(8.0);
+    close
+}
+
+fn settings_tabs<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, tabs: &[(T, &str)]) {
+    let columns = if tabs.len() <= 3 {
+        tabs.len()
+    } else if ui.available_width() >= 620.0 {
+        4
+    } else {
+        2
+    };
+    let width = action_width(ui, columns as u8);
+    for row in tabs.chunks(columns) {
+        ui.horizontal(|ui| {
+            for &(tab, label) in row {
+                if ui
+                    .add_sized(
+                        egui::vec2(width, 44.0),
+                        egui::Button::selectable(tab == *current, label)
+                            .corner_radius(8.0)
+                            .wrap(),
+                    )
+                    .on_hover_text(label)
+                    .clicked()
+                {
+                    *current = tab;
+                }
+            }
+        });
+    }
+}
+
+fn setting_choice<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    caption: &str,
+    current: &mut T,
+    choices: &[T],
+    label: impl Fn(T) -> &'static str,
+) {
+    let field = ui.label(caption);
+    ComboBox::from_id_salt(caption)
+        .width(ui.available_width().min(272.0))
+        .selected_text(label(*current))
+        .show_ui(ui, |ui| {
+            for &choice in choices {
+                ui.selectable_value(current, choice, label(choice));
+            }
+        })
+        .response
+        .labelled_by(field.id);
+}
+
+fn setting_slider(ui: &mut Ui, caption: &str, slider: egui::Slider<'_>) {
+    let field = ui.label(caption);
+    ui.add(slider).labelled_by(field.id);
+}
+
+fn toast_position_label(language: SupportedLanguage, position: ContentAlignment) -> &'static str {
+    let (key, text) = match position {
+        ContentAlignment::TopLeft => ("StohsUi_TopLeft", "Top left"),
+        ContentAlignment::TopCenter => ("StohsUi_TopCenter", "Top center"),
+        ContentAlignment::TopRight => ("StohsUi_TopRight", "Top right"),
+        ContentAlignment::MiddleLeft => ("StohsUi_MiddleLeft", "Middle left"),
+        ContentAlignment::MiddleCenter => ("StohsUi_Center", "Center"),
+        ContentAlignment::MiddleRight => ("StohsUi_MiddleRight", "Middle right"),
+        ContentAlignment::BottomLeft => ("StohsUi_BottomLeft", "Bottom left"),
+        ContentAlignment::BottomCenter => ("StohsUi_BottomCenter", "Bottom center"),
+        ContentAlignment::BottomRight => ("StohsUi_BottomRight", "Bottom right"),
+    };
+    translate(language, key, text)
+}
+
+fn toast_action_label(language: SupportedLanguage, action: ToastClickAction) -> &'static str {
+    let (key, text) = match action {
+        ToastClickAction::OpenUrl => ("StohsUi_LegacyOpenUrl", "Legacy URL action"),
+        ToastClickAction::CloseNotification => ("StohsUi_Close", "Close"),
+        ToastClickAction::AnnotateImage => ("HotkeySettingsWindow_Annotate", "Annotate image"),
+        ToastClickAction::CopyImageToClipboard => ("StohsUi_CopyImage", "Copy image"),
+        ToastClickAction::CopyFile => ("HotkeySettingsWindow_CopyFile", "Copy file"),
+        ToastClickAction::CopyFilePath => ("HotkeySettingsWindow_CopyPath", "Copy file path"),
+        ToastClickAction::OpenFolder => ("StohsUi_OpenFolder", "Open folder"),
+        ToastClickAction::OpenFile => ("StohsUi_OpenFile", "Open file"),
+        ToastClickAction::PinToScreen => ("StohsUi_PinToScreen", "Pin to screen"),
+        ToastClickAction::None => ("HotkeySettingsWindow_NoAction", "None"),
+    };
+    translate(language, key, text)
 }

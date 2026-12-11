@@ -15,12 +15,12 @@ use stohs_core::image_io::RgbaImage;
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-    COLOR_WINDOWTEXT, CreateCompatibleDC, CreateDIBitmap, CreateFontW, CreatePen, CreateSolidBrush,
-    DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE,
-    DeleteDC, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, FillRect,
-    HALFTONE, HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, Rectangle,
-    RoundRect, SRCCOPY, SelectObject, SetBkMode, SetStretchBltMode, SetTextColor, StretchDIBits,
-    TRANSPARENT,
+    CreateFontW, CreatePen, CreateRoundRectRgn, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH,
+    DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject,
+    DrawTextW, EndPaint, ExtSelectClipRgn, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, HALFTONE, HDC,
+    InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RGN_AND, RestoreDC, RoundRect,
+    SRCCOPY, SaveDC, SelectObject, SetBkMode, SetStretchBltMode, SetTextColor, SetWindowRgn,
+    StretchDIBits, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -46,6 +46,12 @@ const TOAST_CLASS: &str = "StohsToastNotificationWindow";
 const TIMER_TICK_ID: usize = 1;
 const TIMER_IDLE_DESTROY_ID: usize = 2;
 const IDLE_TEARDOWN_MS: u32 = 5_000;
+const DEFAULT_TOAST_WIDTH: i32 = 344;
+const TEXT_ONLY_HEIGHT: i32 = 76;
+const MAX_IMAGE_TOAST_HEIGHT: i32 = 292;
+const TOAST_PADDING: i32 = 12;
+const PREVIEW_GAP: i32 = 8;
+const CAPTION_HEIGHT: i32 = 38;
 
 static TOAST_CLASS_REG: OnceLock<()> = OnceLock::new();
 
@@ -65,6 +71,7 @@ struct ActiveToast {
     subtitle: String,
     bgra_thumb: Option<(u32, u32, Vec<u8>)>,
     dark_theme: bool,
+    scale: f32,
     settings: TaskSettingsGeneral,
     shown_at: Instant,
     hovered: bool,
@@ -111,27 +118,44 @@ impl ToastHost {
             let _ = SetWindowTextW(hwnd, PCWSTR(accessible_title.as_ptr()));
         }
 
-        let w = payload.settings.toast_window_size.width.clamp(240, 640);
-        let h = payload
-            .settings
-            .toast_window_size
-            .height
-            .clamp(76, 400)
-            .min(116);
+        let size = payload.settings.toast_window_size;
+        let w = if size.width == TaskSettingsGeneral::default().toast_window_size.width {
+            DEFAULT_TOAST_WIDTH
+        } else {
+            size.width.clamp(240, 640)
+        };
         let mon = active_monitor_at_cursor();
-        let rect = compute_toast_rect(mon.work_area, w, h, payload.settings.toast_window_placement);
-
+        let scale = mon.scale_factor();
+        let margin = scaled(TOAST_PADDING, scale);
+        let w = scaled(w, scale).min((mon.work_area.width - 2 * margin).max(1));
+        let height_limit = scaled(size.height.clamp(64, MAX_IMAGE_TOAST_HEIGHT), scale)
+            .min((mon.work_area.height - 2 * margin).max(1));
         let bgra_thumb = payload
             .thumbnail
             .as_ref()
             .filter(|img| img.width > 0 && img.height > 0 && !img.pixels.is_empty())
             .map(|img| (img.width, img.height, rgba_to_bgra_bottom_up(img)));
+        let h = bgra_thumb
+            .as_ref()
+            .and_then(|&(tw, th, _)| preview_size(w, height_limit, scale, tw, th))
+            .map_or_else(
+                || height_limit.min(scaled(TEXT_ONLY_HEIGHT, scale)),
+                |(_, height)| height + preview_insets(scale),
+            );
+        let rect = compute_toast_rect(
+            mon.work_area,
+            w,
+            h,
+            margin,
+            payload.settings.toast_window_placement,
+        );
 
         let new_state = Box::new(ActiveToast {
             title: payload.title,
             subtitle: payload.subtitle,
             bgra_thumb,
             dark_theme: payload.dark_theme,
+            scale,
             settings: payload.settings,
             shown_at: Instant::now(),
             hovered: false,
@@ -156,7 +180,12 @@ impl ToastHost {
                 rect.height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 245, LWA_ALPHA);
+            let diameter = scaled(16, scale);
+            let clip = CreateRoundRectRgn(0, 0, rect.width, rect.height, diameter, diameter);
+            if !clip.is_invalid() && SetWindowRgn(hwnd, Some(clip), false) == 0 {
+                let _ = DeleteObject(clip.into());
+            }
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             let _ = InvalidateRect(Some(hwnd), None, false);
             let _ = SetTimer(Some(hwnd), TIMER_TICK_ID, 33, None);
@@ -302,7 +331,7 @@ unsafe extern "system" fn toast_wnd_proc(
                 state.shown_at = Instant::now();
                 // SAFETY: Restores full toast visibility on hover.
                 unsafe {
-                    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 250, LWA_ALPHA);
+                    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
                 }
                 if !state.tracking_leave {
                     state.tracking_leave = true;
@@ -353,7 +382,7 @@ unsafe extern "system" fn toast_wnd_proc(
                     } else if elapsed >= hold {
                         let progress =
                             (elapsed - hold).as_secs_f32() / fade.as_secs_f32().max(0.01);
-                        let alpha = ((1.0 - progress).clamp(0.0, 1.0) * 245.0) as u8;
+                        let alpha = ((1.0 - progress).clamp(0.0, 1.0) * 255.0) as u8;
                         // SAFETY: Updates layered alpha for smooth fade out.
                         unsafe {
                             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
@@ -396,45 +425,92 @@ unsafe extern "system" fn toast_wnd_proc(
     }
 }
 
-fn paint_toast_card(hdc: windows::Win32::Graphics::Gdi::HDC, rect: RECT, state: &ActiveToast) {
-    let (bg, border, title_col, sub_col) = if state.dark_theme {
+fn scaled(dip: i32, scale: f32) -> i32 {
+    (dip as f32 * scale).round() as i32
+}
+
+fn preview_insets(scale: f32) -> i32 {
+    2 * scaled(TOAST_PADDING, scale) + scaled(PREVIEW_GAP, scale) + scaled(CAPTION_HEIGHT, scale)
+}
+
+fn preview_size(width: i32, height: i32, scale: f32, tw: u32, th: u32) -> Option<(i32, i32)> {
+    let available_w = width - 2 * scaled(TOAST_PADDING, scale);
+    let available_h = height - preview_insets(scale);
+    if available_w <= 0 || available_h <= 0 || tw == 0 || th == 0 {
+        return None;
+    }
+    let factor = (available_w as f32 / tw as f32).min(available_h as f32 / th as f32);
+    let dw = (tw as f32 * factor).round() as i32;
+    let dh = (th as f32 * factor).round() as i32;
+    Some((dw.max(1), dh.max(1)))
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
+    COLORREF(u32::from_le_bytes([r, g, b, 0]))
+}
+
+fn paint_toast_card(hdc: HDC, rect: RECT, state: &ActiveToast) {
+    let (bg, border, primary, secondary) = if state.dark_theme {
         (
-            0x0024_201Eu32,
-            0x0046_3F3Bu32,
-            0x00F5_F5F5u32,
-            0x00B8_B8B8u32,
+            rgb(37, 37, 42),
+            rgb(56, 56, 64),
+            rgb(244, 244, 247),
+            rgb(168, 171, 180),
         )
     } else {
         (
-            0x00FA_F9F8u32,
-            0x00D8_D6D4u32,
-            0x001A_1A1Au32,
-            0x0060_6060u32,
+            rgb(243, 244, 247),
+            rgb(214, 218, 226),
+            rgb(24, 25, 28),
+            rgb(92, 97, 108),
         )
     };
+    let dip = |value| scaled(value, state.scale);
+    let pad = dip(TOAST_PADDING);
+    let text_left = rect.left + pad;
+    let total = dip(CAPTION_HEIGHT);
+    let mut caption_y = ((rect.top + rect.bottom - total) / 2).max(rect.top);
 
-    // SAFETY: Creates and cleans up temporary GDI brushes/pens/fonts around this paint call.
+    // SAFETY: All GDI objects are selected only for this paint and restored before deletion.
     unsafe {
-        let bg_brush = CreateSolidBrush(COLORREF(bg));
-        let pen = CreatePen(PS_SOLID, 1, COLORREF(border));
-        let old_brush = SelectObject(hdc, bg_brush.into());
-        let old_pen = SelectObject(hdc, pen.into());
-        let _ = RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, 10, 10);
-        let _ = SelectObject(hdc, old_brush);
-        let _ = SelectObject(hdc, old_pen);
-        let _ = DeleteObject(bg_brush.into());
-        let _ = DeleteObject(pen.into());
+        let rounded = |bounds: RECT, diameter, color| {
+            let brush = CreateSolidBrush(color);
+            let pen = CreatePen(PS_SOLID, 1, border);
+            let old_brush = SelectObject(hdc, brush.into());
+            let old_pen = SelectObject(hdc, pen.into());
+            let _ = RoundRect(
+                hdc,
+                bounds.left,
+                bounds.top,
+                bounds.right,
+                bounds.bottom,
+                diameter,
+                diameter,
+            );
+            SelectObject(hdc, old_brush);
+            SelectObject(hdc, old_pen);
+            let _ = DeleteObject(brush.into());
+            let _ = DeleteObject(pen.into());
+        };
+        rounded(rect, dip(16), bg);
 
-        let mut text_left = 14;
-        if let Some((tw, th, ref bytes)) = state.bgra_thumb {
-            let max_thumb_h = (rect.bottom - rect.top - 16).max(24);
-            let max_thumb_w = 104;
-            let scale = (max_thumb_w as f32 / tw as f32).min(max_thumb_h as f32 / th as f32);
-            let dw = ((tw as f32 * scale) as i32).max(16);
-            let dh = ((th as f32 * scale) as i32).max(16);
-            let dx = 10;
-            let dy = ((rect.bottom - rect.top) - dh) / 2;
-
+        if let Some((tw, th, ref bytes)) = state.bgra_thumb
+            && let Some((dw, dh)) = preview_size(
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                state.scale,
+                tw,
+                th,
+            )
+        {
+            let x = (rect.left + rect.right - dw) / 2;
+            let y = rect.top + pad;
+            let radius = dip(8);
+            let clip = CreateRoundRectRgn(x, y, x + dw, y + dh, radius, radius);
+            let saved = SaveDC(hdc);
+            if saved != 0 && !clip.is_invalid() {
+                let _ = ExtSelectClipRgn(hdc, Some(clip), RGN_AND);
+            }
             let bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -450,8 +526,8 @@ fn paint_toast_card(hdc: windows::Win32::Graphics::Gdi::HDC, rect: RECT, state: 
             let _ = SetStretchBltMode(hdc, HALFTONE);
             let _ = StretchDIBits(
                 hdc,
-                dx,
-                dy,
+                x,
+                y,
                 dw,
                 dh,
                 0,
@@ -463,97 +539,72 @@ fn paint_toast_card(hdc: windows::Win32::Graphics::Gdi::HDC, rect: RECT, state: 
                 DIB_RGB_COLORS,
                 SRCCOPY,
             );
-            text_left = dx + dw + 12;
+            if saved != 0 {
+                let _ = RestoreDC(hdc, saved);
+            }
+            let _ = DeleteObject(clip.into());
+            caption_y = y + dh + dip(PREVIEW_GAP);
         }
 
+        let face = to_wide("Segoe UI");
+        let make_font = |size, weight| {
+            CreateFontW(
+                -dip(size),
+                0,
+                0,
+                0,
+                weight,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
+                PCWSTR(face.as_ptr()),
+            )
+        };
+        let title_font = make_font(15, FW_SEMIBOLD.0 as i32);
+        let body_font = make_font(13, FW_NORMAL.0 as i32);
+        let text_right = rect.right - pad;
+        let mut y = caption_y;
         let _ = SetBkMode(hdc, TRANSPARENT);
-        let segoe = to_wide("Segoe UI");
-        let title_font: HFONT = CreateFontW(
-            -15,
-            0,
-            0,
-            0,
-            FW_SEMIBOLD.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
-            PCWSTR(segoe.as_ptr()),
-        );
-        let sub_font: HFONT = CreateFontW(
-            -12,
-            0,
-            0,
-            0,
-            FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
-            PCWSTR(segoe.as_ptr()),
-        );
-
         let old_font = SelectObject(hdc, title_font.into());
-        let _ = SetTextColor(hdc, COLORREF(title_col));
-        let mut title_rc = RECT {
-            left: text_left,
-            top: 14,
-            right: rect.right - 12,
-            bottom: 42,
-        };
-        let mut title_w: Vec<u16> = state.title.encode_utf16().collect();
-        let _ = DrawTextW(
-            hdc,
-            &mut title_w,
-            &mut title_rc,
-            DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-        );
-
-        let _ = SelectObject(hdc, sub_font.into());
-        let _ = SetTextColor(hdc, COLORREF(sub_col));
-        let mut sub_rc = RECT {
-            left: text_left,
-            top: 42,
-            right: rect.right - 12,
-            bottom: rect.bottom - 10,
-        };
-        let mut sub_w: Vec<u16> = state.subtitle.encode_utf16().collect();
-        let _ = DrawTextW(
-            hdc,
-            &mut sub_w,
-            &mut sub_rc,
-            DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-        );
-
+        for (label, color, height) in [
+            (state.title.as_str(), primary, dip(20)),
+            (state.subtitle.as_str(), secondary, total - dip(20)),
+        ] {
+            let mut line = RECT {
+                left: text_left,
+                top: y,
+                right: text_right,
+                bottom: (y + height).min(rect.bottom),
+            };
+            let mut text = label.encode_utf16().collect::<Vec<_>>();
+            let _ = SetTextColor(hdc, color);
+            let _ = DrawTextW(
+                hdc,
+                &mut text,
+                &mut line,
+                DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX,
+            );
+            y += height;
+            let _ = SelectObject(hdc, body_font.into());
+        }
         let _ = SelectObject(hdc, old_font);
         let _ = DeleteObject(title_font.into());
-        let _ = DeleteObject(sub_font.into());
+        let _ = DeleteObject(body_font.into());
     }
-    let _ = (
-        COLOR_WINDOWTEXT,
-        CreateCompatibleDC,
-        CreateDIBitmap,
-        DeleteDC,
-        FillRect,
-        Rectangle,
-    );
 }
 
 fn compute_toast_rect(
     work_area: ScreenRect,
     width: i32,
     height: i32,
+    margin: i32,
     alignment: ContentAlignment,
 ) -> ScreenRect {
-    let margin = 12;
     let x = match alignment {
         ContentAlignment::TopLeft | ContentAlignment::MiddleLeft | ContentAlignment::BottomLeft => {
             work_area.x + margin
@@ -577,4 +628,167 @@ fn compute_toast_rect(
         | ContentAlignment::BottomRight => work_area.bottom() - height - margin,
     };
     ScreenRect::new(x, y, width, height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stohs_core::{
+        config::PngBitDepth,
+        image_io::{decode_image_file, encode_png},
+    };
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, GdiFlush, PtInRegion,
+    };
+
+    #[test]
+    fn native_toast_paints_full_width_preview_over_the_caption()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut thumb = RgbaImage::new(180, 120)?;
+        for (i, pixel) in thumb.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % 180, i / 180);
+            let color = if (20..160).contains(&x) && (20..100).contains(&y) {
+                if y < 45 {
+                    [98, 165, 230, 255]
+                } else {
+                    [37, 104, 172, 255]
+                }
+            } else {
+                [27, 40, 59, 255]
+            };
+            pixel.copy_from_slice(&color);
+        }
+        let example = std::env::var_os("STOHS_TOAST_SAMPLE_IMAGE")
+            .map(|path| decode_image_file(std::path::Path::new(&path)))
+            .transpose()?;
+        let thumb = example.as_ref().unwrap_or(&thumb);
+        for (name, dark_theme, width, limit, scale) in [
+            (
+                "light",
+                false,
+                DEFAULT_TOAST_WIDTH,
+                MAX_IMAGE_TOAST_HEIGHT,
+                1.0,
+            ),
+            (
+                "dark",
+                true,
+                scaled(DEFAULT_TOAST_WIDTH, 1.5),
+                scaled(MAX_IMAGE_TOAST_HEIGHT, 1.5),
+                1.5,
+            ),
+            ("compact", false, 240, 220, 1.0),
+        ] {
+            let (preview_w, preview_h) =
+                preview_size(width, limit, scale, thumb.width, thumb.height)
+                    .ok_or("expected room to display a preview")?;
+            let height = preview_h + preview_insets(scale);
+            let pad = scaled(TOAST_PADDING, scale);
+            let frame = RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            };
+            let state = ActiveToast {
+                title: "Screenshot saved".into(),
+                subtitle: "Region capture.png".into(),
+                bgra_thumb: Some((thumb.width, thumb.height, rgba_to_bgra_bottom_up(thumb))),
+                dark_theme,
+                scale,
+                settings: TaskSettingsGeneral::default(),
+                shown_at: Instant::now(),
+                hovered: false,
+                tracking_leave: false,
+                on_click: Arc::new(|_| {}),
+            };
+            let mut image = RgbaImage::new(width as u32, height as u32)?;
+            // SAFETY: Paints to a private memory bitmap. No desktop window or input is used.
+            unsafe {
+                let dc = CreateCompatibleDC(None);
+                assert!(!dc.is_invalid());
+                let bmi = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: width,
+                        biHeight: -height,
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB.0,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let mut buffer = std::ptr::null_mut();
+                let dib = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut buffer, None, 0)?;
+                let old = SelectObject(dc, dib.into());
+                let diameter = scaled(16, scale);
+                let bounds = CreateRoundRectRgn(0, 0, width, height, diameter, diameter);
+                let _ = ExtSelectClipRgn(dc, Some(bounds), RGN_AND);
+                paint_toast_card(dc, frame, &state);
+                let _ = GdiFlush();
+                let pixels = std::slice::from_raw_parts(buffer.cast::<u8>(), image.pixels.len());
+                for (i, (out, source)) in image
+                    .pixels
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(pixels.as_chunks::<4>().0)
+                    .enumerate()
+                {
+                    let point = PtInRegion(bounds, i as i32 % width, i as i32 / width);
+                    out.copy_from_slice(&[
+                        source[2],
+                        source[1],
+                        source[0],
+                        if point.as_bool() { 255 } else { 0 },
+                    ]);
+                }
+                let _ = SelectObject(dc, old);
+                let _ = DeleteObject(bounds.into());
+                let _ = DeleteObject(dib.into());
+                let _ = DeleteDC(dc);
+            }
+            let pixel = |x, y| {
+                let i = ((y * width + x) * 4) as usize;
+                &image.pixels[i..i + 4]
+            };
+            assert_eq!(pixel(0, 0)[3], 0);
+            assert!(
+                preview_w > width / 2,
+                "a typical landscape capture occupies the card"
+            );
+            let preview_center = pixel(width / 2, pad + preview_h / 2);
+            let background = pixel(width - scaled(15, scale), scaled(7, scale));
+            if example.is_none() {
+                assert_eq!(preview_center, &[37, 104, 172, 255]);
+            }
+            let preview_left = (width - preview_w) / 2;
+            assert!(
+                (preview_left + 4..preview_left + preview_w - 4)
+                    .any(|x| pixel(x, pad + preview_h / 2) != background)
+            );
+            assert_eq!(
+                background,
+                if dark_theme {
+                    &[37, 37, 42, 255]
+                } else {
+                    &[243, 244, 247, 255]
+                }
+            );
+            let start = pad + preview_h + scaled(PREVIEW_GAP, scale);
+            let title_end = start + scaled(20, scale);
+            for line in [start..title_end, title_end..height - pad] {
+                assert!(
+                    (pad..width - pad).any(|x| line.clone().any(|y| pixel(x, y) != background))
+                );
+            }
+            if let Some(dir) = std::env::var_os("STOHS_TOAST_EVIDENCE_DIR") {
+                let file = std::path::PathBuf::from(dir).join(format!("toast-{name}.png"));
+                std::fs::write(file, encode_png(&image, PngBitDepth::Bit32, 6)?)?;
+            }
+        }
+        assert_eq!(preview_size(344, 292, 1.0, 400, 800), Some((111, 222)));
+        Ok(())
+    }
 }

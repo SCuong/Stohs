@@ -8,11 +8,12 @@ use chrono::Local;
 use sha2::{Digest, Sha256};
 use stohs_core::config::{
     AfterCaptureTasks, ApplicationConfig, FileExistAction, HotkeyType, ImageEditorOptions,
-    ImageFormat, TaskSettings, TaskSettingsImage,
+    ImageFormat, SupportedLanguage, TaskSettings, TaskSettingsImage,
 };
 use stohs_core::history::HistoryItem;
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
+use stohs_core::i18n::{configured_language, translate};
 use stohs_core::image_io::{
     PixelRect, RgbaImage, decode_image_file, encode_png, encode_with_settings, generate_thumbnail,
     write_bytes_atomic, write_new_bytes_atomic,
@@ -32,6 +33,7 @@ use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions};
 use stohs_win32::dpi::{
     active_monitor_at_cursor, enumerate_monitors, foreground_window_rect, virtual_screen_bounds,
 };
+use stohs_win32::error::show_action_error;
 use stohs_win32::overlay::{OverlayCaptureOutput, OverlayMode, RegionOverlayHost};
 use stohs_win32::overlay_state::ScreenRect;
 use stohs_win32::pin::{PinWindowOptions, show_pin_window};
@@ -51,6 +53,7 @@ pub struct PipelineOutcome {
     pub saved_path: Option<PathBuf>,
     pub history_item: Option<HistoryItem>,
     pub last_region: Option<ScreenRect>,
+    pub picked_color: Option<[u8; 3]>,
     pub toast: Option<ToastPayload>,
     pub modified_config: bool,
     pub modified_hotkeys: bool,
@@ -74,11 +77,17 @@ pub struct PipelineEnv<'a> {
     pub history_store: Option<&'a mut HistoryStore>,
 }
 
+impl PipelineEnv<'_> {
+    fn language(&self) -> SupportedLanguage {
+        configured_language(self.config.language, crate::app::windows_ui_language())
+    }
+}
+
 /// Capture and process a single capture/tool job cleanly from start to finish.
 pub fn execute_capture_job(
     job: HotkeyType,
     target_hwnd: Option<isize>,
-    monitor_index: Option<usize>,
+    monitor_bounds: Option<ScreenRect>,
     env: &mut PipelineEnv<'_>,
 ) -> PipelineOutcome {
     let default_snapshot = env.config.default_task_settings.clone();
@@ -98,7 +107,7 @@ pub fn execute_capture_job(
             return PipelineOutcome::default();
         }
         HotkeyType::PhotoEditor => {
-            match stohs_win32::file_dialog::choose_open_photo(env.controller_hwnd) {
+            match stohs_win32::file_dialog::choose_open_photo(env.controller_hwnd, env.language()) {
                 Ok(Some(path)) => open_standalone_editor(
                     EditorSource::PhotoFile(&path),
                     env.controller_hwnd,
@@ -108,7 +117,9 @@ pub fn execute_capture_job(
                     Some(&effective),
                 ),
                 Ok(None) => {}
-                Err(error) => show_image_open_error(env.controller_hwnd, &error.to_string()),
+                Err(error) => {
+                    show_image_open_error(env.controller_hwnd, env.language(), &error.to_string())
+                }
             }
             return PipelineOutcome::default();
         }
@@ -116,10 +127,7 @@ pub fn execute_capture_job(
             return start_recording(job, &effective, env);
         }
         HotkeyType::PinToScreenFromClipboard => {
-            if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(env.controller_hwnd)
-            {
-                let _ = show_pin_window(img, PinWindowOptions::default());
-            }
+            pin_from_clipboard(env.controller_hwnd, env.language());
             return PipelineOutcome::default();
         }
         _ => {}
@@ -130,7 +138,7 @@ pub fn execute_capture_job(
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 
-    let captured = match acquire_image_for_job(job, target_hwnd, monitor_index, &effective, env) {
+    let captured = match acquire_image_for_job(job, target_hwnd, monitor_bounds, &effective, env) {
         Some(c) => c,
         None => return PipelineOutcome::default(),
     };
@@ -191,13 +199,12 @@ fn start_recording(
     let capture = &effective.capture_settings;
     let mp4 = job == HotkeyType::ScreenRecorder;
     let extension = if mp4 { "mp4" } else { "gif" };
-    let mut options = capture.region_capture_options.clone();
-    options.multi_region_mode = false;
     let selection = env.overlay.run_capture(
-        &options,
+        &capture.region_capture_options,
         OverlayMode::RegionCapture {
             multi_region: false,
-            quick_capture: options.quick_capture,
+            quick_capture: true,
+            annotation_language: None,
         },
         env.uia,
     );
@@ -210,8 +217,16 @@ fn start_recording(
                 if !bounds.is_valid() {
                     show_action_error(
                         env.controller_hwnd,
-                        "Stohs — Could not start recording",
-                        "Choose a larger region for MP4.",
+                        translate(
+                            env.language(),
+                            "StohsUi_RecordingStartFailed",
+                            "Could not start recording",
+                        ),
+                        translate(
+                            env.language(),
+                            "StohsUi_RecordingRegionTooSmall",
+                            "Choose a larger region for MP4.",
+                        ),
                     );
                     return outcome;
                 }
@@ -234,8 +249,11 @@ fn start_recording(
                     capture.clone(),
                     target,
                     env.controller_hwnd,
-                    crate::app::WM_APP_MAIN_UI_WAKE,
                     crate::app::resolved_dark_theme(&env.config.theme_options),
+                    stohs_core::i18n::configured_language(
+                        env.config.language,
+                        crate::app::windows_ui_language(),
+                    ),
                     effective.image_settings.file_exist_action,
                 )
             })();
@@ -246,7 +264,11 @@ fn start_recording(
                 }
                 Err(err) => show_action_error(
                     env.controller_hwnd,
-                    "Stohs — Could not start recording",
+                    translate(
+                        env.language(),
+                        "StohsUi_RecordingStartFailed",
+                        "Could not start recording",
+                    ),
                     &err.to_string(),
                 ),
             }
@@ -254,7 +276,11 @@ fn start_recording(
         Ok(_) => {}
         Err(err) => show_action_error(
             env.controller_hwnd,
-            "Stohs — Could not select recording region",
+            translate(
+                env.language(),
+                "StohsUi_RecordingRegionFailed",
+                "Could not select recording region",
+            ),
             &err.to_string(),
         ),
     }
@@ -288,7 +314,11 @@ fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
         Err(err) => {
             show_action_error(
                 env.controller_hwnd,
-                "Stohs — Screen color picker",
+                translate(
+                    env.language(),
+                    "StohsUi_ScreenColorPickerFailed",
+                    "Screen color picker",
+                ),
                 &err.to_string(),
             );
             return PipelineOutcome::default();
@@ -299,8 +329,12 @@ fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
     } else {
         &picker.format
     };
+    let outcome = PipelineOutcome {
+        picked_color: Some(rgb),
+        ..PipelineOutcome::default()
+    };
     if template.is_empty() {
-        return PipelineOutcome::default();
+        return outcome;
     }
     let text = format_pixel_info(template, rgb, point.x, point.y);
     match set_clipboard_text(env.controller_hwnd, &text) {
@@ -311,7 +345,12 @@ fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
                 .show_toast_notification_after_task_completed
             {
                 let payload = ToastPayload {
-                    title: "Copied color".into(),
+                    title: translate(
+                        configured_language(env.config.language, crate::app::windows_ui_language()),
+                        "StohsUi_ToastColorCopied",
+                        "Copied color",
+                    )
+                    .into(),
                     subtitle: text,
                     thumbnail: None,
                     dark_theme: crate::app::resolved_dark_theme(&env.config.theme_options),
@@ -322,17 +361,21 @@ fn run_screen_color_picker(env: &mut PipelineEnv<'_>) -> PipelineOutcome {
         }
         Err(err) => show_action_error(
             env.controller_hwnd,
-            "Stohs — Clipboard copy failed",
+            translate(
+                env.language(),
+                "StohsUi_ToastClipboardCopyFailed",
+                "Clipboard copy failed",
+            ),
             &err.to_string(),
         ),
     }
-    PipelineOutcome::default()
+    outcome
 }
 
 fn acquire_image_for_job(
     job: HotkeyType,
     target_hwnd: Option<isize>,
-    monitor_index: Option<usize>,
+    monitor_bounds: Option<ScreenRect>,
     effective: &TaskSettings,
     env: &mut PipelineEnv<'_>,
 ) -> Option<CapturedRegions> {
@@ -346,15 +389,15 @@ fn acquire_image_for_job(
     match job {
         HotkeyType::ScrollingCapture => {
             let original_focus = crate::scrolling_capture::foreground();
-            let mut options = effective.capture_settings.region_capture_options.clone();
-            options.multi_region_mode = false;
+            let windows = stohs_win32::capture::enumerate_windows(&[], false);
             let (selection, _) = env
                 .overlay
                 .run_capture(
-                    &options,
+                    &effective.capture_settings.region_capture_options,
                     OverlayMode::RegionCapture {
                         multi_region: false,
-                        quick_capture: options.quick_capture,
+                        quick_capture: true,
+                        annotation_language: None,
                     },
                     env.uia,
                 )
@@ -364,6 +407,7 @@ fn acquire_image_for_job(
             };
             match crate::scrolling_capture::capture(
                 bounds,
+                &windows,
                 original_focus,
                 &effective.capture_settings.scrolling_capture_options,
             ) {
@@ -372,7 +416,11 @@ fn acquire_image_for_job(
                 Err(err) => {
                     show_action_error(
                         env.controller_hwnd,
-                        "Stohs — Scrolling capture interrupted",
+                        translate(
+                            env.language(),
+                            "StohsUi_ScrollingCaptureInterrupted",
+                            "Scrolling capture interrupted",
+                        ),
                         &err.to_string(),
                     );
                     None
@@ -387,6 +435,15 @@ fn acquire_image_for_job(
             let mode = OverlayMode::RegionCapture {
                 multi_region: opts.multi_region_mode,
                 quick_capture: opts.quick_capture,
+                annotation_language: (!effective
+                    .advanced_settings
+                    .region_capture_disable_annotation)
+                    .then(|| {
+                        stohs_core::i18n::configured_language(
+                            env.config.language,
+                            crate::app::windows_ui_language(),
+                        )
+                    }),
             };
             let (output, _metrics) = match env.overlay.run_capture(&opts, mode, env.uia) {
                 Ok(res) => res,
@@ -427,19 +484,46 @@ fn acquire_image_for_job(
             Some((vec![(bounds, img)], env.last_region))
         }
         HotkeyType::ActiveMonitor => {
-            let monitors = enumerate_monitors();
-            let mon = monitor_index
-                .and_then(|i| monitors.get(i).cloned())
-                .unwrap_or_else(active_monitor_at_cursor);
-            let mut img = capture_screen_rect(mon.bounds).ok()?;
+            let bounds = if let Some(bounds) = monitor_bounds {
+                if !enumerate_monitors()
+                    .iter()
+                    .any(|monitor| monitor.bounds == bounds)
+                {
+                    show_monitor_unavailable(env.controller_hwnd, env.language());
+                    return None;
+                }
+                bounds
+            } else {
+                active_monitor_at_cursor().bounds
+            };
+            let mut img = capture_screen_rect(bounds).ok()?;
             if let Some(ref c) = cursor {
-                cursor_capture_composite(&mut img, mon.bounds, c);
+                cursor_capture_composite(&mut img, bounds, c);
             }
-            Some((vec![(mon.bounds, img)], env.last_region))
+            Some((vec![(bounds, img)], env.last_region))
         }
         HotkeyType::ActiveWindow | HotkeyType::CustomWindow => {
             let rect = if job == HotkeyType::CustomWindow {
-                target_hwnd.and_then(stohs_win32::capture::window_rect_for_hwnd)?
+                let Some(rect) =
+                    target_hwnd.and_then(stohs_win32::capture::activate_capture_window)
+                else {
+                    let language = env.language();
+                    show_action_error(
+                        env.controller_hwnd,
+                        translate(
+                            language,
+                            "StohsUi_CaptureWindowUnavailable",
+                            "Window unavailable",
+                        ),
+                        translate(
+                            language,
+                            "StohsUi_ChooseCaptureWindowAgain",
+                            "Select a window again from the Capture menu.",
+                        ),
+                    );
+                    return None;
+                };
+                rect
             } else {
                 foreground_window_rect()?
             };
@@ -485,18 +569,22 @@ fn process_captured_image(
             image.clone(),
             env.is_default_task,
             crate::app::resolved_dark_theme(&env.config.theme_options),
+            stohs_core::i18n::configured_language(
+                env.config.language,
+                crate::app::windows_ui_language(),
+            ),
         ) {
             Some(ac_out) if ac_out.accepted => {
                 jobs = ac_out.selected_tasks.without_upload_tasks();
-                if ac_out.modified_override {
-                    env.task_settings.use_default_after_capture_job = false;
-                    outcome.modified_hotkeys = !env.is_default_task;
-                }
-                if !env.is_default_task && env.task_settings.use_default_after_capture_job {
-                    // Updating default updates inheritance naturally
-                    env.task_settings.after_capture_job = jobs;
+                if env.is_default_task {
+                    env.task_settings.after_capture_job =
+                        jobs | AfterCaptureTasks::SHOW_AFTER_CAPTURE_WINDOW;
                 } else {
-                    env.task_settings.after_capture_job = jobs;
+                    outcome.modified_hotkeys =
+                        env.task_settings.apply_after_capture_window_override(
+                            jobs,
+                            &env.config.default_task_settings,
+                        );
                 }
                 if !ac_out.file_name.trim().is_empty() {
                     saved_name = ac_out.file_name.trim().to_string();
@@ -519,6 +607,7 @@ fn process_captured_image(
             env.controller_hwnd,
             crate::app::resolved_dark_theme(&env.config.theme_options),
             &effective.tools_settings.image_editor_options,
+            env.config.language,
         ) {
             Some(beautified) => image = beautified,
             None => return outcome,
@@ -536,7 +625,11 @@ fn process_captured_image(
     {
         show_action_error(
             env.controller_hwnd,
-            "Stohs — Could not apply image effects",
+            translate(
+                env.language(),
+                "StohsUi_ImageEffectsFailed",
+                "Could not apply image effects",
+            ),
             &error.to_string(),
         );
         return outcome;
@@ -559,12 +652,14 @@ fn process_captured_image(
             env.controller_hwnd,
             crate::app::resolved_dark_theme(&env.config.theme_options),
             &effective.tools_settings.image_editor_options,
+            env.config.language,
         ) {
             Some(edited) => image = edited,
             None => return outcome,
         }
     }
 
+    // Photo Editor's Use original action keeps the incoming image for the remaining tasks.
     if jobs.contains(AfterCaptureTasks::OPEN_IN_PHOTO_EDITOR)
         && let Some(edited) = run_modal_editor(
             image.clone(),
@@ -576,6 +671,7 @@ fn process_captured_image(
             env.controller_hwnd,
             crate::app::resolved_dark_theme(&env.config.theme_options),
             &effective.tools_settings.image_editor_options,
+            env.config.language,
         )
     {
         image = edited;
@@ -621,9 +717,18 @@ fn process_captured_image(
             open_in_shell(p.parent().unwrap_or(p));
         }
     }
-    if jobs.contains(AfterCaptureTasks::PIN_TO_SCREEN) {
-        let _ = show_pin_window(image.clone(), PinWindowOptions::default());
-    }
+    let pin_error = if jobs.contains(AfterCaptureTasks::PIN_TO_SCREEN) {
+        show_pin_window(
+            image.clone(),
+            PinWindowOptions {
+                language: env.language(),
+                ..PinWindowOptions::default()
+            },
+        )
+        .err()
+    } else {
+        None
+    };
 
     // 7. History persistence + Main Window card + Sound + Toast
     let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
@@ -644,7 +749,7 @@ fn process_captured_image(
         outcome.history_item = Some(item);
     }
 
-    let thumb_small = generate_thumbnail(&image, 220, 140, false).ok().flatten();
+    let thumb_small = capture_preview(&image, 220.0, 140.0);
     let card_id = *env.next_card_id;
     *env.next_card_id = env.next_card_id.saturating_add(1);
 
@@ -667,39 +772,60 @@ fn process_captured_image(
     if notification.show_toast_notification_after_task_completed
         || copy_failed
         || files.error.is_some()
+        || pin_error.is_some()
     {
         notification.show_toast_notification_after_task_completed = true;
+        let language = configured_language(env.config.language, crate::app::windows_ui_language());
+        let label = |key, english| translate(language, key, english);
         let title = if files.error.is_some() {
-            "Capture save failed"
+            label("StohsUi_ToastCaptureSaveFailed", "Capture save failed")
         } else if copy_failed {
-            "Clipboard copy failed"
+            label("StohsUi_ToastClipboardCopyFailed", "Clipboard copy failed")
+        } else if pin_error.is_some() {
+            label("StohsUi_PinFailed", "Could not pin image")
         } else if files.cancelled {
-            "Save cancelled"
+            label("StohsUi_ToastSaveCancelled", "Save cancelled")
+        } else if saved_path.is_some() {
+            label("StohsUi_ToastScreenshotSaved", "Screenshot saved")
+        } else if clipboard_result.is_some() {
+            label("StohsUi_ToastCopiedToClipboard", "Copied to clipboard")
         } else {
-            "Capture completed"
+            label("StohsUi_ToastCaptureCompleted", "Capture completed")
         };
         let sub = if let Some(error) = files.error {
             error
+        } else if let Some(Err(err)) = clipboard_result {
+            format!(
+                "{err}. {}",
+                label("StohsUi_TryCopyAgain", "Try copying again.")
+            )
+        } else if let Some(error) = pin_error {
+            error.to_string()
         } else {
-            match clipboard_result {
-                Some(Err(err)) => format!("{err}. Try copying again."),
-                Some(Ok(action)) => format!("{}x{} — {action}", image.width, image.height),
-                None => saved_path.as_ref().map_or_else(
-                    || format!("{}x{}", image.width, image.height),
-                    |path| format!("{}x{} — {}", image.width, image.height, path.display()),
-                ),
-            }
+            saved_path.as_deref().and_then(Path::file_name).map_or_else(
+                || format!("{} × {}", image.width, image.height),
+                |name| name.to_string_lossy().into_owned(),
+            )
         };
         outcome.toast = Some(ToastPayload {
             title: title.to_string(),
             subtitle: sub,
-            thumbnail: thumb_small,
+            thumbnail: capture_preview(&image, 680.0, 460.0).or(thumb_small),
             dark_theme: crate::app::resolved_dark_theme(&env.config.theme_options),
             settings: notification,
         });
     }
 
     outcome
+}
+
+fn capture_preview(image: &RgbaImage, max_width: f64, max_height: f64) -> Option<RgbaImage> {
+    let scale = (max_width / f64::from(image.width))
+        .min(max_height / f64::from(image.height))
+        .min(1.0);
+    let width = (f64::from(image.width) * scale).round().max(1.0) as u32;
+    let height = (f64::from(image.height) * scale).round().max(1.0) as u32;
+    image.resize_bilinear(width, height).ok()
 }
 
 #[derive(Default)]
@@ -744,6 +870,7 @@ fn save_capture_files(
                 &suggested,
                 &encoded.bytes,
                 effective.image_settings.file_exist_action,
+                env.language(),
             ) {
                 Ok(Some(path)) => result.saved_path = Some(path),
                 Ok(None) => result.cancelled = true,
@@ -757,12 +884,14 @@ fn save_capture_files(
                 env.controller_hwnd,
                 &suggested,
                 &[extension],
+                env.language(),
             )? {
                 match save_image_bytes(
                     env.controller_hwnd,
                     &path,
                     &encoded.bytes,
                     FileExistAction::Ask,
+                    env.language(),
                 )? {
                     Some(path) => result.saved_path = Some(path),
                     None => result.cancelled = true,
@@ -799,6 +928,7 @@ fn save_capture_files(
                 &thumb_path,
                 &png,
                 effective.image_settings.file_exist_action,
+                env.language(),
             )?;
         }
         Ok(())
@@ -814,6 +944,7 @@ fn save_image_bytes(
     path: &Path,
     bytes: &[u8],
     action: FileExistAction,
+    language: SupportedLanguage,
 ) -> CoreResult<Option<PathBuf>> {
     if action == FileExistAction::Overwrite {
         write_bytes_atomic(path, bytes)?;
@@ -822,7 +953,7 @@ fn save_image_bytes(
     match write_new_bytes_atomic(path, bytes) {
         Ok(()) => return Ok(Some(path.to_owned())),
         Err(CoreError::FileAlreadyExists(_)) if action == FileExistAction::Ask => {
-            if confirm_replace(owner, path) {
+            if confirm_replace(owner, path, language) {
                 write_bytes_atomic(path, bytes)?;
                 return Ok(Some(path.to_owned()));
             }
@@ -853,14 +984,19 @@ fn save_image_bytes(
     ))
 }
 
-pub(crate) fn confirm_replace(owner: HWND, path: &Path) -> bool {
+pub(crate) fn confirm_replace(owner: HWND, path: &Path, language: SupportedLanguage) -> bool {
     use stohs_win32::single_instance::to_wide;
     use windows::Win32::UI::WindowsAndMessaging::{
         IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
     };
     use windows::core::{PCWSTR, w};
 
-    let message = to_wide(&format!("Replace the existing file?\n{}", path.display()));
+    let question = translate(
+        language,
+        "StohsUi_ConfirmReplaceFile",
+        "Replace the existing file?",
+    );
+    let message = to_wide(&format!("{question}\n{}", path.display()));
     // SAFETY: The GUI-thread owner and NUL-terminated text remain valid throughout the prompt.
     let response = unsafe {
         MessageBoxW(
@@ -890,11 +1026,12 @@ pub fn open_standalone_editor(
     task_override: Option<&TaskSettings>,
 ) {
     use stohs_editor::photo_project::PhotoProject;
+    let language = configured_language(config.language, crate::app::windows_ui_language());
     let project = match source {
         EditorSource::PhotoFile(path) if is_photo_project(path) => match PhotoProject::open(path) {
             Ok(project) => Some(project),
             Err(error) => {
-                show_image_open_error(controller_hwnd, &error.to_string());
+                show_image_open_error(controller_hwnd, language, &error.to_string());
                 return;
             }
         },
@@ -911,7 +1048,14 @@ pub fn open_standalone_editor(
                 stohs_win32::clipboard::read_clipboard_image(controller_hwnd)
                     .map_err(|err| err.to_string())
                     .and_then(|img| {
-                        img.ok_or_else(|| "The clipboard does not contain an image.".to_string())
+                        img.ok_or_else(|| {
+                            translate(
+                        language,
+                        "StohsUi_ClipboardNoImage",
+                        "The clipboard does not contain an image. Copy an image and try again.",
+                    )
+                    .to_owned()
+                        })
                     })
             }
             EditorSource::Empty => RgbaImage::new(800, 500).map_err(|err| err.to_string()),
@@ -920,7 +1064,7 @@ pub fn open_standalone_editor(
     let base = match selected {
         Ok(img) => img,
         Err(detail) => {
-            show_image_open_error(controller_hwnd, &detail);
+            show_image_open_error(controller_hwnd, language, &detail);
             return;
         }
     };
@@ -946,7 +1090,11 @@ pub fn open_standalone_editor(
         Err(err) => {
             show_action_error(
                 controller_hwnd,
-                "Stohs — Invalid save destination",
+                translate(
+                    language,
+                    "StohsUi_InvalidSaveDestination",
+                    "Invalid save destination",
+                ),
                 &err.to_string(),
             );
             return;
@@ -976,29 +1124,66 @@ pub fn open_standalone_editor(
         controller_hwnd,
         dark_theme,
         &task.tools_settings.image_editor_options,
+        config.language,
     );
 }
 
-pub fn show_image_open_error(owner: HWND, detail: &str) {
-    show_action_error(owner, "Stohs — Could not open image", detail);
+pub(crate) fn pin_from_clipboard(owner: HWND, language: SupportedLanguage) {
+    match stohs_win32::clipboard::read_clipboard_image(owner) {
+        Ok(Some(image)) => pin_image(owner, image, language),
+        Ok(None) => show_action_error(
+            owner,
+            translate(language, "StohsUi_PinFailed", "Could not pin image"),
+            translate(
+                language,
+                "StohsUi_ClipboardNoImage",
+                "The clipboard does not contain an image. Copy an image and try again.",
+            ),
+        ),
+        Err(error) => show_action_error(
+            owner,
+            translate(language, "StohsUi_PinFailed", "Could not pin image"),
+            &error.to_string(),
+        ),
+    }
 }
 
-pub fn show_action_error(owner: HWND, title: &str, detail: &str) {
-    use stohs_win32::single_instance::to_wide;
-    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
-    use windows::core::PCWSTR;
-
-    let title = to_wide(title);
-    let text = to_wide(detail);
-    // SAFETY: The GUI-thread owner HWND and both NUL-terminated UTF-16 buffers outlive the call.
-    unsafe {
-        let _ = MessageBoxW(
-            Some(owner),
-            PCWSTR(text.as_ptr()),
-            PCWSTR(title.as_ptr()),
-            MB_OK | MB_ICONWARNING,
+pub(crate) fn pin_image(owner: HWND, image: RgbaImage, language: SupportedLanguage) {
+    let options = PinWindowOptions {
+        language,
+        ..PinWindowOptions::default()
+    };
+    if let Err(error) = show_pin_window(image, options) {
+        show_action_error(
+            owner,
+            translate(language, "StohsUi_PinFailed", "Could not pin image"),
+            &error.to_string(),
         );
     }
+}
+
+pub fn show_image_open_error(owner: HWND, language: SupportedLanguage, detail: &str) {
+    show_action_error(
+        owner,
+        translate(language, "StohsUi_ImageOpenFailed", "Could not open image"),
+        detail,
+    );
+}
+
+pub(crate) fn show_monitor_unavailable(owner: HWND, language: SupportedLanguage) {
+    show_action_error(
+        owner,
+        translate(
+            language,
+            "StohsUi_CaptureMonitorUnavailable",
+            "Monitor unavailable",
+        ),
+        translate(
+            language,
+            "StohsUi_ChooseCaptureMonitorAgain",
+            "Select a monitor again from the Capture menu.",
+        ),
+    );
 }
 
 pub fn effective_screenshots_root(
@@ -1044,6 +1229,7 @@ fn run_modal_after_capture(
     image: RgbaImage,
     is_default_task: bool,
     dark_theme: bool,
+    language: stohs_core::config::SupportedLanguage,
 ) -> Option<stohs_ui::AfterCaptureOutcome> {
     struct SharedAc {
         view: AfterCaptureView,
@@ -1065,22 +1251,25 @@ fn run_modal_after_capture(
         }
     }
 
-    let shared = Rc::new(RefCell::new(SharedAc {
-        view: AfterCaptureView::new(
-            task_settings,
-            default_task,
-            initial_file_name,
-            Some(image),
-            is_default_task,
-        ),
-        done: false,
-    }));
+    let mut view = AfterCaptureView::new(
+        task_settings,
+        default_task,
+        initial_file_name,
+        Some(image),
+        is_default_task,
+    );
+    view.language = language;
+    let shared = Rc::new(RefCell::new(SharedAc { view, done: false }));
 
     let win = EguiD3D11Window::create(
         HostWindowOptions {
-            title: "Stohs - After capture".to_string(),
+            title: format!(
+                "Stohs - {}",
+                stohs_core::i18n::translate(language, "StohsUi_AfterCapture", "After capture"),
+            ),
             width: 720,
             height: 480,
+            language,
             dark_theme,
             hide_on_close: false,
             ..Default::default()
@@ -1144,6 +1333,7 @@ fn run_modal_editor(
     controller_hwnd: HWND,
     dark_theme: bool,
     options: &ImageEditorOptions,
+    language_setting: stohs_core::config::SupportedLanguage,
 ) -> Option<RgbaImage> {
     struct EdApp(Rc<RefCell<EditorView>>, bool);
     impl EguiAppUi for EdApp {
@@ -1174,6 +1364,9 @@ fn run_modal_editor(
         auto_copy,
         suppress_auto_copy,
     )));
+    let language = configured_language(language_setting, crate::app::windows_ui_language());
+    let label = |key, english| translate(language, key, english);
+    shared.borrow_mut().language = language;
     match workspace {
         EditorWorkspace::Annotation => {}
         EditorWorkspace::Beautify => shared.borrow_mut().session.enable_initial_beautify(),
@@ -1190,14 +1383,17 @@ fn run_modal_editor(
     }
     let win = EguiD3D11Window::create(
         HostWindowOptions {
-            title: if workspace == EditorWorkspace::Photo {
-                "Stohs - Photo editor"
-            } else {
-                "Stohs - Image editor"
-            }
-            .to_owned(),
+            title: format!(
+                "Stohs - {}",
+                if workspace == EditorWorkspace::Photo {
+                    label("MainMenuBuilder_PhotoEditor", "Photo editor")
+                } else {
+                    label("MainMenuBuilder_ImageEditor", "Image editor")
+                }
+            ),
             width: 980,
             height: 660,
+            language,
             dark_theme,
             hide_on_close: false,
             ..Default::default()
@@ -1233,18 +1429,26 @@ fn run_modal_editor(
                 EditorAction::SaveAs { image } => (image, true, false),
                 EditorAction::ExportFlat { image } => {
                     if let Some(target) = &file_target {
-                        let status = match save_editor_image(win.hwnd(), &image, target, true) {
-                            Ok(Some(path)) => format!("Exported {}", path.display()),
-                            Ok(None) => "Export cancelled".into(),
-                            Err(error) => format!("Could not export image. {error}"),
-                        };
-                        shared.borrow_mut().set_status_note(status);
+                        let result = save_editor_image(win.hwnd(), &image, target, true, language);
+                        let mut view = shared.borrow_mut();
+                        match result {
+                            Ok(Some(path)) => {
+                                view.set_status_note(format!("Exported {}", path.display()))
+                            }
+                            Ok(None) => view.set_status_note(
+                                label("StohsUi_ToastSaveCancelled", "Save cancelled").into(),
+                            ),
+                            Err(error) => view.set_status_error(format!(
+                                "{}. {error}",
+                                label("StohsUi_EditorSaveFailed", "Could not save image")
+                            )),
+                        }
                     }
                     win.request_repaint();
                     continue;
                 }
                 EditorAction::BrowsePhotoLayer | EditorAction::BrowsePhotoMask => {
-                    match stohs_win32::file_dialog::choose_open_image(win.hwnd()) {
+                    match stohs_win32::file_dialog::choose_open_image(win.hwnd(), language) {
                         Ok(Some(path)) => match decode_image_file(&path) {
                             Ok(image) if matches!(action, EditorAction::BrowsePhotoMask) => {
                                 shared.borrow_mut().import_photo_mask(image);
@@ -1270,7 +1474,7 @@ fn run_modal_editor(
                     continue;
                 }
                 EditorAction::BrowseImage => {
-                    let result = stohs_win32::file_dialog::choose_open_image(win.hwnd())
+                    let result = stohs_win32::file_dialog::choose_open_image(win.hwnd(), language)
                         .map_err(|err| err.to_string())
                         .and_then(|path| {
                             path.as_deref()
@@ -1375,37 +1579,40 @@ fn run_modal_editor(
                     if !dirty {
                         return None;
                     }
-                    match editor_close_choice(win.hwnd()) {
+                    let photo_task = is_task && workspace == EditorWorkspace::Photo;
+                    match editor_close_choice(win.hwnd(), language, photo_task) {
                         EditorClose::Stay => continue,
                         EditorClose::Discard => return None,
-                        EditorClose::Save if is_task => {
-                            if let Some(image) = image {
-                                return Some(image);
-                            }
-                            shared
-                                .borrow_mut()
-                                .set_status_note("Could not render the image for saving.".into());
-                            win.request_repaint();
-                            continue;
-                        }
                         EditorClose::Save => {
                             let Some(image) = image else {
-                                shared.borrow_mut().set_status_note(
-                                    "Could not render the image for saving.".into(),
-                                );
                                 win.request_repaint();
                                 continue;
                             };
+                            if is_task {
+                                return Some(image);
+                            }
                             (image, false, true)
                         }
                     }
                 }
                 EditorAction::CopyImage { image } | EditorAction::AutoCopy { image } => {
-                    let status = match set_clipboard_image(controller_hwnd, &image, false, false) {
-                        Ok(()) => "Copied image to clipboard".into(),
-                        Err(err) => format!("Could not copy image. {err}"),
-                    };
-                    shared.borrow_mut().set_status_note(status);
+                    let result = set_clipboard_image(controller_hwnd, &image, false, false);
+                    {
+                        let mut view = shared.borrow_mut();
+                        match result {
+                            Ok(()) => view.set_status_note(
+                                label(
+                                    "StohsUi_ToastCopiedToClipboard",
+                                    "Copied image to clipboard",
+                                )
+                                .into(),
+                            ),
+                            Err(err) => view.set_status_error(format!(
+                                "{}. {err}",
+                                label("StohsUi_ToastClipboardCopyFailed", "Could not copy image")
+                            )),
+                        }
+                    }
                     win.request_repaint();
                     continue;
                 }
@@ -1428,30 +1635,42 @@ fn run_modal_editor(
                     })
                 };
                 let saved = match project {
-                    Some(Ok(project)) => save_editor_project(win.hwnd(), &project, target, save_as),
-                    Some(Err(error)) => Err(error.into()),
-                    None => save_editor_image(win.hwnd(), &image, target, save_as),
-                };
-                let message = match saved {
-                    Ok(Some(path)) => {
-                        let view = shared.borrow();
-                        checkpoint = Some(EditorSaveCheckpoint {
-                            revision,
-                            image_digest: editor_image_digest(&image),
-                            project: view.session.photo_project().cloned(),
-                            crop: view.session.crop,
-                        });
-                        let message = format!("Saved {}", path.display());
-                        target.current = Some(path);
-                        if close_after {
-                            return None;
-                        }
-                        message
+                    Some(Ok(project)) => {
+                        save_editor_project(win.hwnd(), &project, target, save_as, language)
                     }
-                    Ok(None) => "Save cancelled".into(),
-                    Err(err) => format!("Could not save image. {err}"),
+                    Some(Err(error)) => Err(error.into()),
+                    None => save_editor_image(win.hwnd(), &image, target, save_as, language),
                 };
-                shared.borrow_mut().set_status_note(message);
+                {
+                    let mut view = shared.borrow_mut();
+                    match saved {
+                        Ok(Some(path)) => {
+                            checkpoint = Some(EditorSaveCheckpoint {
+                                revision,
+                                image_digest: editor_image_digest(&image),
+                                project: view.session.photo_project().cloned(),
+                                crop: view.session.crop,
+                            });
+                            let message = format!(
+                                "{} {}",
+                                label("StohsUi_EditorSaved", "Saved"),
+                                path.display()
+                            );
+                            target.current = Some(path);
+                            if close_after {
+                                return None;
+                            }
+                            view.set_status_note(message);
+                        }
+                        Ok(None) => view.set_status_note(
+                            label("StohsUi_ToastSaveCancelled", "Save cancelled").into(),
+                        ),
+                        Err(err) => view.set_status_error(format!(
+                            "{}. {err}",
+                            label("StohsUi_EditorSaveFailed", "Could not save image")
+                        )),
+                    }
+                }
                 win.request_repaint();
             }
         }
@@ -1487,6 +1706,7 @@ fn save_editor_project(
     project: &stohs_editor::photo_project::PhotoProject,
     target: &EditorFileTarget<'_>,
     save_as: bool,
+    language: SupportedLanguage,
 ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     if target.sandbox {
         return Err("Open the editor in a regular session to save to disk.".into());
@@ -1503,7 +1723,8 @@ fn save_editor_project(
             .as_deref()
             .unwrap_or(&target.suggested)
             .with_extension("sxpe");
-        let Some(path) = stohs_win32::file_dialog::choose_save_path(owner, &suggested, &["sxpe"])?
+        let Some(path) =
+            stohs_win32::file_dialog::choose_save_path(owner, &suggested, &["sxpe"], language)?
         else {
             return Ok(None);
         };
@@ -1512,7 +1733,13 @@ fn save_editor_project(
     if !is_photo_project(&path) {
         return Err("Choose the SXPE extension to save layers.".into());
     }
-    Ok(save_image_bytes(owner, &path, &project.encode()?, action)?)
+    Ok(save_image_bytes(
+        owner,
+        &path,
+        &project.encode()?,
+        action,
+        language,
+    )?)
 }
 
 fn save_editor_image(
@@ -1520,6 +1747,7 @@ fn save_editor_image(
     image: &RgbaImage,
     target: &EditorFileTarget<'_>,
     save_as: bool,
+    language: SupportedLanguage,
 ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     if target.sandbox {
         return Err("Open the editor in a regular session to save to disk.".into());
@@ -1538,7 +1766,7 @@ fn save_editor_image(
             _ => ["png", "jpg", "bmp"],
         };
         let Some(selected) =
-            stohs_win32::file_dialog::choose_save_path(owner, suggested, &formats)?
+            stohs_win32::file_dialog::choose_save_path(owner, suggested, &formats, language)?
         else {
             return Ok(None);
         };
@@ -1548,7 +1776,13 @@ fn save_editor_image(
     settings.image_format = editor_file_format(&path).ok_or("Choose PNG, JPEG, or BMP.")?;
     settings.image_auto_use_jpeg = false;
     let encoded = encode_with_settings(image, &settings)?;
-    Ok(save_image_bytes(owner, &path, &encoded.bytes, action)?)
+    Ok(save_image_bytes(
+        owner,
+        &path,
+        &encoded.bytes,
+        action,
+        language,
+    )?)
 }
 
 enum EditorClose {
@@ -1557,20 +1791,36 @@ enum EditorClose {
     Stay,
 }
 
-fn editor_close_choice(owner: HWND) -> EditorClose {
+fn editor_close_choice(owner: HWND, language: SupportedLanguage, photo_task: bool) -> EditorClose {
+    use stohs_win32::single_instance::to_wide;
     use windows::Win32::UI::WindowsAndMessaging::{
         IDNO, IDYES, MB_DEFBUTTON3, MB_ICONWARNING, MB_YESNOCANCEL, MessageBoxW,
     };
-    use windows::core::w;
+    use windows::core::PCWSTR;
 
-    // SAFETY: Called on the GUI thread outside any active editor view borrow.
+    let title = to_wide(&format!(
+        "Stohs — {}",
+        translate(language, "StohsUi_EditorUnsaved", "Unsaved changes")
+    ));
+    let prompt = to_wide(if photo_task {
+        translate(
+            language,
+            "StohsUi_EditorConfirmPhotoTask",
+            "Use the edited image?\nYes uses your edits. No uses the image from before Photo Editor. Cancel keeps Photo Editor open.",
+        )
+    } else {
+        translate(
+            language,
+            "StohsUi_EditorConfirmSave",
+            "Save your changes before closing?\nYes saves, No discards, and Cancel keeps the editor open.",
+        )
+    });
+    // SAFETY: Called on the GUI thread while these null-terminated strings remain live.
     let answer = unsafe {
         MessageBoxW(
             Some(owner),
-            w!(
-                "Save your changes before closing?\nYes saves, No discards, and Cancel keeps the editor open."
-            ),
-            w!("Stohs — Unsaved changes"),
+            PCWSTR(prompt.as_ptr()),
+            PCWSTR(title.as_ptr()),
             MB_YESNOCANCEL | MB_DEFBUTTON3 | MB_ICONWARNING,
         )
     };

@@ -1,5 +1,6 @@
 //! C#-compatible configuration models, sanitization, inheritance rules, and atomic persistence.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -800,6 +801,89 @@ impl HotkeyInfo {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum RegionDrawingShortcut {
+    Region,
+    Hold,
+    Pen,
+    Rectangle,
+    Ellipse,
+    Arrow,
+    Fill,
+    Number,
+}
+
+impl RegionDrawingShortcut {
+    pub const ALL: [Self; 8] = [
+        Self::Region,
+        Self::Hold,
+        Self::Pen,
+        Self::Rectangle,
+        Self::Ellipse,
+        Self::Arrow,
+        Self::Fill,
+        Self::Number,
+    ];
+
+    pub const DEFAULT_KEYS: [char; 8] = ['R', 'E', 'P', 'B', 'O', 'A', 'F', 'N'];
+
+    pub fn label(self, vietnamese: bool) -> &'static str {
+        let (en, vi) = match self {
+            Self::Region => ("Region", "Chọn vùng"),
+            Self::Hold => ("Annotate", "Giữ vùng"),
+            Self::Pen => ("Pen", "Bút"),
+            Self::Rectangle => ("Box", "Khung"),
+            Self::Ellipse => ("Oval", "Elip"),
+            Self::Arrow => ("Arrow", "Mũi tên"),
+            Self::Fill => ("Fill", "Tô màu"),
+            Self::Number => ("Number", "Đánh số"),
+        };
+        if vietnamese { vi } else { en }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RegionDrawingShortcuts(BTreeMap<RegionDrawingShortcut, char>);
+
+impl RegionDrawingShortcuts {
+    pub fn keys(&self) -> [char; 8] {
+        let keys = RegionDrawingShortcut::ALL.map(|action| {
+            self.0
+                .get(&action)
+                .copied()
+                .unwrap_or(RegionDrawingShortcut::DEFAULT_KEYS[action as usize])
+                .to_ascii_uppercase()
+        });
+        if keys
+            .iter()
+            .enumerate()
+            .any(|(i, key)| !key.is_ascii_uppercase() || *key == 'C' || keys[..i].contains(key))
+        {
+            return RegionDrawingShortcut::DEFAULT_KEYS;
+        }
+        keys
+    }
+
+    pub fn set(&mut self, action: RegionDrawingShortcut, key: char) {
+        let mut keys = self.keys();
+        let key = key.to_ascii_uppercase();
+        if !key.is_ascii_uppercase() || key == 'C' || keys.contains(&key) {
+            return;
+        }
+        keys[action as usize] = key;
+        self.0 = RegionDrawingShortcut::ALL
+            .into_iter()
+            .zip(keys)
+            .filter(|(action, key)| *key != RegionDrawingShortcut::DEFAULT_KEYS[*action as usize])
+            .collect();
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct RegionCaptureOptions {
@@ -828,6 +912,11 @@ pub struct RegionCaptureOptions {
     pub show_center_crosshair: bool,
     pub show_screen_crosshair: bool,
     pub toolbar_position: Point2i,
+    #[serde(
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "RegionDrawingShortcuts::is_default"
+    )]
+    pub drawing_shortcuts: RegionDrawingShortcuts,
 }
 
 impl Default for RegionCaptureOptions {
@@ -857,6 +946,7 @@ impl Default for RegionCaptureOptions {
             show_center_crosshair: true,
             show_screen_crosshair: false,
             toolbar_position: Point2i::ZERO,
+            drawing_shortcuts: RegionDrawingShortcuts::default(),
         }
     }
 }
@@ -1331,17 +1421,23 @@ impl TaskSettings {
     }
 
     /// Apply an explicit override from `AfterCaptureWindow` without mutating `default_task`.
-    /// Sets `use_default_after_capture_job = false` whenever the choice differs from default.
+    /// Breaks inheritance when the selection differs from default and reports changes to persist.
     pub fn apply_after_capture_window_override(
         &mut self,
         new_flags: AfterCaptureTasks,
         default_task: &Self,
-    ) {
-        let cleaned = new_flags.without_upload_tasks();
-        if self.use_default_after_capture_job && cleaned != default_task.after_capture_job {
+    ) -> bool {
+        let previous = (self.use_default_after_capture_job, self.after_capture_job);
+        let prompt = self.effective_after_capture_job(default_task)
+            & AfterCaptureTasks::SHOW_AFTER_CAPTURE_WINDOW;
+        let cleaned = new_flags.without_upload_tasks() | prompt;
+        if self.use_default_after_capture_job
+            && cleaned != default_task.after_capture_job.without_upload_tasks()
+        {
             self.use_default_after_capture_job = false;
         }
         self.after_capture_job = cleaned;
+        previous != (self.use_default_after_capture_job, self.after_capture_job)
     }
 
     /// Determine whether task-mode Image Editor should suppress `AutoCopyImageToClipboard`.

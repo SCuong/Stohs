@@ -426,6 +426,42 @@ fn edge(a: Pos2, b: Pos2, c: Pos2) -> f32 {
 }
 
 #[test]
+fn history_routes_video_and_image_to_their_own_actions() {
+    let mut view = build_populated_main_view(false, false);
+    view.history_items.clear();
+    for (id, name) in [(1, "recording.MP4"), (2, "capture.png")] {
+        let mut item =
+            HistoryItem::new_image(name, format!("C:/fixtures/{name}"), "2026-12-10T09:32:00");
+        item.id = id;
+        view.history_items.push(item);
+    }
+    view.active_dialog = MainWindowDialog::History;
+    let mut harness = Harness::builder()
+        .with_size(vec2(960.0, 660.0))
+        .build_ui_state(|ui, view| view.render(ui), view);
+    harness.run();
+
+    for (name, is_video) in [("recording.MP4", true), ("capture.png", false)] {
+        harness.get_by_role_and_label(Role::Button, name).click();
+        harness.run();
+        for (label, should_disable) in [
+            ("Open file", false),
+            ("Edit", is_video),
+            ("Copy image", is_video),
+        ] {
+            assert_eq!(
+                harness
+                    .get_by_role_and_label(Role::Button, label)
+                    .accesskit_node()
+                    .is_disabled(),
+                should_disable,
+                "{name}: {label}"
+            );
+        }
+    }
+}
+
+#[test]
 fn full_app_ui_audit_all_screens_compact_and_normal() {
     // 1. Main Window screens at BOTH compact (640x500) and normal (960x660) in Light mode
     for (size_tag, w, h) in [

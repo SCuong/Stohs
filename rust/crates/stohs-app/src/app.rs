@@ -16,22 +16,24 @@ use stohs_core::config::{
 };
 #[cfg(feature = "sqlite")]
 use stohs_core::history::HistoryStore;
+use stohs_core::i18n::{configured_language, translate};
 use stohs_core::image_io::{MAX_IMAGE_BYTES, RgbaImage, decode_image_file};
 use stohs_core::logging;
 use stohs_core::paths::{AppPaths, PathResolutionInput};
+use stohs_ui::hotkeys_window::HotkeyBindingError;
 use stohs_ui::{
     MainWindowDialog, MainWindowView, MonitorMenuItem, UiCommand, WindowMenuItem,
-    after_capture_task_label, apply_stohs_theme,
+    apply_stohs_theme, localized_after_capture_task_label,
 };
 use stohs_win32::autostart::{AutostartState, autostart_state, set_autostart};
 use stohs_win32::capture::enumerate_windows;
 use stohs_win32::clipboard::{set_clipboard_file_drop, set_clipboard_image, set_clipboard_text};
 use stohs_win32::d3d11_host::{EguiAppUi, EguiD3D11Window, HostWindowOptions};
 use stohs_win32::dpi::{enumerate_monitors, init_per_monitor_v2_dpi};
+use stohs_win32::error::show_action_error;
 use stohs_win32::hotkeys::HotkeyHost;
 use stohs_win32::overlay::RegionOverlayHost;
 use stohs_win32::overlay_state::ScreenRect;
-use stohs_win32::pin::{PinWindowOptions, show_pin_window};
 use stohs_win32::single_instance::{SingleInstanceOutcome, acquire_or_forward, to_wide};
 use stohs_win32::toast::ToastHost;
 use stohs_win32::tray::{NativeMenuItem, TRAY_CALLBACK_MSG, TrayClick, TrayIcon};
@@ -52,7 +54,8 @@ use windows::core::PCWSTR;
 
 use crate::pipeline::{
     EditorSource, PipelineEnv, effective_screenshots_root, execute_capture_job, open_in_shell,
-    open_standalone_editor, process_supplied_image, show_action_error, show_image_open_error,
+    open_standalone_editor, pin_from_clipboard, pin_image, process_supplied_image,
+    show_image_open_error,
 };
 
 const CTRL_CLASS: &str = "StohsHiddenControllerWindow";
@@ -272,9 +275,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let (mut app_cfg, app_origin, _) =
         ApplicationConfig::load_profile(&paths.application_config_path());
-    if app_origin == ConfigOrigin::Absent {
-        save_application_config(&paths, &app_cfg);
-    }
+    let application_save_error = if app_origin == ConfigOrigin::Absent {
+        write_application_config(&paths, &app_cfg)
+    } else {
+        None
+    };
 
     let file_logger = if paths.sandbox || app_cfg.disable_logging || registry_logging_disabled() {
         None
@@ -299,9 +304,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let (mut hk_cfg, hotkeys_origin, _) =
         HotkeysConfig::load_profile(&paths.hotkeys_config_path(), &app_cfg.default_task_settings);
-    if hotkeys_origin == ConfigOrigin::Absent {
-        save_hotkeys_config(&paths, &hk_cfg);
-    }
+    let hotkeys_save_error = if hotkeys_origin == ConfigOrigin::Absent {
+        write_hotkeys_config(&paths, &hk_cfg)
+    } else {
+        None
+    };
     if let Some(ref logger) = file_logger {
         for (name, origin) in [
             ("ApplicationConfig.json", app_origin),
@@ -345,8 +352,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let t_cfg_ms = startup_t0.elapsed().as_millis();
 
+    let allow_global_hotkeys = !cli.no_hotkeys && !paths.sandbox;
     let mut hotkey_host = HotkeyHost::new(ctrl_hwnd);
-    if !cli.no_hotkeys && !paths.sandbox {
+    if allow_global_hotkeys {
         let hk_results = hotkey_host.register_all(&mut hk_cfg.hotkeys, app_cfg.disable_hotkeys);
         if let Some(ref logger) = file_logger {
             for (idx, ok) in hk_results {
@@ -369,6 +377,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let initial_hide_to_tray = app_cfg.show_tray;
     let mut initial_view = MainWindowView::new(app_cfg.clone(), hk_cfg.clone(), false);
     initial_view.system_language = windows_ui_language();
+    let initial_language = configured_language(app_cfg.language, initial_view.system_language);
+    initial_view.global_hotkeys_available = allow_global_hotkeys;
+    initial_view.application_save_error = application_save_error;
+    initial_view.hotkeys_save_error = hotkeys_save_error;
     if !paths.sandbox {
         update_autostart_view(&mut initial_view, &exe_path, None);
     }
@@ -376,7 +388,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let bridge = Rc::new(RefCell::new(SharedUiBridge {
         view: initial_view,
         dark_theme: initial_dark,
-        allow_global_hotkeys: !cli.no_hotkeys && !paths.sandbox,
+        allow_global_hotkeys,
         pending_ui_cmds: Vec::new(),
         recording: None,
         exit_requested: false,
@@ -385,6 +397,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let main_win = EguiD3D11Window::create(
         HostWindowOptions {
             title: "Stohs 22.2".to_string(),
+            language: initial_language,
             width: 900,
             height: 640,
             dark_theme: initial_dark,
@@ -459,10 +472,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             let session = bridge.borrow_mut().recording.take();
             drop(session);
             bridge.borrow_mut().view.recording_active = false;
+            let language = {
+                let state = bridge.borrow();
+                configured_language(state.view.config.language, state.view.system_language)
+            };
             match result {
                 Ok(Some(prepared)) => {
                     let dimensions = (prepared.width, prepared.height, prepared.frames);
-                    match prepared.commit(ctrl_hwnd) {
+                    match prepared.commit(ctrl_hwnd, language) {
                         Ok(Some(path)) => {
                             if let Some(ref logger) = file_logger {
                                 logger.write_line_immediate(&format!(
@@ -509,13 +526,25 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(None) => {}
                         Err(err) => show_action_error(
                             ctrl_hwnd,
-                            "Stohs — Could not save recording",
+                            translate(
+                                language,
+                                "StohsUi_RecordingSaveFailed",
+                                "Could not save recording",
+                            ),
                             &err.to_string(),
                         ),
                     }
                 }
                 Ok(None) => {}
-                Err(err) => show_action_error(ctrl_hwnd, "Stohs — Recording interrupted", &err),
+                Err(err) => show_action_error(
+                    ctrl_hwnd,
+                    translate(
+                        language,
+                        "StohsUi_RecordingInterrupted",
+                        "Recording interrupted",
+                    ),
+                    &err,
+                ),
             }
             main_win.request_repaint();
         }
@@ -876,6 +905,9 @@ fn run_hotkey_index(
         if let Some(card) = res.card {
             st.view.push_capture_card(card);
         }
+        if let Some(rgb) = res.picked_color {
+            st.view.set_picked_color(rgb);
+        }
         #[cfg(feature = "sqlite")]
         if res.history_item.is_some()
             && st.view.active_dialog == MainWindowDialog::History
@@ -884,17 +916,17 @@ fn run_hotkey_index(
             refresh_history(&mut st.view, history_store.as_deref());
         }
         if res.modified_config {
-            save_application_config(paths, &st.view.config);
+            save_application_config(paths, &mut st.view);
         }
         if res.modified_hotkeys {
-            save_hotkeys_config(paths, &st.view.hotkeys);
+            save_hotkeys_config(paths, &mut st.view);
         }
     }
     main_win.request_repaint();
 }
 
 enum DefaultJob {
-    Capture(HotkeyType, Option<isize>, Option<usize>),
+    Capture(HotkeyType, Option<isize>, Option<ScreenRect>),
     Image(RgbaImage),
 }
 
@@ -957,6 +989,9 @@ fn run_default_job(
         if let Some(card) = res.card {
             st.view.push_capture_card(card);
         }
+        if let Some(rgb) = res.picked_color {
+            st.view.set_picked_color(rgb);
+        }
         #[cfg(feature = "sqlite")]
         if res.history_item.is_some()
             && st.view.active_dialog == MainWindowDialog::History
@@ -965,7 +1000,7 @@ fn run_default_job(
             refresh_history(&mut st.view, history_store.as_deref());
         }
         if res.modified_config {
-            save_application_config(paths, &st.view.config);
+            save_application_config(paths, &mut st.view);
         }
     }
     main_win.request_repaint();
@@ -997,30 +1032,28 @@ fn bind_hotkey(
     index: usize,
     key: InputKey,
     win: bool,
-) -> Result<(), &'static str> {
+) -> Result<(), HotkeyBindingError> {
     let current = &mut state.view.hotkeys.hotkeys;
     let mut staged = current.clone();
     let entry = staged
         .get_mut(index)
-        .ok_or("This shortcut no longer exists.")?;
+        .ok_or(HotkeyBindingError::MissingShortcut)?;
     entry.hotkey_info.hotkey = key;
     entry.hotkey_info.win = win;
     if !entry.hotkey_info.is_valid_hotkey() {
-        return Err("Choose a key other than a modifier.");
+        return Err(HotkeyBindingError::ModifierOnly);
     }
     if staged.iter().enumerate().any(|(other, entry)| {
         other != index && entry.hotkey_info.hotkey == key && entry.hotkey_info.win == win
     }) {
-        return Err(
-            "This shortcut belongs to another Stohs action. The previous binding was kept.",
-        );
+        return Err(HotkeyBindingError::AlreadyAssigned);
     }
     if state.allow_global_hotkeys {
         let disabled = state.view.config.disable_hotkeys;
         host.register_all(&mut staged, false);
         if staged[index].hotkey_info.status != HotkeyStatus::Registered {
             host.register_all(current, disabled);
-            return Err("Windows could not register this shortcut. The previous binding was kept.");
+            return Err(HotkeyBindingError::WindowsRegistrationFailed);
         }
         if disabled {
             host.register_all(&mut staged, true);
@@ -1077,6 +1110,10 @@ fn handle_ui_command(
         }
         other => other,
     };
+    let language = {
+        let state = bridge.borrow();
+        configured_language(state.view.config.language, state.view.system_language)
+    };
     let job = match &cmd {
         UiCommand::CombineCaptures { files, horizontal } => {
             let combined = (|| {
@@ -1107,16 +1144,40 @@ fn handle_ui_command(
                 Err(err) => {
                     show_action_error(
                         main_win.hwnd(),
-                        "Stohs — Could not combine images",
+                        translate(
+                            language,
+                            "StohsUi_ImageCombineFailed",
+                            "Could not combine images",
+                        ),
                         &err.to_string(),
                     );
                     return;
                 }
             }
         }
+        UiCommand::CaptureMonitor {
+            monitor_index: Some(index),
+        } => {
+            let bounds = bridge
+                .borrow()
+                .view
+                .monitors_menu
+                .iter()
+                .find(|monitor| monitor.index == *index)
+                .map(|monitor| monitor.bounds);
+            let Some([x, y, width, height]) = bounds else {
+                crate::pipeline::show_monitor_unavailable(ctrl_hwnd, language);
+                return;
+            };
+            Some(DefaultJob::Capture(
+                HotkeyType::ActiveMonitor,
+                None,
+                Some(ScreenRect::new(x, y, width, height)),
+            ))
+        }
         _ => cmd
             .capture_job()
-            .map(|(job, window, monitor)| DefaultJob::Capture(job, window, monitor)),
+            .map(|(job, window, _)| DefaultJob::Capture(job, window, None)),
     };
     if let Some(job) = job {
         run_default_job(
@@ -1165,19 +1226,13 @@ fn handle_ui_command(
                 let st = bridge.borrow();
                 (st.dark_theme, st.view.config.clone())
             };
-            open_standalone_editor(source, ctrl_hwnd, dark, paths, &mut cfg, None);
+            open_standalone_editor(source, main_win.hwnd(), dark, paths, &mut cfg, None);
             bridge.borrow_mut().view.config = cfg;
         }
-        UiCommand::PinFromClipboard => {
-            if let Ok(Some(img)) = stohs_win32::clipboard::read_clipboard_image(ctrl_hwnd) {
-                let _ = show_pin_window(img, PinWindowOptions::default());
-            }
-        }
+        UiCommand::PinFromClipboard => pin_from_clipboard(ctrl_hwnd, language),
         UiCommand::PinFile(p) => match decode_image_file(&p) {
-            Ok(img) => {
-                let _ = show_pin_window(img, PinWindowOptions::default());
-            }
-            Err(err) => show_image_open_error(ctrl_hwnd, &err.to_string()),
+            Ok(image) => pin_image(ctrl_hwnd, image, language),
+            Err(err) => show_image_open_error(ctrl_hwnd, language, &err.to_string()),
         },
         UiCommand::OpenScreenshotsFolder => {
             let root = {
@@ -1203,19 +1258,43 @@ fn handle_ui_command(
                     )
                 };
                 if let Err(err) = set_clipboard_image(ctrl_hwnd, &img, fill_background, png) {
-                    show_action_error(ctrl_hwnd, "Stohs — Clipboard copy failed", &err.to_string());
+                    show_action_error(
+                        ctrl_hwnd,
+                        translate(
+                            language,
+                            "StohsUi_ToastClipboardCopyFailed",
+                            "Clipboard copy failed",
+                        ),
+                        &err.to_string(),
+                    );
                 }
             }
-            Err(err) => show_image_open_error(ctrl_hwnd, &err.to_string()),
+            Err(err) => show_image_open_error(ctrl_hwnd, language, &err.to_string()),
         },
         UiCommand::CopyFileToClipboard(p) => {
             if let Err(err) = set_clipboard_file_drop(ctrl_hwnd, &p) {
-                show_action_error(ctrl_hwnd, "Stohs — Clipboard copy failed", &err.to_string());
+                show_action_error(
+                    ctrl_hwnd,
+                    translate(
+                        language,
+                        "StohsUi_ToastClipboardCopyFailed",
+                        "Clipboard copy failed",
+                    ),
+                    &err.to_string(),
+                );
             }
         }
         UiCommand::CopyText(txt) => {
             if let Err(err) = set_clipboard_text(ctrl_hwnd, &txt) {
-                show_action_error(ctrl_hwnd, "Stohs — Clipboard copy failed", &err.to_string());
+                show_action_error(
+                    ctrl_hwnd,
+                    translate(
+                        language,
+                        "StohsUi_ToastClipboardCopyFailed",
+                        "Clipboard copy failed",
+                    ),
+                    &err.to_string(),
+                );
             }
         }
         UiCommand::RemoveSessionCard(id) => {
@@ -1227,9 +1306,14 @@ fn handle_ui_command(
             main_win.request_repaint();
         }
         UiCommand::SaveConfigs => {
-            let st = bridge.borrow();
-            save_application_config(paths, &st.view.config);
-            save_hotkeys_config(paths, &st.view.hotkeys);
+            let mut st = bridge.borrow_mut();
+            save_application_config(paths, &mut st.view);
+            save_hotkeys_config(paths, &mut st.view);
+            main_win.set_font_language(configured_language(
+                st.view.config.language,
+                st.view.system_language,
+            ));
+            main_win.request_repaint();
         }
         UiCommand::SetAutostart(enabled) if !paths.sandbox => {
             let error = set_autostart(enabled, exe_path)
@@ -1242,7 +1326,8 @@ fn handle_ui_command(
             if !paths.sandbox {
                 tray.set_visible(visible);
                 main_win.set_hide_on_close(visible);
-                save_application_config(paths, &bridge.borrow().view.config);
+                save_application_config(paths, &mut bridge.borrow_mut().view);
+                main_win.request_repaint();
             }
         }
         UiCommand::UpdateTheme => refresh_theme(bridge.as_ref(), main_win),
@@ -1251,7 +1336,7 @@ fn handle_ui_command(
             let error = bind_hotkey(&mut st, hotkey_host, index, key, win).err();
             st.view.set_hotkey_binding_error(error);
             if error.is_none() {
-                save_hotkeys_config(paths, &st.view.hotkeys);
+                save_hotkeys_config(paths, &mut st.view);
             }
             main_win.request_repaint();
         }
@@ -1261,8 +1346,9 @@ fn handle_ui_command(
                 let disabled = st.view.config.disable_hotkeys;
                 hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
             }
-            save_application_config(paths, &st.view.config);
-            save_hotkeys_config(paths, &st.view.hotkeys);
+            save_application_config(paths, &mut st.view);
+            save_hotkeys_config(paths, &mut st.view);
+            main_win.request_repaint();
         }
         #[cfg(feature = "sqlite")]
         UiCommand::RefreshHistory => {
@@ -1378,13 +1464,19 @@ fn handle_tray_click(
         }
         TrayClick::Right => {
             refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
-            let (after_flags, hotkeys_disabled, windows) = {
+            let (after_flags, hotkeys_disabled, windows, language) = {
                 let st = bridge.borrow();
                 (
                     st.view.config.default_task_settings.after_capture_job,
                     st.view.config.disable_hotkeys,
                     st.view.windows_menu.clone(),
+                    configured_language(st.view.config.language, st.view.system_language),
                 )
+            };
+            let label = |key, english| {
+                translate(language, key, english)
+                    .trim_end_matches(['.', '…'])
+                    .to_owned()
             };
             let window_children = windows
                 .iter()
@@ -1400,95 +1492,101 @@ fn handle_tray_click(
                 .enumerate()
                 .map(|(i, &flag)| NativeMenuItem::Command {
                     id: TRAY_CMD_AFTER_CAPTURE_BASE + i as u32,
-                    label: after_capture_task_label(flag).to_string(),
+                    label: localized_after_capture_task_label(language, flag).to_owned(),
                     checked: after_flags.contains(flag),
                 })
                 .collect();
 
             let menu = vec![
                 NativeMenuItem::Submenu {
-                    label: "Capture".to_string(),
+                    label: label("MainMenuBuilder_Capture", "Capture"),
                     children: vec![
                         NativeMenuItem::Command {
                             id: TRAY_CMD_CAPTURE_REGION,
-                            label: "Region".to_string(),
+                            label: label("HotkeySettingsWindow_CaptureRegion", "Region"),
                             checked: false,
                         },
                         NativeMenuItem::Submenu {
-                            label: "Window".to_string(),
+                            label: label("MainMenuBuilder_Window", "Window"),
                             children: window_children,
                         },
                         NativeMenuItem::Command {
                             id: TRAY_CMD_CAPTURE_MONITOR,
-                            label: "Monitor at cursor".to_string(),
+                            label: label("StohsUi_MonitorAtCursor", "Monitor at cursor"),
                             checked: false,
                         },
                         NativeMenuItem::Command {
                             id: TRAY_CMD_RECORD_MP4,
-                            label: "Screen recording".to_string(),
+                            label: label("MainMenuBuilder_ScreenRecording", "Screen recording"),
                             checked: false,
                         },
                         NativeMenuItem::Command {
                             id: TRAY_CMD_RECORD_GIF,
-                            label: "Screen recording (GIF)".to_string(),
+                            label: label(
+                                "MainMenuBuilder_ScreenRecordingGif",
+                                "Screen recording (GIF)",
+                            ),
                             checked: false,
                         },
                         NativeMenuItem::Command {
                             id: TRAY_CMD_SCROLLING,
-                            label: "Scrolling capture".to_string(),
+                            label: label("MainMenuBuilder_ScrollingCapture", "Scrolling capture"),
                             checked: false,
                         },
                     ],
                 },
                 NativeMenuItem::Submenu {
-                    label: "After capture tasks".to_string(),
+                    label: label("MainMenuBuilder_AfterCaptureTasks", "After capture tasks"),
                     children: after_children,
                 },
                 NativeMenuItem::Separator,
                 NativeMenuItem::Command {
                     id: TRAY_CMD_HISTORY,
-                    label: "History".to_string(),
+                    label: label("MainMenuBuilder_History", "History"),
                     checked: false,
                 },
                 NativeMenuItem::Command {
                     id: TRAY_CMD_FOLDER,
-                    label: "Screenshots folder".to_string(),
+                    label: label("StohsUi_CaptureFolder", "Screenshots folder"),
                     checked: false,
                 },
                 NativeMenuItem::Separator,
                 NativeMenuItem::Command {
                     id: TRAY_CMD_APP_SETTINGS,
-                    label: "Application settings".to_string(),
+                    label: label(
+                        "MainMenuBuilder_ApplicationSettings",
+                        "Application settings",
+                    ),
                     checked: false,
                 },
                 NativeMenuItem::Command {
                     id: TRAY_CMD_TASK_SETTINGS,
-                    label: "Task settings".to_string(),
+                    label: label("MainMenuBuilder_TaskSettings", "Task settings"),
                     checked: false,
                 },
                 NativeMenuItem::Command {
                     id: TRAY_CMD_HOTKEY_SETTINGS,
-                    label: "Hotkey settings".to_string(),
+                    label: label("MainMenuBuilder_HotkeySettings", "Hotkey settings"),
                     checked: false,
                 },
                 NativeMenuItem::Command {
                     id: TRAY_CMD_TOGGLE_HOTKEYS,
                     label: if hotkeys_disabled {
-                        "Enable hotkeys".to_string()
+                        label("MainMenuBuilder_EnableHotkeys", "Enable hotkeys")
                     } else {
-                        "Disable hotkeys".to_string()
+                        label("MainMenuBuilder_DisableHotkeys", "Disable hotkeys")
                     },
                     checked: false,
                 },
                 NativeMenuItem::Separator,
                 NativeMenuItem::Command {
                     id: TRAY_CMD_SHOW,
-                    label: "Show Stohs".to_string(),
+                    label: label("MainMenuBuilder_ShowStohs", "Show Stohs"),
                     checked: false,
                 },
                 NativeMenuItem::Command {
                     id: TRAY_CMD_EXIT,
-                    label: "Exit".to_string(),
+                    label: label("MainMenuBuilder_Exit", "Exit"),
                     checked: false,
                 },
             ];
@@ -1541,7 +1639,8 @@ fn handle_tray_click(
                             let disabled = st.view.config.disable_hotkeys;
                             hotkey_host.register_all(&mut st.view.hotkeys.hotkeys, disabled);
                         }
-                        save_application_config(paths, &st.view.config);
+                        save_application_config(paths, &mut st.view);
+                        main_win.request_repaint();
                     }
                     TRAY_CMD_HISTORY => {
                         let mut st = bridge.borrow_mut();
@@ -1596,8 +1695,9 @@ fn handle_tray_click(
                                 enabled,
                                 Some(&mut view.hotkeys),
                             );
-                            save_application_config(paths, &view.config);
-                            save_hotkeys_config(paths, &view.hotkeys);
+                            save_application_config(paths, view);
+                            save_hotkeys_config(paths, view);
+                            main_win.request_repaint();
                         }
                     }
                     _ => {}
@@ -1612,10 +1712,10 @@ fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, 
     let wins = enumerate_windows(&ignore, false)
         .into_iter()
         .filter(|w| w.hwnd != 0 && !w.title.is_empty())
-        .take(25)
         .map(|w| WindowMenuItem {
             hwnd: w.hwnd,
-            title: w.title.chars().take(50).collect(),
+            title: w.title,
+            process_name: w.process_name,
         })
         .collect();
     let mons = enumerate_monitors()
@@ -1623,13 +1723,8 @@ fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, 
         .enumerate()
         .map(|(i, m)| MonitorMenuItem {
             index: i,
-            label: format!(
-                "Monitor {} ({}x{}{})",
-                i + 1,
-                m.bounds.width,
-                m.bounds.height,
-                if m.primary { ", Primary" } else { "" }
-            ),
+            bounds: [m.bounds.x, m.bounds.y, m.bounds.width, m.bounds.height],
+            primary: m.primary,
         })
         .collect();
 
@@ -1639,17 +1734,10 @@ fn refresh_desktop_menus(bridge: &Rc<RefCell<SharedUiBridge>>, ctrl_hwnd: HWND, 
 }
 
 fn update_autostart_view(view: &mut MainWindowView, exe: &Path, action_error: Option<String>) {
-    let (enabled, note) = match autostart_state(exe) {
-        Ok(AutostartState::ThisExecutable) => (true, None),
-        Ok(AutostartState::Disabled) => (false, None),
-        Ok(AutostartState::OtherExecutable) => (
-            false,
-            Some("Another Stohs executable is registered to start at sign-in.".into()),
-        ),
-        Err(err) => (false, Some(err.to_string())),
-    };
-    view.autostart_enabled = enabled;
-    view.autostart_note = action_error.or(note);
+    let state = autostart_state(exe);
+    view.autostart_enabled = matches!(&state, Ok(AutostartState::ThisExecutable));
+    view.autostart_conflict = matches!(&state, Ok(AutostartState::OtherExecutable));
+    view.autostart_note = action_error.or_else(|| state.err().map(|err| err.to_string()));
 }
 
 fn persist_main_window_bounds(
@@ -1677,7 +1765,8 @@ fn persist_main_window_bounds(
         config.main_form_size = size;
     }
     if moved || resized {
-        save_application_config(paths, config);
+        save_application_config(paths, &mut shared.view);
+        window.request_repaint();
     }
 }
 
@@ -1718,7 +1807,7 @@ pub(crate) fn resolved_dark_theme(options: &ApplicationThemeOptions) -> bool {
     options.resolve_dark(status.is_ok().then_some(light == 0))
 }
 
-fn windows_ui_language() -> SupportedLanguage {
+pub(crate) fn windows_ui_language() -> SupportedLanguage {
     use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 
     let mut name = [0_u16; 85];
@@ -1842,20 +1931,32 @@ unsafe extern "system" fn ctrl_wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-fn save_application_config(paths: &AppPaths, config: &ApplicationConfig) {
+fn save_application_config(paths: &AppPaths, view: &mut MainWindowView) {
+    view.application_save_error = write_application_config(paths, &view.config);
+}
+
+fn save_hotkeys_config(paths: &AppPaths, view: &mut MainWindowView) {
+    view.hotkeys_save_error = write_hotkeys_config(paths, &view.hotkeys);
+}
+
+fn write_application_config(paths: &AppPaths, config: &ApplicationConfig) -> Option<String> {
     if !paths.sandbox
         && let Err(err) = config.save_atomic(&paths.application_config_path())
     {
         tracing::warn!(%err, "Could not write application settings");
+        return Some(err.to_string());
     }
+    None
 }
 
-fn save_hotkeys_config(paths: &AppPaths, config: &HotkeysConfig) {
+fn write_hotkeys_config(paths: &AppPaths, config: &HotkeysConfig) -> Option<String> {
     if !paths.sandbox
         && let Err(err) = config.save_atomic(&paths.hotkeys_config_path())
     {
         tracing::warn!(%err, "Could not write hotkey settings");
+        return Some(err.to_string());
     }
+    None
 }
 
 fn registry_personal_path() -> Option<String> {

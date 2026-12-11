@@ -92,6 +92,29 @@ fn magnifier_wheel_steps_and_edge_flip_behave_like_v21() {
 }
 
 #[test]
+fn magnifier_stays_clear_of_the_toolbar_and_selected_region() {
+    let monitor = ScreenRect::new(-375, -120, 375, 540);
+    let toolbar = ScreenRect::new(-360, -108, 340, 70);
+    let selection = ScreenRect::new(-345, 52, 243, 120);
+    let mag = MagnifierLayout::from_options(&RegionCaptureOptions::default());
+    for cursor in [ScreenPoint::new(-275, -117), ScreenPoint::new(-235, 106)] {
+        let (lens, info) = mag
+            .place_clear(cursor, monitor, Some((195, 40)), &[toolbar, selection])
+            .expect("room for the magnifier");
+        for part in [lens, info.unwrap()] {
+            assert!(monitor.contains_rect(part));
+            assert!(!part.contains_point(cursor));
+            assert!(!part.intersect(toolbar).is_valid());
+            assert!(!part.intersect(selection).is_valid());
+        }
+    }
+    assert!(
+        mag.place_clear(ScreenPoint::new(-200, 100), monitor, None, &[monitor])
+            .is_none()
+    );
+}
+
+#[test]
 fn area_label_places_above_or_inside_top_edge() {
     let bounds = ScreenRect::new(0, 0, 1920, 1200);
     let p1 =
@@ -106,7 +129,7 @@ fn area_label_places_above_or_inside_top_edge() {
             ScreenRect::new(110, 220, 301, 201),
             ScreenPoint::new(10, 20)
         ),
-        "X: 100 Y: 200 W: 301 H: 201"
+        "301 × 201 px  ·  X 100  Y 200"
     );
 }
 
@@ -427,6 +450,32 @@ fn region_interaction_enter_commits_single_non_quick_selection() {
             regions: vec![ScreenRect::new(50, 60, 101, 101)]
         })
     );
+}
+
+#[test]
+fn region_keyboard_resize_stays_inside_the_virtual_desktop() {
+    let bounds = ScreenRect::new(-200, -100, 300, 220);
+    let mut state = RegionInteractionState::new(bounds, false, false);
+    state.on_pointer_down(ScreenPoint::new(80, 90), None);
+    state.on_pointer_move(ScreenPoint::new(90, 100), false, false);
+    state.on_pointer_up(ScreenPoint::new(90, 100));
+
+    state.nudge_selection(500, 500, true);
+    assert_eq!(
+        state.active_selection,
+        Some(ScreenRect::new(80, 90, 20, 30))
+    );
+    state.nudge_selection(-1, -1, false);
+    assert_eq!(
+        state.on_enter(),
+        Some(RegionOutcome::Captured {
+            regions: vec![ScreenRect::new(79, 89, 20, 30)]
+        })
+    );
+
+    state.active_selection = Some(ScreenRect::new(99, 119, 1, 1));
+    state.nudge_selection(1, 1, true);
+    assert_eq!(state.active_selection, Some(ScreenRect::new(99, 119, 1, 1)));
 }
 
 #[test]

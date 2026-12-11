@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use stohs_core::image_io::RgbaImage;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmFlush, DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, ClientToScreen, CreateCompatibleDC,
@@ -16,9 +16,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, EnumChildWindows, EnumWindows, GWL_EXSTYLE,
-    GetClassNameW, GetClientRect, GetCursorInfo, GetDesktopWindow, GetIconInfo, GetWindowLongPtrW,
-    GetWindowTextW, GetWindowThreadProcessId, HCURSOR, ICONINFO, IsIconic, IsWindowVisible,
-    LoadCursorW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetClassNameW, GetClientRect, GetCursorInfo, GetDesktopWindow, GetForegroundWindow,
+    GetIconInfo, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, HCURSOR, ICONINFO,
+    IsIconic, IsWindowVisible, LoadCursorW, SetForegroundWindow, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR};
 
@@ -632,6 +633,27 @@ pub fn window_rect_for_hwnd(raw: isize) -> Option<ScreenRect> {
     }
     let rect = extended_window_rect(HWND(raw as *mut _));
     if rect.is_valid() { Some(rect) } else { None }
+}
+
+/// Bring a user-selected window forward before taking visible desktop pixels.
+pub fn activate_capture_window(raw: isize) -> Option<ScreenRect> {
+    let hwnd = HWND(raw as *mut _);
+    // SAFETY: Window-manager queries and normal activation of a visible user-selected target.
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        if GetForegroundWindow() != hwnd {
+            if !SetForegroundWindow(hwnd).as_bool() {
+                return None;
+            }
+            let _ = DwmFlush();
+        }
+        if GetForegroundWindow() != hwnd {
+            return None;
+        }
+    }
+    window_rect_for_hwnd(raw)
 }
 
 /// Alpha-over composite a captured cursor image onto `dst` whose origin is `bounds`.
