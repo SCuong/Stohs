@@ -86,6 +86,21 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Remove-Item Env:GH_TOKEN
           powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -Combined -CollectAutomationReferences
+      - name: Verify 200 Windows desktop cycles and measure after the automation client exits
+        if: inputs.draft_tag == 'memory-full-soak'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path package | Out-Null
+          gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:GH_TOKEN
+          $handoff = Join-Path $env:RUNNER_TEMP 'full-soak-target.json'
+          $package = (Resolve-Path package).Path
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir $package -Combined -FullSoak -KeepRunningForClientProbe $handoff
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir $package -ObserveAfterFullSoak $handoff
       - name: Compare retained native heap allocation stacks
         if: inputs.draft_tag == 'memory-probe'
         shell: pwsh

@@ -1,4 +1,8 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [string]$Umdh, [string]$KeepRunningForClientProbe, [switch]$CollectAutomationReferences)
+param(
+    [Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [string]$Umdh,
+    [string]$KeepRunningForClientProbe, [switch]$CollectAutomationReferences, [switch]$FullSoak,
+    [string]$ObserveAfterFullSoak
+)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -25,6 +29,52 @@ foreach ($name in $names) {
     $definition = $syntax.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name }, $false)
     if (-not $definition) { throw "Fixture unavailable: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
+}
+
+if ($ObserveAfterFullSoak) {
+    $target = Get-Content -LiteralPath $ObserveAfterFullSoak -Raw | ConvertFrom-Json
+    $process = Get-Process -Id $target.Id
+    if ($process.Path -ne $target.Exe -or (Get-FileHash -LiteralPath $target.Exe).Hash -ne $id.ExeSha256) {
+        throw 'The live process and executable must match the verified candidate.'
+    }
+    $stagedExe = $target.Exe
+    $WorkRoot = $target.Root
+    $path = Join-Path $target.Evidence 'Combined.csv'
+    try {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        for ($i = 0; $i -le 30; $i++) {
+            if ($i -gt 0) { Start-Sleep -Seconds 60 }
+            Write-SoakSample $process 'IdleAfterClientExit' ($target.ElapsedSeconds + [int]$clock.Elapsed.TotalSeconds) 200 $path
+        }
+        $rows = Import-Csv -LiteralPath $path
+        $initial = @($rows | Where-Object Phase -eq 'IdleBefore')
+        $after = @($rows | Where-Object Phase -eq 'IdleAfterClientExit')
+        $median = {
+            param($samples, $field)
+            $numbers = @($samples | ForEach-Object { [double]$_.$field } | Sort-Object)
+            $numbers[[int][Math]::Floor($numbers.Count / 2)]
+        }
+        $privateBefore = & $median $initial 'PrivateMB'
+        $privateGrowth = (& $median $after 'PrivateMB') - $privateBefore
+        $gdiGrowth = (& $median $after 'GdiObjects') - (& $median $initial 'GdiObjects')
+        $userGrowth = (& $median $after 'UserObjects') - (& $median $initial 'UserObjects')
+        $cycleCount = @($rows | Where-Object Phase -eq 'Active').Count
+        $clean = Stop-StohsInstance $process
+        $pass = $initial.Count -eq 31 -and $after.Count -eq 31 -and $cycleCount -eq 200 -and
+            $target.LoadSeconds -ge 7200 -and $privateGrowth -le [Math]::Max(32, $privateBefore * 0.15) -and
+            $gdiGrowth -le 5 -and $userGrowth -le 5 -and $clean
+        [ordered]@{ Pass=$pass; BuildCommit=$id.Commit; ExeSha256=$id.ExeSha256; Cycles=$cycleCount;
+            LoadSeconds=$target.LoadSeconds; PrivateBaselineMiB=$privateBefore; PrivateGrowthMiB=$privateGrowth;
+            GdiGrowth=$gdiGrowth; UserGrowth=$userGrowth; CleanExit=$clean } | ConvertTo-Json |
+            Set-Content -LiteralPath (Join-Path $target.Evidence 'full-soak-result.json')
+        if (-not $pass) { throw 'The full Windows soak did not meet the resource and stability criteria.' }
+    } finally {
+        if (-not $process.HasExited -and -not (Stop-StohsInstance $process)) { $process.Kill() }
+    }
+    exit 0
+}
+if ($FullSoak -and (-not $KeepRunningForClientProbe -or -not $Combined -or $CandidateExe)) {
+    throw 'The full soak requires the exact packaged executable and a separate observer.'
 }
 
 $variant = if ($Umdh) { 'allocation-stacks' } else { 'allocation-counters' }
@@ -81,8 +131,22 @@ foreach ($scenario in $scenarios) {
             $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru
             $null = $request.WaitForExit(4000)
         }
-        Write-SoakSample $process 'IdleBefore' 0 0 $data
+        if ($FullSoak) {
+            for ($i = 0; $i -le 30; $i++) {
+                if ($i -gt 0) { Start-Sleep -Seconds 60 }
+                Write-SoakSample $process 'IdleBefore' ([int]$clock.Elapsed.TotalSeconds) 0 $data
+            }
+        } else {
+            Write-SoakSample $process 'IdleBefore' 0 0 $data
+        }
+        $load = [Diagnostics.Stopwatch]::StartNew()
         for ($i = 1; $i -le $cycles; $i++) {
+            if ($FullSoak) {
+                $due = 36 * ($i - 1)
+                while ($load.Elapsed.TotalSeconds -lt $due) {
+                    Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling(1000 * ($due - $load.Elapsed.TotalSeconds))))
+                }
+            }
             if ($scenario -eq 'CaptureWithoutCopy' -or $Combined) {
                 $capture = Invoke-RegionCaptureCycle $process.Id 'ProbeCapture' $false $false
                 if (-not $capture.Closed -or $capture.ClipboardChanged -ne [bool]$Combined -or
@@ -129,7 +193,14 @@ foreach ($scenario in $scenarios) {
                 }
             }
             Write-SoakSample $process 'Active' ([int]$clock.Elapsed.TotalSeconds) $i $data
+            if ($FullSoak -and $i % 20 -eq 0) { Write-Host "Soak completed $i/$cycles cycles" }
         }
+        if ($FullSoak) {
+            while ($load.Elapsed.TotalSeconds -lt 7200) {
+                Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling([Math]::Min(60000, 1000 * (7200 - $load.Elapsed.TotalSeconds)))))
+            }
+        }
+        $load.Stop()
         if ($scenario -eq 'CaptureWithoutCopy' -or $Combined) {
             $cleared = $false
             for ($attempt = 0; $attempt -lt 25 -and -not $cleared; $attempt++) {
@@ -137,6 +208,14 @@ foreach ($scenario in $scenarios) {
                 if (-not $cleared) { Start-Sleep -Milliseconds 100 }
             }
             if (-not $cleared) { throw 'Could not clear recent previews.' }
+        }
+        if ($FullSoak) {
+            Write-SoakSample $process 'BeforeClientExit' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
+            @{ Id=$process.Id; Exe=$stagedExe; Root=$WorkRoot; Evidence=$OutDir;
+                ElapsedSeconds=[int]$clock.Elapsed.TotalSeconds; LoadSeconds=[int]$load.Elapsed.TotalSeconds } |
+                ConvertTo-Json | Set-Content -LiteralPath $KeepRunningForClientProbe
+            $observeClientExit = $true
+            return
         }
         for ($i = 0; $i -le 6; $i++) {
             Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
