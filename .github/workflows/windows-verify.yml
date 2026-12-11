@@ -15,7 +15,7 @@ on:
 
 jobs:
   desktop:
-    if: inputs.draft_tag == 'memory-probe' || inputs.draft_tag == 'mp4-probe' || inputs.draft_tag == 'memory-client-probe'
+    if: inputs.draft_tag == 'memory-probe' || startsWith(inputs.draft_tag, 'mp4-') || inputs.draft_tag == 'memory-client-probe'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,14 +112,19 @@ jobs:
           } finally {
             & $gflags /i Stohs.exe -ust | Out-Null
           }
-      - name: Verify native MP4 output independently of the ready indicator
-        if: inputs.draft_tag == 'mp4-probe'
+      - name: Measure packaged MP4 recording on the disposable desktop
+        if: startsWith(inputs.draft_tag, 'mp4-')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          PROBE_SCENARIO: ${{ inputs.draft_tag }}
         run: |
           New-Item -ItemType Directory -Path package | Out-Null
-          gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
+          $patterns = @('--pattern','build-identity.json','--pattern','Stohs-*-portable-x64.zip')
+          if ($env:PROBE_SCENARIO -eq 'mp4-sequence-probe') {
+            $patterns += @('--pattern','Stohs-*-setup-x64.exe','--pattern','desktop-review.zip')
+          }
+          gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package @patterns
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Remove-Item Env:GH_TOKEN
           $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg-9.1-essentials_build.zip'
@@ -135,14 +140,57 @@ jobs:
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $decoder, $true)
             $env:STOHS_TEST_FFPROBE = $decoder
           } finally { $zip.Dispose() }
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-mp4-probe.ps1 -PackageDir (Resolve-Path package).Path
+          if ($env:PROBE_SCENARIO -eq 'mp4-probe') {
+            powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-mp4-probe.ps1 -PackageDir (Resolve-Path package).Path
+            exit $LASTEXITCODE
+          }
+          $identity = Get-Content -LiteralPath package/build-identity.json -Raw | ConvertFrom-Json
+          $package = Join-Path 'package' $identity.Package
+          if ($identity.Commit -ne 'c8212a089cb278bfd5b4db97d17ee2952d235b54' -or
+              (Get-FileHash -LiteralPath $package).Hash -ne $identity.PackageSha256) { throw 'Wrong baseline package.' }
+          $root = Join-Path $env:RUNNER_TEMP ("Portable Stohs Vi$([char]0x1ec7)t")
+          Expand-Archive -LiteralPath $package -DestinationPath $root
+          $review = [IO.Compression.ZipFile]::OpenRead((Resolve-Path package/desktop-review.zip).Path)
+          try {
+            $entry = $review.GetEntry('package-files.json')
+            if (-not $entry) { throw 'Installer file manifest is unavailable.' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path (Resolve-Path package).Path 'package-files.json'), $true)
+          } finally { $review.Dispose() }
+          rust/scripts/windows-installer-smoke.ps1 -Evidence package -Extracted $root
+          foreach ($name in 'AudioEndpointBuilder', 'Audiosrv') {
+            $service = Get-Service -Name $name
+            if ($service.Status -ne 'Running') {
+              if ($service.StartType -eq 'Disabled') { Set-Service -Name $name -StartupType Manual }
+              Start-Service -Name $name
+            }
+          }
+          $scratch = Join-Path $env:RUNNER_TEMP 'mp4-regression-results'
+          $arguments = @('-Exe', (Join-Path $root 'Stohs.exe'), '-WorkRoot', $root, '-UseExtractedPackage', '-OutDir', $scratch, '-FailOnUiaMissing')
+          if (@(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue).Count -eq 0) {
+            $arguments += '-AllowMissingPlaybackDevice'
+          }
+          $PSNativeCommandUseErrorActionPreference = $false
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @arguments
+          $suiteStatus = $LASTEXITCODE
+          New-Item -ItemType Directory -Path mp4-evidence | Out-Null
+          $summary = Get-Content -LiteralPath (Join-Path $scratch 'summary.json') -Raw | ConvertFrom-Json
+          @{ BuildCommit=$identity.Commit; ExeSha256=$identity.ExeSha256; ExitCode=$suiteStatus; Totals=@($summary.Checks | Group-Object Status | Select-Object Name,Count); Recorder=@($summary.Checks | Where-Object Name -match '^(Mp4|Gif)') } |
+            ConvertTo-Json -Depth 5 | Set-Content -LiteralPath mp4-evidence/sequence.json
+          Get-ChildItem -LiteralPath $scratch -Filter 'Mp4Recording-start-*.txt' -File |
+            ForEach-Object {
+              (Get-Content -LiteralPath $_.FullName -Raw).Replace($env:RUNNER_TEMP,'<runner-temp>') |
+                Set-Content -LiteralPath (Join-Path 'mp4-evidence' $_.Name)
+            }
+          Get-ChildItem -LiteralPath $scratch -Filter 'Mp4Recording-staging.json' -File |
+            Copy-Item -Destination mp4-evidence
+          exit $suiteStatus
       - uses: actions/upload-artifact@v4
         if: always() && (inputs.draft_tag == 'memory-probe' || inputs.draft_tag == 'memory-client-probe')
         with:
           name: synthetic-retention-samples
           path: retention-evidence/
       - uses: actions/upload-artifact@v4
-        if: always() && inputs.draft_tag == 'mp4-probe'
+        if: always() && startsWith(inputs.draft_tag, 'mp4-')
         with:
           name: synthetic-mp4-checks
           path: mp4-evidence/
