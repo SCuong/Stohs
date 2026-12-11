@@ -121,7 +121,9 @@ foreach ($file in $hashes) {
 $inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6'
 $compiler = Get-Item -LiteralPath (Join-Path $inno 'ISCC.exe')
 $innoLicense = (Get-Item -LiteralPath (Join-Path $inno 'license.txt')).FullName
-& $compiler.FullName "/DStohsVersion=$version" "/DPackageDir=$product" "/DInnoLicense=$innoLicense" "/O$evidenceDir" "$repo/rust/installer/Stohs.iss"
+& $compiler.FullName "/DStohsVersion=$version" "/DPackageDir=$product" "/DInnoLicense=$innoLicense" "/O$evidenceDir" "$repo/rust/installer/Stohs.iss" |
+    Tee-Object -Variable compilerOutput
+$innoVersion = if (($compilerOutput -join "`n") -match '(?m)^Compiler engine version: Inno Setup ([0-9.]+)') { $Matches[1] }
 $installer = Get-Item -LiteralPath (Join-Path $evidenceDir "Stohs-$version-setup-x64.exe")
 $package, $installer.FullName, $source | ForEach-Object {
     $asset = Get-FileHash -LiteralPath $_
@@ -153,7 +155,7 @@ $linkerVersion = "$($pe[$optionalHeader + 2]).$($pe[$optionalHeader + 3])"
     Rust = (rustc --version --verbose) -join [Environment]::NewLine
     VisualStudio = (& $vswhere -latest -property installationVersion)
     Version = $version
-    InnoSetup = $compiler.VersionInfo.ProductVersion
+    InnoSetup = $innoVersion
     PELinkerVersion = $linkerVersion
     DumpbinVersion = (Get-Item -LiteralPath $dumpbin).VersionInfo.ProductVersion
     CargoLockSha256 = (Get-FileHash -LiteralPath "$repo/rust/Cargo.lock").Hash
@@ -168,6 +170,5 @@ $linkerVersion = "$($pe[$optionalHeader + 2]).$($pe[$optionalHeader + 3])"
     SourceArchive = Split-Path $source -Leaf
     SourceArchiveSha256 = (Get-FileHash -LiteralPath $source).Hash
     MissingRuntimeNotices = $missing
-    DistributionStatus = 'HOLD'
 } | ConvertTo-Json | Set-Content (Join-Path $evidenceDir 'build-identity.json')
 Copy-Item -LiteralPath $exe.FullName -Destination $evidenceDir

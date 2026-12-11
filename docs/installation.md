@@ -12,8 +12,12 @@ The downloads are built for x64 Windows.
 Compare the SHA-256 hash of the downloaded file with `SHA256SUMS.txt` from the same release.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\Stohs-22.3.0-setup-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\Stohs-0.1.0-setup-x64.exe'
 ```
+
+The installer and `Stohs.exe` are unsigned. Windows may flag them as coming
+from an unknown publisher. Use the official GitHub release and verify its
+SHA-256 before opening the download.
 
 ## Update or remove Stohs
 

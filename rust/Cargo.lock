@@ -1589,7 +1589,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stohs-app"
-version = "22.3.0"
+version = "0.1.0"
 dependencies = [
  "chrono",
  "egui",
@@ -1607,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "stohs-core"
-version = "22.3.0"
+version = "0.1.0"
 dependencies = [
  "bitflags",
  "chrono",
@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "stohs-editor"
-version = "22.3.0"
+version = "0.1.0"
 dependencies = [
  "parley",
  "proptest",
@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "stohs-ui"
-version = "22.3.0"
+version = "0.1.0"
 dependencies = [
  "chrono",
  "egui",
@@ -1655,7 +1655,7 @@ dependencies = [
 
 [[package]]
 name = "stohs-win32"
-version = "22.3.0"
+version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
