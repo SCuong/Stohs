@@ -129,8 +129,9 @@ fn assert_no_clipping_or_overlap<S>(name: &str, harness: &Harness<'_, S>, width:
                 continue;
             }
             let rect = node.rect();
+            let (node_id, _) = ak.locate();
             // SAFETY: egui emits each widget's nonzero high-entropy Id verbatim as its AccessKit id.
-            let widget_id = unsafe { egui::Id::from_high_entropy_bits(ak.id().0) };
+            let widget_id = unsafe { egui::Id::from_high_entropy_bits(node_id.0) };
             let visible = harness
                 .ctx
                 .read_response(widget_id)
