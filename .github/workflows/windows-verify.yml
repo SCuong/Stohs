@@ -30,10 +30,24 @@ jobs:
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Remove-Item Env:GH_TOKEN
-          $tools = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64'
-          $umdh = Join-Path $tools 'umdh.exe'
-          $gflags = Join-Path $tools 'gflags.exe'
-          if (-not (Test-Path $umdh) -or -not (Test-Path $gflags)) { throw 'The Windows runner lacks the SDK heap debugger.' }
+          # Windows 11 SDK UMDH can fail to collect stacks. Extract Microsoft's Windows 10 build.
+          $bootstrapper = Join-Path $env:RUNNER_TEMP 'winsdksetup.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2311805' -OutFile $bootstrapper
+          $signature = Get-AuthenticodeSignature -LiteralPath $bootstrapper
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw 'Could not verify the Windows SDK installer signature.'
+          }
+          $layout = Join-Path $env:RUNNER_TEMP 'stohs-sdk-layout'
+          $setup = Start-Process -FilePath $bootstrapper -ArgumentList '/q','/norestart','/features','OptionId.WindowsDesktopDebuggers','/layout',('"' + $layout + '"') -WindowStyle Hidden -PassThru -Wait
+          if ($setup.ExitCode) { throw "Windows 10 SDK debugger download returned $($setup.ExitCode)." }
+          $installer = Get-ChildItem -LiteralPath $layout -Recurse -Filter '*Debuggers And Tools-x64*.msi' | Select-Object -First 1
+          if (-not $installer) { throw 'The Windows 10 SDK layout lacks the x64 debugger MSI.' }
+          $toolRoot = Join-Path $env:RUNNER_TEMP 'stohs-sdk-debugger'
+          $extract = Start-Process msiexec.exe -ArgumentList '/a',('"' + $installer.FullName + '"'),'/qn',('/norestart'),('TARGETDIR="' + $toolRoot + '"') -WindowStyle Hidden -PassThru -Wait
+          if ($extract.ExitCode) { throw "Windows 10 SDK debugger extraction returned $($extract.ExitCode)." }
+          $umdh = (Get-ChildItem -LiteralPath $toolRoot -Recurse -Filter 'umdh.exe' | Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1).FullName
+          if (-not $umdh) { throw 'The x64 SDK debugger extraction lacks UMDH.' }
+          $gflags = Join-Path (Split-Path $umdh -Parent) 'gflags.exe'
           & $gflags /i Stohs.exe +ust | Out-Null
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           try {

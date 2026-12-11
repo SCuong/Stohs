@@ -67,8 +67,12 @@ foreach ($scenario in $scenarios) {
     try {
         if ($Umdh) {
             $heapBefore = Join-Path $WorkRoot 'heap-before.txt'
-            & $Umdh "-p:$($process.Id)" "-f:$heapBefore" *> $null
-            if ($LASTEXITCODE -or -not (Select-String -LiteralPath $heapBefore -Pattern 'BackTrace[0-9a-fA-F]+' -Quiet)) {
+            $umdhError = Join-Path $WorkRoot 'umdh-error.txt'
+            $umdhOutput = Join-Path $WorkRoot 'umdh-output.txt'
+            $start = Start-Process -FilePath $Umdh -ArgumentList "-p:$($process.Id)",('"-f:' + $heapBefore + '"') `
+                -RedirectStandardError $umdhError -RedirectStandardOutput $umdhOutput -WindowStyle Hidden -PassThru -Wait
+            if ($start.ExitCode -or -not (Test-Path -LiteralPath $heapBefore) -or
+                -not (Select-String -LiteralPath $heapBefore -Pattern 'BackTrace[0-9a-fA-F]+' -Quiet)) {
                 throw 'UMDH did not capture allocation stacks on this Windows image.'
             }
         }
@@ -139,11 +143,13 @@ foreach ($scenario in $scenarios) {
         }
         if ($Umdh) {
             $heapAfter = Join-Path $WorkRoot 'heap-after.txt'
-            & $Umdh "-p:$($process.Id)" "-f:$heapAfter" *> $null
-            if ($LASTEXITCODE) { throw 'UMDH did not capture the final snapshot.' }
+            $finish = Start-Process -FilePath $Umdh -ArgumentList "-p:$($process.Id)",('"-f:' + $heapAfter + '"') `
+                -RedirectStandardError $umdhError -RedirectStandardOutput $umdhOutput -WindowStyle Hidden -PassThru -Wait
+            if ($finish.ExitCode -or -not (Test-Path -LiteralPath $heapAfter)) { throw 'UMDH did not capture the final snapshot.' }
             $comparison = Join-Path $WorkRoot 'heap-comparison.txt'
-            & $Umdh -d -v $heapBefore $heapAfter > $comparison 2>$null
-            if ($LASTEXITCODE) { throw 'UMDH could not compare the snapshots.' }
+            $diff = Start-Process -FilePath $Umdh -ArgumentList '-d','-v',('"' + $heapBefore + '"'),('"' + $heapAfter + '"') `
+                -RedirectStandardError $umdhError -RedirectStandardOutput $comparison -WindowStyle Hidden -PassThru -Wait
+            if ($diff.ExitCode) { throw 'UMDH could not compare the snapshots.' }
             $groups = (Get-Content -LiteralPath $comparison -Raw) -split '(?m)(?=^\s*\+\s*\d+\s+\()'
             $summary = foreach ($group in $groups) {
                 if ($group -notmatch '^\s*\+\s*(\d+)\s+\(') { continue }
