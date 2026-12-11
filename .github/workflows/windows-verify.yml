@@ -15,7 +15,7 @@ on:
 
 jobs:
   desktop:
-    if: inputs.draft_tag == 'memory-probe' || startsWith(inputs.draft_tag, 'mp4-') || inputs.draft_tag == 'memory-client-probe'
+    if: startsWith(inputs.draft_tag, 'memory-') || startsWith(inputs.draft_tag, 'mp4-')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,6 +75,17 @@ jobs:
           } finally {
             Start-Process -FilePath $target.Exe -WorkingDirectory $target.Root -ArgumentList '-ExitStohs' -WindowStyle Hidden -Wait
           }
+      - name: Measure Windows memory after collecting the verification client's closed-window references
+        if: inputs.draft_tag == 'memory-collect-probe'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path package | Out-Null
+          gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:GH_TOKEN
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -Combined -CollectAutomationReferences
       - name: Compare retained native heap allocation stacks
         if: inputs.draft_tag == 'memory-probe'
         shell: pwsh
@@ -185,7 +196,7 @@ jobs:
             Copy-Item -Destination mp4-evidence
           exit $suiteStatus
       - uses: actions/upload-artifact@v4
-        if: always() && (inputs.draft_tag == 'memory-probe' || inputs.draft_tag == 'memory-client-probe')
+        if: always() && startsWith(inputs.draft_tag, 'memory-')
         with:
           name: synthetic-retention-samples
           path: retention-evidence/

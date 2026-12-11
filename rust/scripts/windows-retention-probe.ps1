@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [string]$Umdh, [string]$KeepRunningForClientProbe)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [string]$Umdh, [string]$KeepRunningForClientProbe, [switch]$CollectAutomationReferences)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -141,6 +141,17 @@ foreach ($scenario in $scenarios) {
         for ($i = 0; $i -le 6; $i++) {
             Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
             if ($i -lt 6) { Start-Sleep -Seconds 10 }
+        }
+        if ($CollectAutomationReferences) {
+            $editor = $null
+            $copy = $null
+            [GC]::Collect()
+            [GC]::WaitForPendingFinalizers()
+            [GC]::Collect()
+            for ($i = 0; $i -le 6; $i++) {
+                Write-SoakSample $process 'AfterClientCollection' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
+                if ($i -lt 6) { Start-Sleep -Seconds 10 }
+            }
         }
         if ($Umdh) {
             $heapAfter = Join-Path $WorkRoot 'heap-after.txt'
