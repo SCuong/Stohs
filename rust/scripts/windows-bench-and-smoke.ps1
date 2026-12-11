@@ -157,9 +157,7 @@ public static class StohsVerifyNative {
             using (var g = Graphics.FromImage(bmp)) {
                 IntPtr hdc = g.GetHdc();
                 try {
-                    if (!PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT)) {
-                        PrintWindow(hwnd, hdc, 0);
-                    }
+                    if (!PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT) && !PrintWindow(hwnd, hdc, 0)) return false;
                 } finally {
                     g.ReleaseHdc(hdc);
                 }
@@ -3536,7 +3534,7 @@ function Test-GalleryCombine([switch]$Configured, [switch]$Multiple) {
                 }
                 Add-Check "${prefix}$direction" $(if ($validSize -and $pixels) { 'PASS' } else { 'FAIL' }) "Size=$($joined.Width)x$($joined.Height), OrderedSourcePixels=$pixels"
                 $imageName = if ($Configured) { "gallery-combine-legacy-$direction.png" } else { "gallery-combine-$direction.png" }
-                $joined.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [Drawing.Imaging.ImageFormat]::Png)
+                $joined.Save((Join-Path $OutDir $imageName), [Drawing.Imaging.ImageFormat]::Png)
             } finally { $joined.Dispose() }
         }
         $matches = @(foreach ($path in $originals.Keys) { if ((Get-FileHash -LiteralPath $path).Hash -eq $originals[$path]) { $path } }).Count
@@ -3958,7 +3956,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
                         $status = if ($passed) { 'PASS' } else { 'FAIL' }
                         $detail = "CapturedSize=$($image.Width)x$($image.Height), ExpectedHeight=$expectedHeight, OrderedRows=$matchedRows"
                         $imageName = if ($sticky) { 'scrolling-sticky-edges.png' } else { 'scrolling-fixture.png' }
-                        $image.Save((Join-Path $OutDir 'legacy-effect-preset.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+                        $image.Save((Join-Path $OutDir $imageName), [System.Drawing.Imaging.ImageFormat]::Png)
                     } finally { $image.Dispose() }
                 }
             } else {
@@ -4307,7 +4305,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     }
     if ($RunSoak) {
         try {
-            if ($checks | Where-Object Status -ne 'PASS') {
+            if ($checks | Where-Object { $_.Status -ne 'PASS' -and !($_.Name -eq 'Mp4LoopbackAudio' -and $_.Status -eq 'BLOCKED') }) {
                 Add-Check 'DesktopSoak200Cycles' 'BLOCKED' 'A required functional verification check is still open'
             } else {
                 Test-DesktopSoak

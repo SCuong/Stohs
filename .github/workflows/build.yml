@@ -16,6 +16,10 @@ on:
         type: boolean
         default: false
 
+      draft_tag:
+        description: 'Optional private draft for review evidence or verified release assets'
+        type: string
+
 permissions:
   contents: read
 
@@ -62,151 +66,18 @@ jobs:
         run: cargo test --workspace --locked
 
   windows-verify:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    if: ${{ !inputs.draft_tag }}
+    uses: ./.github/workflows/windows-verify.yml
+    with:
+      soak: ${{ inputs.soak == true }}
+      rebuild_source: ${{ inputs.rebuild_source == true }}
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - name: Cache Cargo dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            rust/target/
-          key: ${{ runner.os }}-cargo-win-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-win-
-
-      - name: Format check (Windows)
-        working-directory: rust
-        run: cargo fmt --all -- --check
-
-      - name: Clippy (Windows full features incl. sqlite)
-        working-directory: rust
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: Run Windows unit/UI tests
-        working-directory: rust
-        run: cargo test --workspace --locked
-
-      - name: Build Release Stohs.exe
-        working-directory: rust
-        run: cargo build --release --locked -p stohs-app
-
-      - name: Stage Windows installer, portable package, and corresponding source
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP ("Portable Stohs Vi$([char]0x1ec7)t")
-          rust/scripts/stage-windows-verification.ps1 -Evidence artifacts/tests/rust-windows-verify -Extracted $root
-          "STOHS_TEST_PACKAGE=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Verify per-user Windows installation and uninstall
-        shell: pwsh
-        run: rust/scripts/windows-installer-smoke.ps1 -Evidence artifacts/tests/rust-windows-verify -Extracted $env:STOHS_TEST_PACKAGE
-
-      - name: Prepare MP4 verification decoder
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg-9.1-essentials_build.zip'
-          $url = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
-          Invoke-WebRequest -Uri $url -OutFile $archive
-          $expected = 'B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD'
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
-            throw 'The verification decoder archive hash changed'
-          }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = [IO.Compression.ZipFile]::OpenRead($archive)
-          try {
-            $decoder = Join-Path $env:RUNNER_TEMP 'stohs-ffprobe.exe'
-            $entry = $zip.GetEntry('ffmpeg-9.1-essentials_build/bin/ffprobe.exe')
-            if (-not $entry) { throw 'The verification decoder is missing' }
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $decoder, $true)
-            "STOHS_TEST_FFPROBE=$decoder" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          } finally { $zip.Dispose() }
-
-      - name: Run Rust Windows UIA, Capture, Copy Matrix & Benchmark Harness (STA)
-        shell: pwsh
-        run: |
-          $inputArgs = if ($env:STOHS_TEST_PACKAGE) {
-            @('-Exe', (Join-Path $env:STOHS_TEST_PACKAGE 'Stohs.exe'), '-WorkRoot', $env:STOHS_TEST_PACKAGE, '-UseExtractedPackage')
-          } else {
-            @('-Exe', 'rust/target/release/Stohs.exe')
-          }
-          if ($env:STOHS_TEST_PACKAGE -and '${{ inputs.soak }}' -eq 'true') { $inputArgs += '-RunSoak' }
-          powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @inputArgs -OutDir artifacts/tests/rust-windows-verify -FailOnUiaMissing
-
-      - name: Replay the packaged Windows source build in an isolated Cargo home
-        if: always() && inputs.rebuild_source
-        shell: pwsh
-        run: |
-          $evidence = (Resolve-Path 'artifacts/tests/rust-windows-verify').Path
-          $identity = Get-Content -LiteralPath (Join-Path $evidence 'build-identity.json') -Raw | ConvertFrom-Json
-          $source = Join-Path $evidence $identity.SourceArchive
-          if ($identity.Commit -ne $env:GITHUB_SHA -or (Get-FileHash -LiteralPath $source).Hash -ne $identity.SourceArchiveSha256) {
-            throw 'The corresponding source does not match the recorded package'
-          }
-          $root = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'sr')).FullName
-          $env:CARGO_HOME = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'sc')).FullName
-          $env:CARGO_NET_OFFLINE = 'true'
-          tar.exe -xf $source -C $root
-          if ($LASTEXITCODE -ne 0) { throw 'The source archive could not be extracted' }
-          Push-Location (Join-Path $root 'rust')
-          try {
-            cargo build --release --locked --offline -p stohs-app
-            if ($LASTEXITCODE -ne 0) { throw 'The source package did not build with an empty Cargo home' }
-            $rebuilt = Get-Item 'target/release/Stohs.exe'
-            $hash = (Get-FileHash -LiteralPath $rebuilt.FullName).Hash
-            $check = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'source-launch')).FullName
-            Copy-Item -LiteralPath $rebuilt.FullName -Destination $check
-            New-Item -ItemType File -Path (Join-Path $check 'Portable') | Out-Null
-            $checkExe = Join-Path $check 'Stohs.exe'
-            $application = Start-Process -FilePath $checkExe -WorkingDirectory $check -ArgumentList '-NoHotkeys' -PassThru
-            $opened = $false
-            $cleanExit = $false
-            try {
-              for ($attempt = 0; $attempt -lt 120 -and -not $application.HasExited -and -not $opened; $attempt++) {
-                $application.Refresh()
-                $opened = $application.MainWindowHandle -ne [IntPtr]::Zero -and $application.MainWindowTitle -eq "Stohs $($identity.Version)"
-                if (-not $opened) { Start-Sleep -Milliseconds 100 }
-              }
-            } finally {
-              if (-not $application.HasExited) {
-                $request = Start-Process -FilePath $checkExe -WorkingDirectory $check -ArgumentList '-ExitStohs' -PassThru
-                $null = $request.WaitForExit(4000)
-                $cleanExit = $application.WaitForExit(6000) -and $application.ExitCode -eq 0
-                if (-not $application.HasExited) { $application.Kill() }
-              }
-            }
-            [ordered]@{
-              Commit = $identity.Commit
-              SourceArchiveSha256 = $identity.SourceArchiveSha256
-              StagedExeSha256 = $identity.ExeSha256
-              StagedExeBytes = $identity.ExeBytes
-              RebuiltExeSha256 = $hash
-              RebuiltExeBytes = $rebuilt.Length
-              ByteIdentical = $hash -eq $identity.ExeSha256
-              Rust = (rustc --version --verbose) -join [Environment]::NewLine
-              OfflineBuild = 'PASS'
-              RebuiltExecutableWindowOpened = $opened
-              RebuiltExecutableExitedCleanly = $cleanExit
-            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'source-rebuild.json')
-            if (-not ($opened -and $cleanExit)) { throw 'The rebuilt executable failed the portable launch or clean exit check' }
-          } finally {
-            Pop-Location
-          }
-
-      - name: Upload verification artifacts
-        if: always() && github.event.repository.private
-        uses: actions/upload-artifact@v4
-        with:
-          name: rust-windows-verification
-          path: artifacts/tests/rust-windows-verify
-          if-no-files-found: warn
+  windows-draft:
+    if: github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.draft_tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-verify.yml
+    with:
+      soak: ${{ inputs.soak == true }}
+      rebuild_source: ${{ inputs.rebuild_source == true }}
+      draft_tag: ${{ inputs.draft_tag }}
