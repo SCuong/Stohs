@@ -63,7 +63,9 @@ if ($UseExtractedPackage) {
     New-Item -ItemType File -Force -Path (Join-Path $WorkRoot 'Portable') | Out-Null
 }
 
-$exeBytes = (Get-Item $stagedExe).Length
+$executable = Get-Item -LiteralPath $stagedExe
+$exeBytes = $executable.Length
+$mainTitle = "Stohs $($executable.VersionInfo.ProductVersion)"
 $exeMiB = [Math]::Round($exeBytes / 1MB, 2)
 Write-Host ("Staged portable Stohs.exe: {0} bytes ({1} MiB) at {2}" -f $exeBytes, $exeMiB, $WorkRoot)
 
@@ -516,7 +518,7 @@ function Launch-StohsAndWaitReady([string[]]$ExtraArgs) {
     } else {
         $p = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -PassThru
     }
-    $win = Find-WindowByPidAndTitle -TargetPid $p.Id -TitleSubstring 'Stohs' -TimeoutMs 15000
+    $win = Find-WindowByPidAndTitle -TargetPid $p.Id -TitleSubstring $mainTitle -TimeoutMs 15000
     if ($null -eq $win) {
         throw "Timed out waiting for Stohs main window after 15000 ms."
     }
@@ -2002,9 +2004,15 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                     $emboss = $embossed.GetPixel(6,10).R -eq 128 -and $embossed.GetPixel(12,10).R -eq 255
                     $embossed.Save((Join-Path $OutDir 'photo-emboss-masked.png'))
                 } finally { $embossed.Dispose() }
-                if (-not (Click-OwnedUiaControl $editor 'Selection') -or -not (Click-OwnedUiaControl $editor 'Single row selection') -or
-                    -not (Click-OwnedUiaControl $editor 'Image canvas') -or -not (Invoke-UiaByName $editor 'Save')) {
-                    throw 'Single row selection or Save control was unavailable'
+                if (-not (Click-OwnedUiaControl $editor 'Selection') -or -not (Click-OwnedUiaControl $editor 'Single row selection')) {
+                    throw 'Single row selection control was unavailable'
+                }
+                # The selection menu and canvas are processed on different egui frames.
+                Start-Sleep -Milliseconds 150
+                if (-not (Click-OwnedUiaControl $editor 'Image canvas')) { throw 'Image canvas was unavailable' }
+                Start-Sleep -Milliseconds 150
+                if (-not (Invoke-UiaByName $editor 'Save')) {
+                    throw 'Save control was unavailable'
                 }
                 $prior = (Get-FileHash (Join-Path $OutDir "$tag-after.sxpe")).Hash
                 for ($i=0; $i -lt 35 -and (Get-FileHash $project).Hash -eq $prior; $i++) { Start-Sleep -Milliseconds 100 }
@@ -2026,7 +2034,7 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                     } finally { $mask.Dispose(); $stream.Dispose() }
                 } finally { $archive.Dispose() }
                 Add-Check 'PhotoSingleRowAndEmboss' $(if ($emboss -and $row) {'PASS'} else {'FAIL'}) `
-                    "EmbossRespectsSelection=$emboss, SavedSingleRow=$row"
+                    "EmbossRespectsSelection=$emboss, SavedSingleRow=$row, SelectedPixels=$selected"
             } catch {
                 Dump-UiaDescendants $editor (Join-Path $OutDir 'photo-row-emboss-controls.txt')
                 Add-Check 'PhotoSingleRowAndEmboss' 'FAIL' $_.Exception.Message
@@ -2143,7 +2151,7 @@ function Test-LegacyEffectPreset {
         } finally { if ($result) { $result.Dispose() } }
         $activate = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-OpenMainWindow' -PassThru
         $null = $activate.WaitForExit(3000)
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 5000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 5000
         if (-not $main) { throw 'Effect settings could not open the main window' }
         $missedControl = ''
         foreach ($control in @('Task settings', 'Image effects', 'Selected preset', 'Unselected', 'Done')) {
@@ -2754,7 +2762,7 @@ function Test-ImageEditorHotkey {
         Set-Content -LiteralPath (Join-Path $profile 'HotkeysConfig.json') -Encoding Ascii
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -PassThru
     try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
         if (-not $main) { throw 'The editor shortcut fixture did not launch' }
         [StohsVerifyNative]::SetForegroundWindow([IntPtr]$main.Current.NativeWindowHandle) | Out-Null
         [StohsVerifyNative]::SendShortcut(0x77, $true, $false, $true)
@@ -2935,7 +2943,7 @@ function Test-SettingsSaveRetry {
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     $held = $null
     try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
         if (-not $main) { throw 'Settings retry fixture main window did not open' }
         $held = [IO.File]::Open($config, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
         $original = Get-Content -LiteralPath $config -Raw
@@ -2990,7 +2998,7 @@ function Test-AfterCaptureOverrideRestart {
         Set-Content -LiteralPath $hotkeyConfig -Encoding ASCII
     $openPrompt = {
         param($Process)
-        if (-not (Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000)) {
+        if (-not (Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring $mainTitle -TimeoutMs 10000)) {
             throw 'The portable profile did not open'
         }
         [StohsVerifyNative]::SendShortcut([byte]0x77, $true, $false, $true)
@@ -3049,7 +3057,7 @@ function Test-SelectedWindowCapture {
     $fixture = [StohsVerifyViewport]::Launch($false)
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
         if (-not $main -or -not (Click-OwnedUiaControl $main 'Window')) { throw 'Could not open the window chooser' }
         $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
         if ([StohsVerifyNative]::GetForegroundWindow() -ne $mainHandle) { throw 'Stohs was not foreground before selecting the fixture' }
@@ -3100,7 +3108,7 @@ function Test-ClipboardBusy {
         Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
         if (-not $main) { throw 'Busy clipboard fixture main window did not open' }
         $sentinel = Set-SentinelClipboard 23 17
         if (-not [StohsVerifyNative]::OpenClipboard([IntPtr]::Zero)) {
@@ -3181,7 +3189,7 @@ function Test-ClipboardPin {
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     $fixture = $null
     try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
         if (-not $main) { throw 'Clipboard tools main window did not open' }
         $image = [Drawing.Bitmap]::new(64, 48)
         $stream = [IO.MemoryStream]::new()
@@ -3354,7 +3362,7 @@ function Test-ScreenColorPicker {
             ($config + '}}') | Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding ASCII
             $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
             try {
-                $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+                $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
                 if (-not $main) { throw 'Picker main window did not open' }
                 [StohsVerifyNative]::SetForegroundWindow($fixture.ViewportHwnd) | Out-Null
                 if (-not (Wait-ViewportBackground $fixture)) { throw 'Picker fixture was not visible' }
@@ -3428,7 +3436,7 @@ function Test-GalleryCombine([switch]$Configured, [switch]$Multiple) {
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     $fixture = [StohsVerifyViewport]::Launch($false)
     try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
         if (-not $main) { throw 'The gallery fixture main window did not appear' }
         $r = $fixture.Viewport
         $folder = Join-Path $profile 'Screenshots'
@@ -3587,7 +3595,7 @@ function Test-TrayExplorerRecovery {
         Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
     $process = Start-Process -FilePath $exe -WorkingDirectory $stage -ArgumentList '-NoHotkeys' -PassThru
     try {
-        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+        $main = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
         if (-not $main) { throw 'Tray fixture main window did not open' }
         $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
         $ctrl = [StohsVerifyNative]::FindProcessWindow([uint32]$process.Id, 'StohsController')
@@ -4008,7 +4016,7 @@ function Test-CaptureViewport([ValidateSet('ScrollingCapture', 'ScrollingStickyE
 function Test-RecordingDeviceSettings($Process, [string]$Exe, [string]$Stage, [string]$Profile) {
     $activate = Start-Process -FilePath $Exe -WorkingDirectory $Stage -ArgumentList '-OpenMainWindow' -PassThru
     $null = $activate.WaitForExit(3500)
-    $main = Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring 'Stohs 22.' -TimeoutMs 10000
+    $main = Find-WindowByPidAndTitle -TargetPid $Process.Id -TitleSubstring $mainTitle -TimeoutMs 10000
     if (-not $main) { throw 'Recorder settings main window did not open' }
     $ready = $false
     for ($attempt = 0; $attempt -lt 30 -and -not $ready; $attempt++) {
@@ -4318,11 +4326,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
     }
     if ($RunSoak) {
         try {
-            if ($checks | Where-Object { $_.Status -ne 'PASS' -and !($_.Name -eq 'Mp4LoopbackAudio' -and $_.Status -eq 'BLOCKED') }) {
-                Add-Check 'DesktopSoak200Cycles' 'BLOCKED' 'A required functional verification check is still open'
-            } else {
-                Test-DesktopSoak
-            }
+            Test-DesktopSoak
         } catch {
             Add-Check 'DesktopSoak200Cycles' 'FAIL' $_.Exception.Message
         }
