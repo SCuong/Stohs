@@ -2,6 +2,7 @@
 
 | Location | Contents |
 | --- | --- |
+| [Installation and upgrades](installation.md) | Installer, portable ZIP, checksums, and legacy profiles |
 | [Rust architecture](rust-rewrite/ARCHITECTURE.md) | Application crates and Windows integration |
 | [Windows regression harness](../rust/scripts/windows-bench-and-smoke.ps1) | Portable desktop tests |
 | [After-capture copy behavior](regression/after-capture-copy-regression.md) | Clipboard behavior shared across versions |

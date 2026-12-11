@@ -1127,6 +1127,7 @@ impl EguiD3D11Window {
         let ctx = Context::default();
         let font_fallback = language_font_fallback(options.language);
         install_windows_system_fonts(&ctx, font_fallback);
+        ctx.add_font_provider(Arc::new(clipboard_icon_font));
         ctx.enable_accesskit();
         init_ctx(&ctx);
 
@@ -1930,6 +1931,20 @@ fn add_windows_font(defs: &mut FontDefinitions, file: &str, families: &[FontFami
                 .push(file.to_owned());
         }
     }
+}
+
+fn clipboard_icon_font(request: &egui::epaint::text::FallbackRequest<'_>) -> Option<egui::FontInsert> {
+    // egui's color picker requests this glyph. Load the system emoji font only when needed.
+    if !request.cluster.starts_with('\u{1f4cb}') {
+        return None;
+    }
+    let name = "seguiemj.ttf";
+    let bytes = std::fs::read(windows_font_path(name)).ok()?;
+    Some(egui::FontInsert {
+        name: name.to_owned(),
+        data: FontData::from_owned(bytes),
+        families: Vec::new(),
+    })
 }
 
 fn install_windows_system_fonts(ctx: &Context, fallback: Option<&str>) {

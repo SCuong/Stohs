@@ -46,6 +46,7 @@ fn color_picker_copies_the_screen_sample_at_compact_width() {
     view.set_picked_color([29, 37, 51]);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(375.0, 560.0))
+        .allow_missing_glyphs()
         .build_ui_state(|ui, view| view.render(ui), view);
     harness.run();
     harness.get_by_label("Copy hex").click();
@@ -245,6 +246,8 @@ fn after_capture_view_preserves_inheritance_override_and_copy_button() {
     harness.run();
 
     // Unchecking Copy image to clipboard marks an explicit override
+    harness.get_by_label("Copy image to clipboard").scroll_to_me();
+    harness.run();
     harness.get_by_label("Copy image to clipboard").click();
     harness.run();
     harness.get_by_label("Continue").click();
@@ -352,7 +355,7 @@ fn after_capture_photo_editor_can_use_the_original_image() {
 fn large_editor_and_after_capture_previews_keep_the_original_image() {
     fn check_texture(render: impl FnMut(&mut egui::Ui)) {
         let ctx = egui::Context::default();
-        let output = ctx.run_ui(
+        let mut output = ctx.run_ui(
             egui::RawInput {
                 max_texture_side: Some(8192),
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -363,14 +366,14 @@ fn large_editor_and_after_capture_previews_keep_the_original_image() {
             },
             render,
         );
-        assert!(
-            output
-                .textures_delta
-                .set
-                .values()
-                .flatten()
-                .any(|delta| delta.image.resolution() == [8192, 58])
-        );
+        let bounded = output
+            .textures_delta
+            .set
+            .values()
+            .flatten()
+            .any(|delta| delta.image.resolution() == [8192, 58]);
+        output.textures_delta.clear();
+        assert!(bounded);
     }
 
     let mut image = RgbaImage::new(9000, 64).expect("valid wide capture");
@@ -576,6 +579,24 @@ fn settings_hotkeys_history_and_about_render_at_compact_size() {
 #[test]
 fn vietnamese_hotkey_options_keep_the_windows_key_and_save_overrides() {
     let mut harness = build_main_harness(false);
+    let font = if cfg!(windows) {
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("Windows directory"))
+            .join("Fonts/segoeui.ttf")
+    } else {
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into()
+    };
+    let mut fonts = egui::FontDefinitions::default();
+    let name = "Vietnamese test fallback".to_owned();
+    fonts.font_data.insert(
+        name.clone(),
+        egui::FontData::from_owned(std::fs::read(font).expect("installed Vietnamese font")).into(),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .push(name);
+    harness.ctx.set_fonts(fonts);
     let view = harness.state_mut();
     view.config.language = SupportedLanguage::Vietnamese;
     view.active_dialog = MainWindowDialog::HotkeySettings;
