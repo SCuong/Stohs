@@ -1991,13 +1991,14 @@ fn installed_language_fonts_cover_names_and_ui_text() -> Result<(), &'static str
             continue;
         }
         install_windows_system_fonts(&ctx, Some(fallback));
-        let _ = ctx.run_ui(RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
             let font = egui::TextStyle::Body.resolve(ui.style());
             assert!(
                 ui.fonts_mut(|fonts| fonts.has_glyphs(&font, sample)),
                 "{fallback} cannot render {sample}"
             );
         });
+        output.textures_delta.clear();
     }
     Ok(())
 }

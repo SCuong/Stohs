@@ -27,8 +27,9 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache Cargo dependencies
-        uses: actions/cache@v4
+      - name: Restore Windows build cache
+        id: cargo-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/bin/
@@ -55,6 +56,18 @@ jobs:
       - name: Build Release Stohs.exe
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
+
+      - name: Save Windows build cache
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
       - name: Stage Windows installer, portable package, and corresponding source
         shell: pwsh
@@ -207,7 +220,7 @@ jobs:
             }
             if ($review) {
               $reviewFiles = @(Get-ChildItem -File | Where-Object {
-                $_.Extension -eq '.png' -or $_.Name -in @('summary.json', 'benchmarks.csv', 'source-rebuild.json', 'package-files.json', 'windows-release-feature-tree.txt', 'notices-needing-review.txt', 'native-imports.txt', 'soak-samples.csv', 'scrolling-error.txt', 'install-clean.log', 'install-in-place.log', 'upgrade-running.log', 'uninstall-running.log', 'uninstall.log')
+                $_.Extension -eq '.png' -or $_.Name -in @('summary.json', 'benchmarks.csv', 'source-rebuild.json', 'package-files.json', 'windows-release-feature-tree.txt', 'notices-needing-review.txt', 'native-imports.txt', 'desktop-soak.csv', 'scrolling-error.txt', 'install-clean.log', 'install-in-place.log', 'upgrade-running.log', 'uninstall-running.log', 'uninstall.log')
               })
               if ($reviewFiles.Count) {
                 Compress-Archive -LiteralPath $reviewFiles.FullName -DestinationPath 'desktop-review.zip'
