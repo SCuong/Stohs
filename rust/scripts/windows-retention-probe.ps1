@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -27,7 +27,8 @@ foreach ($name in $names) {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 
-$OutDir = (New-Item -ItemType Directory -Force 'retention-evidence').FullName
+$variant = if ($CandidateExe) { 'experiment' } else { 'baseline' }
+$OutDir = (New-Item -ItemType Directory -Force "retention-evidence/$variant").FullName
 $expectedExeHash = $id.ExeSha256
 if ($CandidateExe) {
     $CandidateExe = (Resolve-Path -LiteralPath $CandidateExe).Path
@@ -35,16 +36,24 @@ if ($CandidateExe) {
 }
 [ordered]@{ SourceCommit = $env:GITHUB_SHA; ExeSha256 = $expectedExeHash } | ConvertTo-Json |
     Set-Content -LiteralPath (Join-Path $OutDir 'identity.json')
-foreach ($scenario in 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly') {
-    $WorkRoot = Join-Path $env:RUNNER_TEMP $scenario
+$scenarios = if ($Combined) { 'Combined' } else { 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly' }
+$cycles = if ($Combined) { 200 } else { 60 }
+foreach ($scenario in $scenarios) {
+    $WorkRoot = Join-Path $env:RUNNER_TEMP "$variant-$scenario"
     Expand-Archive -LiteralPath $package -DestinationPath $WorkRoot
     $stagedExe = Join-Path $WorkRoot 'Stohs.exe'
     if ($CandidateExe) { Copy-Item -LiteralPath $CandidateExe -Destination $stagedExe }
     if ((Get-FileHash -LiteralPath $stagedExe).Hash -ne $expectedExeHash) { throw 'Wrong executable.' }
     $mainTitle = 'Stohs ' + $id.Version
     $profile = (New-Item -ItemType Directory (Join-Path $WorkRoot 'Stohs-Rust')).FullName
-    '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"None","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false,"PlaySoundAfterAction":false}}}' |
-        Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
+    $settings = @{ Language = 'English'; DefaultTaskSettings = @{ AfterCaptureJob = 'None'; GeneralSettings = @{
+        ShowToastNotificationAfterTaskCompleted = $false; PlaySoundAfterAction = $false
+    } } }
+    if ($Combined) {
+        $settings.DefaultTaskSettings.AfterCaptureJob = 'CopyImageToClipboard'
+        $settings.DefaultTaskSettings.GeneralSettings.ShowToastNotificationAfterTaskCompleted = $true
+    }
+    $settings | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
     $fixture = Join-Path $WorkRoot 'synthetic.png'
     $bitmap = [Drawing.Bitmap]::new(64,48)
     try { $bitmap.Save($fixture,[Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
@@ -54,13 +63,15 @@ foreach ($scenario in 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly',
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
         Write-SoakSample $process 'IdleBefore' 0 0 $data
-        for ($i = 1; $i -le 60; $i++) {
-            if ($scenario -eq 'CaptureWithoutCopy') {
+        for ($i = 1; $i -le $cycles; $i++) {
+            if ($scenario -eq 'CaptureWithoutCopy' -or $Combined) {
                 $capture = Invoke-RegionCaptureCycle $process.Id 'ProbeCapture' $false $false
-                if (-not $capture.Closed -or $capture.ClipboardChanged) { throw 'The probe capture did not finish without copying.' }
+                if (-not $capture.Closed -or $capture.ClipboardChanged -ne [bool]$Combined -or
+                    ($Combined -and $capture.ImgSize -ne '301x201')) { throw 'The probe capture did not finish as configured.' }
                 $cancel = Invoke-RegionCaptureCycle $process.Id 'ProbeCancel' $false $true
                 if (-not $cancel.Closed -or $cancel.ClipboardChanged) { throw 'The probe cancellation did not finish.' }
-            } else {
+            }
+            if ($scenario -ne 'CaptureWithoutCopy') {
                 $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-ImageEditor',('"' + $fixture + '"') -PassThru
                 $null = $request.WaitForExit(4000)
                 $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 8000
@@ -74,9 +85,14 @@ foreach ($scenario in 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly',
                     if (-not $copy) { Start-Sleep -Milliseconds 50 }
                 }
                 if (-not $copy) { throw 'The editor did not render the toolbar.' }
-                if ($scenario -eq 'EditorEditOnly') {
+                if ($scenario -eq 'EditorEditOnly' -or $Combined) {
                     if (-not (Click-OwnedUiaControl $editor 'Beautify')) { throw 'Beautify is unavailable.' }
-                    Start-Sleep -Milliseconds 120
+                    if ($Combined) {
+                        $edited = Read-EditorClipboardImage $editor
+                        try {
+                            if ($edited.Width -ne 144 -or $edited.Height -ne 128) { throw 'The edited image had the wrong size.' }
+                        } finally { $edited.Dispose() }
+                    } else { Start-Sleep -Milliseconds 120 }
                     Undo-EditorEditAndClose $editor
                 } else {
                     if ($scenario -eq 'EditorCopyOnly') {
@@ -95,9 +111,10 @@ foreach ($scenario in 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly',
             }
             Write-SoakSample $process 'Active' ([int]$clock.Elapsed.TotalSeconds) $i $data
         }
-        if ($scenario -eq 'CaptureWithoutCopy' -and -not (Click-OwnedUiaControl $instance.Window 'Clear session')) { throw 'Could not clear recent previews.' }
+        if (($scenario -eq 'CaptureWithoutCopy' -or $Combined) -and
+            -not (Click-OwnedUiaControl $instance.Window 'Clear session')) { throw 'Could not clear recent previews.' }
         for ($i = 0; $i -le 6; $i++) {
-            Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) 60 $data
+            Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
             if ($i -lt 6) { Start-Sleep -Seconds 10 }
         }
         $points = Import-Csv -LiteralPath $data | Where-Object { $_.Phase -ne 'Active' -or [int]$_.Cycle -in 1, 20, 40, 60 }

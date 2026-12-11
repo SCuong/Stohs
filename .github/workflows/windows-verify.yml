@@ -36,7 +36,7 @@ jobs:
       - name: Build the renderer teardown experiment
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
-      - name: Measure isolated desktop operations on the experiment
+      - name: Compare baseline and experiment on the same desktop
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +44,9 @@ jobs:
           New-Item -ItemType Directory -Path package | Out-Null
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -Combined
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined
       - uses: actions/upload-artifact@v4
         if: always()
         with:
