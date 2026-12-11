@@ -2969,7 +2969,7 @@ function Test-SettingsSaveRetry {
         }
         $held.Dispose()
         $held = $null
-        if (-not $failureNode -or -not (Click-OwnedUiaControl $main 'Retry save')) { throw 'The in-app save retry was unavailable' }
+        if (-not $failureNode -or -not (Invoke-UiaByName $main 'Retry save')) { throw 'The in-app save retry was unavailable' }
         $recovered = $false
         for ($attempt = 0; $attempt -lt 25 -and -not $recovered; $attempt++) {
             $saved = (Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).DefaultTaskSettings.AfterCaptureJob
@@ -2978,7 +2978,7 @@ function Test-SettingsSaveRetry {
             if (-not $recovered) { Start-Sleep -Milliseconds 100 }
         }
         $passed = $originalPreserved -and $recovered
-        Add-Check 'SettingsSaveRetry' $(if ($passed) { 'PASS' } else { 'FAIL' }) "OriginalPreserved=$originalPreserved, RetrySavedAndClearedWarning=$recovered"
+        Add-Check 'SettingsSaveRetry' $(if ($passed) { 'PASS' } else { 'FAIL' }) "OriginalPreserved=$originalPreserved, RetrySavedAndClearedWarning=$recovered, SavedTasks=$saved"
     } finally {
         if ($held) { $held.Dispose() }
         if (-not $process.HasExited) {

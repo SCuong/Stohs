@@ -1278,7 +1278,6 @@ fn run_modal_after_capture(
         move |ctx| apply_stohs_theme(ctx, dark_theme),
     )
     .ok()?;
-    win.restore_normal_bounds(None, None);
     win.show_and_focus();
 
     let mut msg = MSG::default();
@@ -1403,6 +1402,7 @@ fn run_modal_editor(
         move |ctx| apply_stohs_theme(ctx, dark_theme),
     )
     .ok()?;
+    win.restore_normal_bounds(None, None);
     win.show_and_focus();
 
     let mut checkpoint: Option<EditorSaveCheckpoint> = None;
