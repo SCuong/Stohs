@@ -1307,6 +1307,12 @@ function Test-EditorSource {
             } else {
                 $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 8000
                 if ($editor) {
+                    $handle = [IntPtr]$editor.Current.NativeWindowHandle
+                    $bounds = New-Object StohsVerifyNative+RECT
+                    $work = [Windows.Forms.Screen]::FromHandle($handle).WorkingArea
+                    $insideWorkArea = [StohsVerifyNative]::GetWindowRect($handle, [ref]$bounds) -and
+                        $bounds.Left -ge $work.Left -and $bounds.Right -le $work.Right -and
+                        $bounds.Top -ge $work.Top -and $bounds.Bottom -le $work.Bottom
                     for ($attempt = 0; $attempt -lt 30 -and $sentinel -eq [StohsVerifyNative]::GetClipboardSequenceNumber(); $attempt++) {
                         $null = Invoke-UiaByName $editor 'Copy image'
                         Start-Sleep -Milliseconds 100
@@ -1314,11 +1320,10 @@ function Test-EditorSource {
                     $copied = [System.Windows.Forms.Clipboard]::GetImage()
                     if ($copied) {
                         try {
-                            $passed = $copied.Width -eq 64 -and $copied.Height -eq 48
-                            $detail = "Clipboard=$($copied.Width)x$($copied.Height), expected 64x48 with a 23x17 sentinel"
+                            $passed = $insideWorkArea -and $copied.Width -eq 64 -and $copied.Height -eq 48
+                            $detail = "Clipboard=$($copied.Width)x$($copied.Height), expected 64x48 with a 23x17 sentinel, InsideWorkArea=$insideWorkArea"
                         } finally { $copied.Dispose() }
                     }
-                    $handle = [IntPtr]$editor.Current.NativeWindowHandle
                     [StohsVerifyNative]::SaveWindowPng($handle, (Join-Path $OutDir ("editor-source-$format.png"))) | Out-Null
                 }
             }

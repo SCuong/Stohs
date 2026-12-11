@@ -1177,9 +1177,6 @@ impl EguiD3D11Window {
     }
 
     pub fn restore_normal_bounds(&self, position: Option<Point2i>, client_size: Option<Size2i>) {
-        if position.is_none() && client_size.is_none() {
-            return;
-        }
         let mut current = RECT::default();
         // SAFETY: Read the bounds of the window this host owns.
         if unsafe { GetWindowRect(self.hwnd, &mut current) }.is_err() {
@@ -1225,6 +1222,11 @@ impl EguiD3D11Window {
         let height = height.clamp(1, work.height);
         let x = origin.x.clamp(work.x, work.right() - width);
         let y = origin.y.clamp(work.y, work.bottom() - height);
+        if (x, y, x + width, y + height)
+            == (current.left, current.top, current.right, current.bottom)
+        {
+            return;
+        }
         // SAFETY: Only positions this host window within the nearest monitor work area.
         unsafe {
             let _ = SetWindowPos(
