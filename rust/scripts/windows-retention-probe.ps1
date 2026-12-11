@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [string]$Umdh)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -27,14 +27,14 @@ foreach ($name in $names) {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 
-$variant = 'allocation-counters'
+$variant = if ($Umdh) { 'allocation-stacks' } else { 'allocation-counters' }
 $OutDir = (New-Item -ItemType Directory -Force "retention-evidence/$variant").FullName
 $expectedExeHash = $id.ExeSha256
 if ($CandidateExe) {
     $CandidateExe = (Resolve-Path -LiteralPath $CandidateExe).Path
     $expectedExeHash = (Get-FileHash -LiteralPath $CandidateExe).Hash
 }
-[ordered]@{ SourceCommit = $env:GITHUB_SHA; ExeSha256 = $expectedExeHash } | ConvertTo-Json |
+[ordered]@{ SourceCommit = $(if ($CandidateExe) { $env:GITHUB_SHA } else { $id.Commit }); ProbeCommit = $env:GITHUB_SHA; ExeSha256 = $expectedExeHash } | ConvertTo-Json |
     Set-Content -LiteralPath (Join-Path $OutDir 'identity.json')
 $scenarios = if ($Combined) { 'Combined' } else { 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly' }
 $cycles = 60
@@ -65,6 +65,13 @@ foreach ($scenario in $scenarios) {
     $process = $instance.Process
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
+        if ($Umdh) {
+            $heapBefore = Join-Path $WorkRoot 'heap-before.txt'
+            & $Umdh "-p:$($process.Id)" "-f:$heapBefore" *> $null
+            if ($LASTEXITCODE -or -not (Select-String -LiteralPath $heapBefore -Pattern 'BackTrace[0-9a-fA-F]+' -Quiet)) {
+                throw 'UMDH did not capture allocation stacks on this Windows image.'
+            }
+        }
         if ($env:STOHS_RETENTION_HEAP_LOG) {
             $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru
             $null = $request.WaitForExit(4000)
@@ -129,6 +136,24 @@ foreach ($scenario in $scenarios) {
         for ($i = 0; $i -le 6; $i++) {
             Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
             if ($i -lt 6) { Start-Sleep -Seconds 10 }
+        }
+        if ($Umdh) {
+            $heapAfter = Join-Path $WorkRoot 'heap-after.txt'
+            & $Umdh "-p:$($process.Id)" "-f:$heapAfter" *> $null
+            if ($LASTEXITCODE) { throw 'UMDH did not capture the final snapshot.' }
+            $comparison = Join-Path $WorkRoot 'heap-comparison.txt'
+            & $Umdh -d -v $heapBefore $heapAfter > $comparison 2>$null
+            if ($LASTEXITCODE) { throw 'UMDH could not compare the snapshots.' }
+            $groups = (Get-Content -LiteralPath $comparison -Raw) -split '(?m)(?=^\s*\+\s*\d+\s+\()'
+            $summary = foreach ($group in $groups) {
+                if ($group -notmatch '^\s*\+\s*(\d+)\s+\(') { continue }
+                $bytes = [long]$Matches[1]
+                $frames = @($group -split '\r?\n' | Where-Object { $_ -match '^\s*[\w.\-]+![^\\/]+$' } | ForEach-Object { $_.Trim() })
+                if ($frames.Count) { [pscustomobject]@{ Bytes = $bytes; Frames = $frames } }
+            }
+            if (-not $summary) { throw 'UMDH produced no named growth stacks.' }
+            @($summary | Sort-Object Bytes -Descending | Select-Object -First 30) | ConvertTo-Json -Depth 4 |
+                Set-Content -LiteralPath (Join-Path $OutDir 'growing-stacks.json')
         }
         if ($env:STOHS_RETENTION_HEAP_LOG) {
             $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru

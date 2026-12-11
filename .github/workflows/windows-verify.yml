@@ -21,22 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            rust/target/
-          key: ${{ runner.os }}-cargo-win-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-win-
-      - name: Build the heap measurement experiment
-        working-directory: rust
-        run: cargo build --release --locked -p stohs-app
-      - name: Compare live Rust allocations against the process heap
+      - name: Compare retained native heap allocation stacks
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +29,20 @@ jobs:
           New-Item -ItemType Directory -Path package | Out-Null
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined
+          Remove-Item Env:GH_TOKEN
+          $tools = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64'
+          $umdh = Join-Path $tools 'umdh.exe'
+          $gflags = Join-Path $tools 'gflags.exe'
+          if (-not (Test-Path $umdh) -or -not (Test-Path $gflags)) { throw 'The Windows runner lacks the SDK heap debugger.' }
+          & $gflags /i Stohs.exe +ust | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          try {
+            $env:_NT_SYMBOL_PATH = 'srv*' + (Join-Path $env:RUNNER_TEMP 'stohs-symbols') + '*https://msdl.microsoft.com/download/symbols'
+            powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -Combined -Umdh $umdh
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            & $gflags /i Stohs.exe -ust | Out-Null
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
