@@ -15,7 +15,7 @@ on:
 
 jobs:
   desktop:
-    if: startsWith(inputs.draft_tag, 'memory-') || startsWith(inputs.draft_tag, 'mp4-')
+    if: startsWith(inputs.draft_tag, 'memory-') || startsWith(inputs.draft_tag, 'mp4-') || inputs.draft_tag == 'desktop-soak-fast-probe'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -138,8 +138,8 @@ jobs:
           } finally {
             & $gflags /i Stohs.exe -ust | Out-Null
           }
-      - name: Measure packaged MP4 recording on the disposable desktop
-        if: startsWith(inputs.draft_tag, 'mp4-')
+      - name: Verify packaged Windows desktop interactions
+        if: startsWith(inputs.draft_tag, 'mp4-') || inputs.draft_tag == 'desktop-soak-fast-probe'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,7 +147,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path package | Out-Null
           $patterns = @('--pattern','build-identity.json','--pattern','Stohs-*-portable-x64.zip')
-          if ($env:PROBE_SCENARIO -eq 'mp4-sequence-probe') {
+          if ($env:PROBE_SCENARIO -ne 'mp4-probe') {
             $patterns += @('--pattern','Stohs-*-setup-x64.exe','--pattern','desktop-review.zip')
           }
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package @patterns
@@ -195,13 +195,39 @@ jobs:
           if (@(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue).Count -eq 0) {
             $arguments += '-AllowMissingPlaybackDevice'
           }
+          $harness = 'rust/scripts/windows-bench-and-smoke.ps1'
+          $fastSoak = $env:PROBE_SCENARIO -eq 'desktop-soak-fast-probe'
+          if ($fastSoak) {
+            $fixtureCommit = '574a0a7b0c937b364fb4160d9870cf5731d9f268'
+            git fetch --no-tags https://github.com/SCuong/Stohs.git $fixtureCommit
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $fixture = (git show "${fixtureCommit}:$harness") -join "`n"
+            if ($LASTEXITCODE -or $fixture -notmatch 'Invoke-DesktopSoakLoad') { throw 'Invalid soak harness.' }
+            $replace = [ordered]@{
+              '$due = 36 * ($cycle - 1)' = '$due = 0'
+              'Start-Sleep -Seconds 60 }' = 'Start-Sleep -Seconds 2 }'
+              '$load.Elapsed.TotalSeconds -lt 7200' = '$load.Elapsed.TotalSeconds -lt 1'
+              '1000 * (7200 - $load.Elapsed.TotalSeconds)' = '1000 * (1 - $load.Elapsed.TotalSeconds)'
+              '$loadSeconds -ge 7200' = '$loadSeconds -ge 1'
+            }
+            foreach ($literal in $replace.Keys) {
+              if (-not $fixture.Contains($literal)) { throw 'An expected timing constant is missing from the soak harness.' }
+              $fixture = $fixture.Replace($literal, $replace[$literal])
+            }
+            $harness = 'rust/scripts/accelerated-canonical-soak.ps1'
+            Set-Content -LiteralPath $harness -Value $fixture -Encoding utf8BOM
+            $arguments += '-RunSoak'
+          }
           $PSNativeCommandUseErrorActionPreference = $false
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @arguments
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File $harness @arguments
           $suiteStatus = $LASTEXITCODE
           New-Item -ItemType Directory -Path mp4-evidence | Out-Null
           $summary = Get-Content -LiteralPath (Join-Path $scratch 'summary.json') -Raw | ConvertFrom-Json
-          @{ BuildCommit=$identity.Commit; ExeSha256=$identity.ExeSha256; ExitCode=$suiteStatus; Totals=@($summary.Checks | Group-Object Status | Select-Object Name,Count); Recorder=@($summary.Checks | Where-Object Name -match '^(Mp4|Gif)') } |
+          @{ BuildCommit=$identity.Commit; ExeSha256=$identity.ExeSha256; ExitCode=$suiteStatus; AcceleratedSoak=$fastSoak; Soak=@($summary.Checks | Where-Object Name -eq 'DesktopSoak200Cycles'); Totals=@($summary.Checks | Group-Object Status | Select-Object Name,Count); Recorder=@($summary.Checks | Where-Object Name -match '^(Mp4|Gif)') } |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath mp4-evidence/sequence.json
+          if ($fastSoak -and (Test-Path -LiteralPath (Join-Path $scratch 'desktop-soak.csv'))) {
+            Copy-Item -LiteralPath (Join-Path $scratch 'desktop-soak.csv') -Destination mp4-evidence
+          }
           Get-ChildItem -LiteralPath $scratch -Filter 'Mp4Recording-start-*.txt' -File |
             ForEach-Object {
               (Get-Content -LiteralPath $_.FullName -Raw).Replace($env:RUNNER_TEMP,'<runner-temp>') |
@@ -216,7 +242,7 @@ jobs:
           name: synthetic-retention-samples
           path: retention-evidence/
       - uses: actions/upload-artifact@v4
-        if: always() && startsWith(inputs.draft_tag, 'mp4-')
+        if: always() && (startsWith(inputs.draft_tag, 'mp4-') || inputs.draft_tag == 'desktop-soak-fast-probe')
         with:
           name: synthetic-mp4-checks
           path: mp4-evidence/
