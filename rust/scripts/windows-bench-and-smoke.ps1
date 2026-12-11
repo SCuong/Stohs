@@ -1325,6 +1325,15 @@ function Test-EditorSource {
                         } finally { $copied.Dispose() }
                     }
                     [StohsVerifyNative]::SaveWindowPng($handle, (Join-Path $OutDir ("editor-source-$format.png"))) | Out-Null
+                    if ($passed -and $format -eq 'Png') {
+                        if (-not (Click-OwnedUiaControl $editor 'Beautify')) { throw 'Beautify was unavailable' }
+                        $modified = Read-EditorClipboardImage $editor
+                        try {
+                            if ($modified.Width -ne 144 -or $modified.Height -ne 128) { throw 'Beautify did not apply before Undo' }
+                        } finally { $modified.Dispose() }
+                        Undo-EditorEditAndClose $editor
+                        Add-Check 'EditorUndoThenClose' 'PASS' 'Closed the edited document after Undo left no changes'
+                    }
                 }
             }
         } finally {
@@ -1473,6 +1482,26 @@ function Read-EditorClipboardImage($Editor, [switch]$ExpectPng) {
         Start-Sleep -Milliseconds 100
     }
     throw 'Editor did not write an image to the clipboard'
+}
+
+function Undo-EditorEditAndClose($Editor) {
+    $undo = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Undo')
+    $tree = [System.Windows.Automation.TreeScope]::Descendants
+    if (-not (Invoke-UiaByName $Editor 'Undo')) { throw 'The editor did not offer Undo' }
+    $settled = $false
+    for ($attempt = 0; $attempt -lt 30 -and -not $settled; $attempt++) {
+        $control = $Editor.FindFirst($tree, $undo)
+        $settled = $control -and -not $control.Current.IsEnabled
+        if (-not $settled) { Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $settled) { throw 'Undo did not clear the pending edit' }
+    $handle = [IntPtr]$Editor.Current.NativeWindowHandle
+    if (-not [StohsVerifyNative]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'The editor rejected Close' }
+    for ($attempt = 0; $attempt -lt 50 -and [StohsVerifyNative]::IsWindowVisible($handle); $attempt++) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ([StohsVerifyNative]::IsWindowVisible($handle)) { throw 'The editor stayed open after Undo and Close' }
 }
 
 function Test-EditorInsertImage {
@@ -4129,13 +4158,8 @@ function Test-DesktopSoak {
             try {
                 if ($edited.Width -ne 144 -or $edited.Height -ne 128) { throw "Soak editor $cycle did not produce an edited image" }
             } finally { $edited.Dispose() }
-            if (-not (Invoke-UiaByName $editor 'Undo')) { throw "Soak editor $cycle did not offer Undo" }
-            $handle = [IntPtr]$editor.Current.NativeWindowHandle
-            [StohsVerifyNative]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-            for ($i = 0; $i -lt 50 -and [StohsVerifyNative]::IsWindowVisible($handle); $i++) {
-                Start-Sleep -Milliseconds 100
-            }
-            if ([StohsVerifyNative]::IsWindowVisible($handle)) { throw "Soak editor $cycle did not close" }
+            try { Undo-EditorEditAndClose $editor }
+            catch { throw "Soak editor $cycle could not undo and close. $($_.Exception.Message)" }
             Write-SoakSample $process 'CaptureEditCancel' ([int]$clock.Elapsed.TotalSeconds) $cycle $path
             if ($cycle % 20 -eq 0) { Write-Host "Soak completed $cycle/200 cycles" }
         }
