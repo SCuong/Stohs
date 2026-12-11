@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [switch]$DeferGallery)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [switch]$ClearUiaMap)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -27,7 +27,8 @@ foreach ($name in $names) {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 
-$variant = if ($DeferGallery) { 'deferred-gallery' } else { 'visible-gallery' }
+$variant = if ($ClearUiaMap) { 'uia-clear' } else { 'uia-control' }
+if ($ClearUiaMap) { $env:STOHS_RETENTION_CLEAR_UIA_MAP = '1' }
 $OutDir = (New-Item -ItemType Directory -Force "retention-evidence/$variant").FullName
 $expectedExeHash = $id.ExeSha256
 if ($CandidateExe) {
@@ -65,7 +66,6 @@ foreach ($scenario in $scenarios) {
     $process = $instance.Process
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
-        if ($DeferGallery -and -not (Invoke-UiaByName $instance.Window 'About')) { throw 'Could not open About before the capture loop.' }
         if ($env:STOHS_RETENTION_HEAP_LOG) {
             $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru
             $null = $request.WaitForExit(4000)
@@ -119,13 +119,6 @@ foreach ($scenario in $scenarios) {
             }
             Write-SoakSample $process 'Active' ([int]$clock.Elapsed.TotalSeconds) $i $data
         }
-        if ($DeferGallery) {
-            $label = [System.Windows.Automation.PropertyCondition]::new(
-                [System.Windows.Automation.AutomationElement]::NameProperty, 'Clear session')
-            $tree = [System.Windows.Automation.TreeScope]::Descendants
-            if ($instance.Window.FindFirst($tree, $label)) { throw 'The app returned to the gallery during the probe.' }
-            if (-not (Invoke-UiaByName $instance.Window 'Capture')) { throw 'Could not open Capture to clear previews.' }
-        }
         if ($scenario -eq 'CaptureWithoutCopy' -or $Combined) {
             $cleared = $false
             for ($attempt = 0; $attempt -lt 25 -and -not $cleared; $attempt++) {
@@ -149,7 +142,7 @@ foreach ($scenario in $scenarios) {
             }
             if (-not $complete) { throw 'The required heap samples are missing.' }
         }
-        $points = Import-Csv -LiteralPath $data | Where-Object { $_.Phase -ne 'Active' -or [int]$_.Cycle -in 1, 20, 40, 60 }
+        $points = Import-Csv -LiteralPath $data | Where-Object { $_.Phase -ne 'Active' -or [int]$_.Cycle -in 1, 20, 40, 60, 100, 150, 200 }
         Write-Output $scenario
         $points | Select-Object Phase,Cycle,PrivateMB,WorkingSetMB,GdiObjects,UserObjects | Format-Table -AutoSize
     } finally {

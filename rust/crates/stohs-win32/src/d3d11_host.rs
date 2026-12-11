@@ -51,6 +51,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::Graphics::Gdi::{InvalidateRect, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Accessibility::{IRawElementProviderSimple, UiaReturnRawElementProvider};
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
@@ -64,7 +65,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, IsWindow, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MINMAXINFO,
     PostMessageW, RegisterClassW, SM_CXICON, SM_CXSMICON, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
     SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE, WM_DPICHANGED,
+    SetWindowPos, SetWindowTextW, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
     WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SETICON, WM_SIZE,
@@ -1447,6 +1448,12 @@ unsafe extern "system" fn host_wnd_proc(
     if sp.is_null() {
         // SAFETY: Before `GWLP_USERDATA` attachment or after teardown.
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
+    if msg == WM_DESTROY && std::env::var_os("STOHS_RETENTION_CLEAR_UIA_MAP").is_some() {
+        // SAFETY: These parameters release UI Automation's event-map references for this HWND.
+        unsafe {
+            UiaReturnRawElementProvider(hwnd, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>)
+        };
     }
     if msg == WM_NCDESTROY {
         // SAFETY: Clear `GWLP_USERDATA` and drop `WindowHostState` once with zero live `&mut` aliases.

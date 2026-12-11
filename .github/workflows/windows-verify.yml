@@ -36,7 +36,7 @@ jobs:
       - name: Build the heap measurement experiment
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
-      - name: Compare visible and deferred gallery rendering on the same desktop
+      - name: Compare UI Automation event-map cleanup on the same desktop
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,7 +46,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined -DeferGallery
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined -ClearUiaMap
       - uses: actions/upload-artifact@v4
         if: always()
         with:
