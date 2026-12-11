@@ -19,7 +19,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
         with:
           persist-credentials: false
 
@@ -184,7 +183,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT_TAG: ${{ inputs.draft_tag }}
-          CHECKS_PASSED: ${{ success() }}
+          JOB_STATUS: ${{ job.status }}
           SOAK_REQUESTED: ${{ inputs.soak }}
           SOURCE_REBUILD_REQUESTED: ${{ inputs.rebuild_source }}
         run: |
@@ -215,7 +214,7 @@ jobs:
                 $assets += 'desktop-review.zip'
               }
             } else {
-              if ($env:CHECKS_PASSED -ne 'true' -or $env:SOAK_REQUESTED -ne 'true' -or $env:SOURCE_REBUILD_REQUESTED -ne 'true' -or
+              if ($env:JOB_STATUS -ne 'success' -or $env:SOAK_REQUESTED -ne 'true' -or $env:SOURCE_REBUILD_REQUESTED -ne 'true' -or
                   -not $identity -or $env:DRAFT_TAG -cne "v$($identity.Version)") {
                 throw 'Release assets require the full Windows suite, soak and source rebuild for the matching version'
               }
