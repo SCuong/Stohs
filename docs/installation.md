@@ -26,9 +26,9 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\Stohs-22.3.0-setup-x64.exe'
 ## Import an older profile
 
 The Rust build uses `Documents\Stohs-Rust` by default and leaves the older
-`Documents\Stohs` profile in place. Close both versions before importing. Back up
-any existing Rust profile first. From the directory containing the new executable,
-run the import before opening the app for the first time.
+`Documents\Stohs` profile in place. Close both versions before importing. The
+import requires an unused `Stohs-Rust` destination. From the directory containing
+the new executable, run the import before opening the app for the first time.
 
 ```powershell
 Start-Process -FilePath '.\Stohs.exe' -ArgumentList '-ImportLegacyProfile' -Wait

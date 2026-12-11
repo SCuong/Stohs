@@ -246,7 +246,9 @@ fn after_capture_view_preserves_inheritance_override_and_copy_button() {
     harness.run();
 
     // Unchecking Copy image to clipboard marks an explicit override
-    harness.get_by_label("Copy image to clipboard").scroll_to_me();
+    harness
+        .get_by_label("Copy image to clipboard")
+        .scroll_to_me();
     harness.run();
     harness.get_by_label("Copy image to clipboard").click();
     harness.run();

@@ -1933,7 +1933,7 @@ fn add_windows_font(defs: &mut FontDefinitions, file: &str, families: &[FontFami
     }
 }
 
-fn clipboard_icon_font(request: &egui::epaint::text::FallbackRequest<'_>) -> Option<egui::FontInsert> {
+fn clipboard_icon_font(request: &egui::FallbackRequest<'_>) -> Option<egui::FontInsert> {
     // egui's color picker requests this glyph. Load the system emoji font only when needed.
     if !request.cluster.starts_with('\u{1f4cb}') {
         return None;
