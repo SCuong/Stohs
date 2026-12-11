@@ -77,10 +77,12 @@ jobs:
           "STOHS_TEST_PACKAGE=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Verify per-user Windows installation and uninstall
+        id: verify-installer
         shell: pwsh
         run: rust/scripts/windows-installer-smoke.ps1 -Evidence artifacts/tests/rust-windows-verify -Extracted $env:STOHS_TEST_PACKAGE
 
       - name: Prepare MP4 verification decoder
+        if: ${{ !cancelled() && env.STOHS_TEST_PACKAGE }}
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg-9.1-essentials_build.zip'
@@ -101,7 +103,10 @@ jobs:
           } finally { $zip.Dispose() }
 
       - name: Run Rust Windows UIA, Capture, Copy Matrix & Benchmark Harness (STA)
+        if: ${{ !cancelled() && env.STOHS_TEST_FFPROBE }}
         shell: pwsh
+        env:
+          RUN_SOAK: ${{ inputs.soak && steps.verify-installer.outcome == 'success' }}
         run: |
           foreach ($name in 'AudioEndpointBuilder', 'Audiosrv') {
             $service = Get-Service -Name $name
@@ -119,7 +124,7 @@ jobs:
           } else {
             @('-Exe', 'rust/target/release/Stohs.exe')
           }
-          if ($env:STOHS_TEST_PACKAGE -and '${{ inputs.soak }}' -eq 'true') { $inputArgs += '-RunSoak' }
+          if ($env:STOHS_TEST_PACKAGE -and $env:RUN_SOAK -eq 'true') { $inputArgs += '-RunSoak' }
           powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @inputArgs -OutDir artifacts/tests/rust-windows-verify -FailOnUiaMissing
 
       - name: Replay the packaged Windows source build in an isolated Cargo home

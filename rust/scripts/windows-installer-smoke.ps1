@@ -88,11 +88,21 @@ if ((Invoke-Setup $setup 'install-in-place') -ne 0) { throw 'In-place install fa
 Assert-InstalledPackage
 if (-not (Test-Path -LiteralPath $runKey)) { $null = New-Item -Path $runKey }
 Set-ItemProperty -LiteralPath $runKey -Name Stohs -Value ('"' + $exe + '" -silent')
-if ((Invoke-Setup $uninstall 'uninstall') -ne 0 -or
-    (Test-Path -LiteralPath $exe, $shortcut, $uninstallKey) -contains $true -or
-    (Get-ItemProperty -LiteralPath $runKey -Name Stohs -ErrorAction SilentlyContinue) -or
-    (Get-FileHash -LiteralPath $fixture).Hash -ne $profileHash) {
-    throw 'Uninstall did not remove the installed app and its sign-in entry while retaining the profile.'
+$uninstallCode = Invoke-Setup $uninstall 'uninstall'
+# Inno's temporary uninstaller can finish cleanup after the original process exits.
+for ($attempt = 0; $attempt -lt 40; $attempt++) {
+    $exeExists = Test-Path -LiteralPath $exe
+    $shortcutExists = Test-Path -LiteralPath $shortcut
+    $registrationExists = Test-Path -LiteralPath $uninstallKey
+    $signInEntryExists = $null -ne (Get-ItemProperty -LiteralPath $runKey -Name Stohs -ErrorAction SilentlyContinue)
+    if ($uninstallCode -ne 0 -or -not ($exeExists -or $shortcutExists -or $registrationExists -or $signInEntryExists)) { break }
+    Start-Sleep -Milliseconds 200
+}
+$profileRetained = (Test-Path -LiteralPath $fixture) -and (Get-FileHash -LiteralPath $fixture).Hash -eq $profileHash
+if ($uninstallCode -ne 0 -or $exeExists -or $shortcutExists -or $registrationExists -or $signInEntryExists -or -not $profileRetained) {
+    $uninstallLog = Join-Path $Evidence 'uninstall.log'
+    if (Test-Path -LiteralPath $uninstallLog) { Get-Content -LiteralPath $uninstallLog -Tail 18 | Write-Host }
+    throw "Uninstall failed (exit=$uninstallCode, executable=$exeExists, shortcut=$shortcutExists, registration=$registrationExists, sign-in=$signInEntryExists, data retained=$profileRetained)."
 }
 
 Write-Output 'Installer verified: per-user install, package bytes, shortcut, first launch, running-app guard, in-place install, clean exit, and data-preserving uninstall.'
