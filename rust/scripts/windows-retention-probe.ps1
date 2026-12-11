@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [string]$Umdh)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [string]$Umdh, [string]$KeepRunningForClientProbe)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -37,7 +37,7 @@ if ($CandidateExe) {
 [ordered]@{ SourceCommit = $(if ($CandidateExe) { $env:GITHUB_SHA } else { $id.Commit }); ProbeCommit = $env:GITHUB_SHA; ExeSha256 = $expectedExeHash } | ConvertTo-Json |
     Set-Content -LiteralPath (Join-Path $OutDir 'identity.json')
 $scenarios = if ($Combined) { 'Combined' } else { 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly' }
-$cycles = 60
+$cycles = if ($KeepRunningForClientProbe) { 200 } else { 60 }
 foreach ($scenario in $scenarios) {
     $WorkRoot = Join-Path $env:RUNNER_TEMP "$variant-$scenario"
     Expand-Archive -LiteralPath $package -DestinationPath $WorkRoot
@@ -64,6 +64,7 @@ foreach ($scenario in $scenarios) {
     $instance = Launch-StohsAndWaitReady @('-NoHotkeys')
     $process = $instance.Process
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $observeClientExit = $false
     try {
         if ($Umdh) {
             $heapBefore = Join-Path $WorkRoot 'heap-before.txt'
@@ -182,7 +183,12 @@ foreach ($scenario in $scenarios) {
         $points = Import-Csv -LiteralPath $data | Where-Object { $_.Phase -ne 'Active' -or [int]$_.Cycle -in 1, 20, 40, 60, 100, 150, 200 }
         Write-Output $scenario
         $points | Select-Object Phase,Cycle,PrivateMB,WorkingSetMB,GdiObjects,UserObjects | Format-Table -AutoSize
+        if ($KeepRunningForClientProbe) {
+            @{ Id = $process.Id; Exe = $stagedExe; Root = $WorkRoot } | ConvertTo-Json |
+                Set-Content -LiteralPath $KeepRunningForClientProbe
+            $observeClientExit = $true
+        }
     } finally {
-        if (-not $process.HasExited -and -not (Stop-StohsInstance $process)) { $process.Kill() }
+        if (-not $observeClientExit -and -not $process.HasExited -and -not (Stop-StohsInstance $process)) { $process.Kill() }
     }
 }

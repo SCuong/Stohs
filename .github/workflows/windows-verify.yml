@@ -15,12 +15,66 @@ on:
 
 jobs:
   desktop:
-    if: inputs.draft_tag == 'memory-probe' || inputs.draft_tag == 'mp4-probe'
+    if: inputs.draft_tag == 'memory-probe' || inputs.draft_tag == 'mp4-probe' || inputs.draft_tag == 'memory-client-probe'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.draft_tag == 'memory-client-probe'
+      - uses: actions/cache/restore@v4
+        if: inputs.draft_tag == 'memory-client-probe'
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ runner.os }}-cargo-win-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-win-
+      - name: Build the allocation measurement executable
+        if: inputs.draft_tag == 'memory-client-probe'
+        working-directory: rust
+        run: cargo build --release --locked -p stohs-app
+      - name: Measure heap after the UI Automation client disconnects
+        if: inputs.draft_tag == 'memory-client-probe'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path package | Out-Null
+          gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:GH_TOKEN
+          $env:STOHS_RETENTION_HEAP_LOG = Join-Path (Get-Location).Path 'retention-evidence/allocation-counters/process-heap.csv'
+          $handoff = Join-Path $env:RUNNER_TEMP 'retention-client-target.json'
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined -KeepRunningForClientProbe $handoff
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $target = Get-Content -LiteralPath $handoff -Raw | ConvertFrom-Json
+          $process = Get-Process -Id $target.Id
+          if ($process.Path -ne $target.Exe) { throw 'The process no longer matches the tested executable.' }
+          try {
+            Start-Sleep -Seconds 60
+            $process.Refresh()
+            $private = [Math]::Round($process.PrivateMemorySize64 / 1MB, 2)
+            $working = [Math]::Round($process.WorkingSet64 / 1MB, 2)
+            $samples = @(Get-Content -LiteralPath $env:STOHS_RETENTION_HEAP_LOG)
+            $command = Start-Process -FilePath $target.Exe -WorkingDirectory $target.Root -ArgumentList '-OpenMainWindow' -WindowStyle Hidden -PassThru
+            $null = $command.WaitForExit(4000)
+            for ($i = 0; $i -lt 30; $i++) {
+              $latest = @(Get-Content -LiteralPath $env:STOHS_RETENTION_HEAP_LOG)
+              if ($latest.Count -gt $samples.Count) { break }
+              Start-Sleep -Milliseconds 100
+            }
+            if ($latest.Count -ne $samples.Count + 1 -or $latest[-1] -notmatch '^activate,') { throw 'The post-disconnect heap sample is missing.' }
+            @{ PrivateMiB = $private; WorkingSetMiB = $working; HeapSample = $latest[-1] } | ConvertTo-Json |
+              Set-Content -LiteralPath 'retention-evidence/allocation-counters/client-disconnected.json'
+          } finally {
+            Start-Process -FilePath $target.Exe -WorkingDirectory $target.Root -ArgumentList '-ExitStohs' -WindowStyle Hidden -Wait
+          }
       - name: Compare retained native heap allocation stacks
         if: inputs.draft_tag == 'memory-probe'
         shell: pwsh
@@ -83,7 +137,7 @@ jobs:
           } finally { $zip.Dispose() }
           powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-mp4-probe.ps1 -PackageDir (Resolve-Path package).Path
       - uses: actions/upload-artifact@v4
-        if: always() && inputs.draft_tag == 'memory-probe'
+        if: always() && (inputs.draft_tag == 'memory-probe' || inputs.draft_tag == 'memory-client-probe')
         with:
           name: synthetic-retention-samples
           path: retention-evidence/
