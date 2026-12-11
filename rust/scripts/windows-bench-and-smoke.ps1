@@ -705,7 +705,7 @@ function Test-RegionMarkup([int]$MainPid, [char]$FillKey = 'F', [string]$Tag = '
         [StohsVerifyNative]::DragRegion(($x+26), ($y+32), ($x+105), ($y+94))
         [StohsVerifyNative]::SendShortcut([byte]$FillKey, $false, $false, $false)
         [StohsVerifyNative]::DragRegion(($x+194), ($y+49), ($x+220), ($y+76))
-        [void][StohsVerifyNative]::PostMessage($hwnd, 0x100, [IntPtr]0x4E, [IntPtr]::Zero) # N
+        [StohsVerifyNative]::SendShortcut([byte][char]'N', $false, $false, $false)
         if (-not [StohsVerifyNative]::ClickOwned($hwnd, ($x+159), ($y+65))) { throw 'Could not place a number on the overlay' }
         & $clickButton 13 # Undo
         & $clickButton 14 # Redo
