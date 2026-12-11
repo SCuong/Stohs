@@ -28,14 +28,14 @@ foreach ($name in $names) {
 }
 
 $OutDir = (New-Item -ItemType Directory -Force 'retention-evidence').FullName
-foreach ($scenario in 'CaptureOnly', 'OpenEditorOnly', 'EditAndCopy') {
+foreach ($scenario in 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly') {
     $WorkRoot = Join-Path $env:RUNNER_TEMP $scenario
     Expand-Archive -LiteralPath $package -DestinationPath $WorkRoot
     $stagedExe = Join-Path $WorkRoot 'Stohs.exe'
     if ((Get-FileHash -LiteralPath $stagedExe).Hash -ne $id.ExeSha256) { throw 'Wrong executable.' }
     $mainTitle = 'Stohs ' + $id.Version
     $profile = (New-Item -ItemType Directory (Join-Path $WorkRoot 'Stohs-Rust')).FullName
-    '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"CopyImageToClipboard","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false,"PlaySoundAfterAction":false}}}' |
+    '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"None","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false,"PlaySoundAfterAction":false}}}' |
         Set-Content -LiteralPath (Join-Path $profile 'ApplicationConfig.json') -Encoding Ascii
     $fixture = Join-Path $WorkRoot 'synthetic.png'
     $bitmap = [Drawing.Bitmap]::new(64,48)
@@ -47,9 +47,9 @@ foreach ($scenario in 'CaptureOnly', 'OpenEditorOnly', 'EditAndCopy') {
     try {
         Write-SoakSample $process 'IdleBefore' 0 0 $data
         for ($i = 1; $i -le 60; $i++) {
-            if ($scenario -eq 'CaptureOnly') {
+            if ($scenario -eq 'CaptureWithoutCopy') {
                 $capture = Invoke-RegionCaptureCycle $process.Id 'ProbeCapture' $false $false
-                if (-not $capture.Closed -or $capture.ImgSize -ne '301x201') { throw 'The probe capture did not finish.' }
+                if (-not $capture.Closed -or $capture.ClipboardChanged) { throw 'The probe capture did not finish without copying.' }
                 $cancel = Invoke-RegionCaptureCycle $process.Id 'ProbeCancel' $false $true
                 if (-not $cancel.Closed -or $cancel.ClipboardChanged) { throw 'The probe cancellation did not finish.' }
             } else {
@@ -57,14 +57,26 @@ foreach ($scenario in 'CaptureOnly', 'OpenEditorOnly', 'EditAndCopy') {
                 $null = $request.WaitForExit(4000)
                 $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 8000
                 if (-not $editor) { throw 'The probe editor did not open.' }
-                if ($scenario -eq 'EditAndCopy') {
+                $tree = [System.Windows.Automation.TreeScope]::Descendants
+                $copyName = [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::NameProperty, 'Copy image')
+                $copy = $null
+                for ($attempt = 0; $attempt -lt 40 -and -not $copy; $attempt++) {
+                    $copy = $editor.FindFirst($tree, $copyName)
+                    if (-not $copy) { Start-Sleep -Milliseconds 50 }
+                }
+                if (-not $copy) { throw 'The editor did not render the toolbar.' }
+                if ($scenario -eq 'EditorEditOnly') {
                     if (-not (Click-OwnedUiaControl $editor 'Beautify')) { throw 'Beautify is unavailable.' }
-                    $edited = Read-EditorClipboardImage $editor
-                    try {
-                        if ($edited.Width -ne 144 -or $edited.Height -ne 128) { throw 'The edited image had the wrong size.' }
-                    } finally { $edited.Dispose() }
+                    Start-Sleep -Milliseconds 120
                     Undo-EditorEditAndClose $editor
                 } else {
+                    if ($scenario -eq 'EditorCopyOnly') {
+                        $copied = Read-EditorClipboardImage $editor
+                        try {
+                            if ($copied.Width -ne 64 -or $copied.Height -ne 48) { throw 'The copied image had the wrong size.' }
+                        } finally { $copied.Dispose() }
+                    }
                     $handle = [IntPtr]$editor.Current.NativeWindowHandle
                     if (-not [StohsVerifyNative]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Close is unavailable.' }
                     for ($attempt = 0; $attempt -lt 50 -and [StohsVerifyNative]::IsWindowVisible($handle); $attempt++) {
@@ -75,7 +87,7 @@ foreach ($scenario in 'CaptureOnly', 'OpenEditorOnly', 'EditAndCopy') {
             }
             Write-SoakSample $process 'Active' ([int]$clock.Elapsed.TotalSeconds) $i $data
         }
-        if ($scenario -eq 'CaptureOnly' -and -not (Click-OwnedUiaControl $instance.Window 'Clear session')) { throw 'Could not clear recent previews.' }
+        if ($scenario -eq 'CaptureWithoutCopy' -and -not (Click-OwnedUiaControl $instance.Window 'Clear session')) { throw 'Could not clear recent previews.' }
         for ($i = 0; $i -le 6; $i++) {
             Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) 60 $data
             if ($i -lt 6) { Start-Sleep -Seconds 10 }
