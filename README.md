@@ -20,12 +20,22 @@ and moving from an older version.
    **Ctrl+S** saves, **Ctrl+Shift+S** saves a separate file, and **Ctrl+C** copies the image.
 
 By default Stohs saves screenshots to disk and copies them to the clipboard.
-Enable **Annotate image** in **After capture** to open the editor before those
+Enable **Annotate image** in **After capture tasks** to open the editor before those
 tasks run. **Hotkey settings** lets you change the capture shortcut if Windows
 or another app is already using it.
 
 Stohs also captures specific windows and monitors, records GIF and MP4, and
 includes a Photo Editor, screen color picker, and searchable local history.
+
+## Screenshots
+
+![Stohs Capture screen with the Region button and its keyboard shortcut](docs/screenshots/capture.png)
+
+![Region selection with a numbered marker, annotation controls, and the pixel magnifier](docs/screenshots/region-annotation.png)
+
+![Image Editor showing padding and corner controls around a sample capture](docs/screenshots/image-editor.png)
+
+These images were captured on a Windows test desktop using sample data.
 
 ## Build and test
 
