@@ -36,7 +36,7 @@ jobs:
       - name: Build the heap measurement experiment
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
-      - name: Compare UI Automation event-map cleanup on the same desktop
+      - name: Compare live Rust allocations against the process heap
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,8 +45,6 @@ jobs:
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined -ClearUiaMap
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -46,12 +46,13 @@ fn record_retention_heap(phase: &str) {
     };
     // SAFETY: Balances the successful HeapLock on this thread.
     let _ = unsafe { HeapUnlock(heap) };
+    let rust_bytes = crate::LIVE_RUST_BYTES.load(std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
     {
-        let _ = writeln!(file, "{phase},{busy},{committed},{entries},{complete}");
+        let _ = writeln!(file, "{phase},{busy},{committed},{entries},{complete},{rust_bytes}");
     }
 }
 

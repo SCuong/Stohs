@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [switch]$ClearUiaMap)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -27,8 +27,7 @@ foreach ($name in $names) {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 
-$variant = if ($ClearUiaMap) { 'uia-clear' } else { 'uia-control' }
-if ($ClearUiaMap) { $env:STOHS_RETENTION_CLEAR_UIA_MAP = '1' }
+$variant = 'allocation-counters'
 $OutDir = (New-Item -ItemType Directory -Force "retention-evidence/$variant").FullName
 $expectedExeHash = $id.ExeSha256
 if ($CandidateExe) {
@@ -38,7 +37,7 @@ if ($CandidateExe) {
 [ordered]@{ SourceCommit = $env:GITHUB_SHA; ExeSha256 = $expectedExeHash } | ConvertTo-Json |
     Set-Content -LiteralPath (Join-Path $OutDir 'identity.json')
 $scenarios = if ($Combined) { 'Combined' } else { 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly' }
-$cycles = if ($Combined) { 200 } else { 60 }
+$cycles = 60
 foreach ($scenario in $scenarios) {
     $WorkRoot = Join-Path $env:RUNNER_TEMP "$variant-$scenario"
     Expand-Archive -LiteralPath $package -DestinationPath $WorkRoot
@@ -141,6 +140,13 @@ foreach ($scenario in $scenarios) {
                 if (-not $complete) { Start-Sleep -Milliseconds 100 }
             }
             if (-not $complete) { throw 'The required heap samples are missing.' }
+            $heap = ConvertFrom-Csv -InputObject $phases -Header Phase,Busy,Committed,Entries,Complete,RustBytes
+            $before = $heap | Where-Object Phase -eq 'before-clear'
+            $after = $heap | Where-Object Phase -eq 'after-clear'
+            if (@($heap | Where-Object Complete -ne 'true').Count -or
+                [long]$before.RustBytes - [long]$after.RustBytes -lt 4MB) {
+                throw 'The instrumentation did not observe release of the captured thumbnails.'
+            }
         }
         $points = Import-Csv -LiteralPath $data | Where-Object { $_.Phase -ne 'Active' -or [int]$_.Cycle -in 1, 20, 40, 60, 100, 150, 200 }
         Write-Output $scenario
