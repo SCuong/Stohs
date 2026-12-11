@@ -33,10 +33,10 @@ jobs:
           key: ${{ runner.os }}-cargo-win-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-win-
-      - name: Build the renderer teardown experiment
+      - name: Build the heap measurement experiment
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
-      - name: Compare baseline and experiment on the same desktop
+      - name: Compare visible and deferred gallery rendering on the same desktop
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,9 +44,9 @@ jobs:
           New-Item -ItemType Directory -Path package | Out-Null
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -Combined
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe -Combined -DeferGallery
       - uses: actions/upload-artifact@v4
         if: always()
         with:

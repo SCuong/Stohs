@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe, [switch]$Combined, [switch]$DeferGallery)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -27,7 +27,7 @@ foreach ($name in $names) {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 
-$variant = if ($CandidateExe) { 'experiment' } else { 'baseline' }
+$variant = if ($DeferGallery) { 'deferred-gallery' } else { 'visible-gallery' }
 $OutDir = (New-Item -ItemType Directory -Force "retention-evidence/$variant").FullName
 $expectedExeHash = $id.ExeSha256
 if ($CandidateExe) {
@@ -60,12 +60,12 @@ foreach ($scenario in $scenarios) {
     $data = Join-Path $OutDir "$scenario.csv"
     if ($CandidateExe -and $Combined) {
         $env:STOHS_RETENTION_HEAP_LOG = Join-Path $OutDir 'process-heap.csv'
-        $env:STOHS_RETENTION_HEAP_TRIM = '1'
     }
     $instance = Launch-StohsAndWaitReady @('-NoHotkeys')
     $process = $instance.Process
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
+        if ($DeferGallery -and -not (Invoke-UiaByName $instance.Window 'About')) { throw 'Could not open About before the capture loop.' }
         if ($env:STOHS_RETENTION_HEAP_LOG) {
             $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru
             $null = $request.WaitForExit(4000)
@@ -119,8 +119,21 @@ foreach ($scenario in $scenarios) {
             }
             Write-SoakSample $process 'Active' ([int]$clock.Elapsed.TotalSeconds) $i $data
         }
-        if (($scenario -eq 'CaptureWithoutCopy' -or $Combined) -and
-            -not (Click-OwnedUiaControl $instance.Window 'Clear session')) { throw 'Could not clear recent previews.' }
+        if ($DeferGallery) {
+            $label = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Clear session')
+            $tree = [System.Windows.Automation.TreeScope]::Descendants
+            if ($instance.Window.FindFirst($tree, $label)) { throw 'The app returned to the gallery during the probe.' }
+            if (-not (Invoke-UiaByName $instance.Window 'Capture')) { throw 'Could not open Capture to clear previews.' }
+        }
+        if ($scenario -eq 'CaptureWithoutCopy' -or $Combined) {
+            $cleared = $false
+            for ($attempt = 0; $attempt -lt 25 -and -not $cleared; $attempt++) {
+                $cleared = Click-OwnedUiaControl $instance.Window 'Clear session'
+                if (-not $cleared) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $cleared) { throw 'Could not clear recent previews.' }
+        }
         for ($i = 0; $i -le 6; $i++) {
             Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
             if ($i -lt 6) { Start-Sleep -Seconds 10 }
@@ -128,8 +141,13 @@ foreach ($scenario in $scenarios) {
         if ($env:STOHS_RETENTION_HEAP_LOG) {
             $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru
             $null = $request.WaitForExit(4000)
-            $phases = @(Get-Content -LiteralPath $env:STOHS_RETENTION_HEAP_LOG)
-            if (-not ($phases -match '^trimmed,') -or @($phases -match '^activate,').Count -lt 2) { throw 'Heap samples or trim acknowledgement are missing.' }
+            $complete = $false
+            for ($attempt = 0; $attempt -lt 30 -and -not $complete; $attempt++) {
+                $phases = @(Get-Content -LiteralPath $env:STOHS_RETENTION_HEAP_LOG)
+                $complete = @($phases -match '^activate,').Count -ge 2 -and @($phases -match '^(before|after)-clear,').Count -eq 2
+                if (-not $complete) { Start-Sleep -Milliseconds 100 }
+            }
+            if (-not $complete) { throw 'The required heap samples are missing.' }
         }
         $points = Import-Csv -LiteralPath $data | Where-Object { $_.Phase -ne 'Active' -or [int]$_.Cycle -in 1, 20, 40, 60 }
         Write-Output $scenario
