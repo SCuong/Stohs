@@ -1020,6 +1020,25 @@ struct WindowHostState {
     _icon_small: Option<OwnedIcon>,
 }
 
+impl WindowHostState {
+    fn release_renderer(&mut self) {
+        if let Some(renderer) = self.renderer.take() {
+            let context = renderer.context.clone();
+            // SAFETY: The window's immediate context is used on this GUI thread.
+            unsafe { context.ClearState() };
+            drop(renderer);
+            // SAFETY: Releases resources whose destruction was deferred by Direct3D.
+            unsafe { context.Flush() };
+        }
+    }
+}
+
+impl Drop for WindowHostState {
+    fn drop(&mut self) {
+        self.release_renderer();
+    }
+}
+
 /// Managed Win32 + Direct3D11 + egui + UIA host window.
 pub struct EguiD3D11Window {
     hwnd: HWND,
@@ -1305,7 +1324,7 @@ impl EguiD3D11Window {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             let sp = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *mut WindowHostState;
             if !sp.is_null() {
-                (*sp).renderer = None;
+                (*sp).release_renderer();
             }
         }
     }
@@ -1470,7 +1489,7 @@ unsafe extern "system" fn host_wnd_proc(
                     let _ = KillTimer(Some(hwnd), TIMER_REPAINT_ID);
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
-                st.renderer = None;
+                st.release_renderer();
                 return LRESULT(0);
             }
             st.app.on_close_requested()

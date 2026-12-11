@@ -21,7 +21,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Measure isolated desktop operations on the packaged baseline
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ runner.os }}-cargo-win-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-win-
+      - name: Build the renderer teardown experiment
+        working-directory: rust
+        run: cargo build --release --locked -p stohs-app
+      - name: Measure isolated desktop operations on the experiment
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,9 +44,9 @@ jobs:
           New-Item -ItemType Directory -Path package | Out-Null
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-retention-probe.ps1 -PackageDir (Resolve-Path package).Path -CandidateExe rust/target/release/Stohs.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: synthetic-retention-samples
-          path: retention-evidence/*.csv
+          path: retention-evidence/

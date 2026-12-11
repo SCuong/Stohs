@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir)
+param([Parameter(Mandatory)][string]$PackageDir, [string]$CandidateExe)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -28,11 +28,19 @@ foreach ($name in $names) {
 }
 
 $OutDir = (New-Item -ItemType Directory -Force 'retention-evidence').FullName
+$expectedExeHash = $id.ExeSha256
+if ($CandidateExe) {
+    $CandidateExe = (Resolve-Path -LiteralPath $CandidateExe).Path
+    $expectedExeHash = (Get-FileHash -LiteralPath $CandidateExe).Hash
+}
+[ordered]@{ SourceCommit = $env:GITHUB_SHA; ExeSha256 = $expectedExeHash } | ConvertTo-Json |
+    Set-Content -LiteralPath (Join-Path $OutDir 'identity.json')
 foreach ($scenario in 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly') {
     $WorkRoot = Join-Path $env:RUNNER_TEMP $scenario
     Expand-Archive -LiteralPath $package -DestinationPath $WorkRoot
     $stagedExe = Join-Path $WorkRoot 'Stohs.exe'
-    if ((Get-FileHash -LiteralPath $stagedExe).Hash -ne $id.ExeSha256) { throw 'Wrong executable.' }
+    if ($CandidateExe) { Copy-Item -LiteralPath $CandidateExe -Destination $stagedExe }
+    if ((Get-FileHash -LiteralPath $stagedExe).Hash -ne $expectedExeHash) { throw 'Wrong executable.' }
     $mainTitle = 'Stohs ' + $id.Version
     $profile = (New-Item -ItemType Directory (Join-Path $WorkRoot 'Stohs-Rust')).FullName
     '{"Language":"English","DefaultTaskSettings":{"AfterCaptureJob":"None","GeneralSettings":{"ShowToastNotificationAfterTaskCompleted":false,"PlaySoundAfterAction":false}}}' |
