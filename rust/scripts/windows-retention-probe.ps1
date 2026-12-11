@@ -87,7 +87,7 @@ if ($CandidateExe) {
 [ordered]@{ SourceCommit = $(if ($CandidateExe) { $env:GITHUB_SHA } else { $id.Commit }); ProbeCommit = $env:GITHUB_SHA; ExeSha256 = $expectedExeHash } | ConvertTo-Json |
     Set-Content -LiteralPath (Join-Path $OutDir 'identity.json')
 $scenarios = if ($Combined) { 'Combined' } else { 'CaptureWithoutCopy', 'EditorPaintOnly', 'EditorCopyOnly', 'EditorEditOnly' }
-$cycles = if ($KeepRunningForClientProbe) { 200 } else { 60 }
+$cycles = if ($KeepRunningForClientProbe -or $CollectAutomationReferences) { 200 } else { 60 }
 foreach ($scenario in $scenarios) {
     $WorkRoot = Join-Path $env:RUNNER_TEMP "$variant-$scenario"
     Expand-Archive -LiteralPath $package -DestinationPath $WorkRoot
