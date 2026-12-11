@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PackageDir)
+param([Parameter(Mandatory)][string]$PackageDir, [ValidateRange(1,12)][int]$RecordingAttempts = 1)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -32,11 +32,15 @@ foreach ($name in $names) {
 }
 
 $checks = New-Object Collections.ArrayList
-$normalOut = Join-Path $env:RUNNER_TEMP 'mp4-normal-evidence'
-$OutDir = (New-Item -ItemType Directory $normalOut).FullName
-$WorkRoot = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'mp4-normal-work')).FullName
-Test-CaptureViewport GifCountdownAbort
-Test-CaptureViewport Mp4Recording
+$normalOut = @(for ($round = 1; $round -le $RecordingAttempts; $round++) {
+    $OutDir = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP "mp4-normal-$round-evidence")).FullName
+    $WorkRoot = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP "mp4-normal-$round-work")).FullName
+    $OutDir
+    Test-CaptureViewport GifCountdownAbort
+    Test-CaptureViewport Mp4Recording
+    if ($checks[-1].Status -ne 'PASS' -or $checks[-2].Status -ne 'PASS') { break }
+})
+$normalChecks = @($checks)
 
 # The second fixture proves whether video commits with no reliance on the UIA readiness check.
 $body = $definition.Extent.Text
@@ -54,16 +58,14 @@ $evidence = (New-Item -ItemType Directory 'mp4-evidence').FullName
 [ordered]@{
     BuildCommit = $manifest.Commit
     ExeSha256 = $manifest.ExeSha256
-    AbortPredecessor = $checks[0]
-    NormalRecording = $checks[1]
-    FixedDuration = $checks[2]
+    NormalChecks = $normalChecks
+    FixedDuration = $checks[-1]
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $evidence 'result.json')
-foreach ($dir in $normalOut, $OutDir) {
-    Get-ChildItem -LiteralPath $dir -Filter '*error.txt' -File | ForEach-Object {
-        $bucket = if ($dir -eq $normalOut) { 'normal' } else { 'fixed' }
-        Get-Content -LiteralPath $_.FullName | ForEach-Object { $_.Replace($env:RUNNER_TEMP,'<runner-temp>') } |
-            Add-Content -LiteralPath (Join-Path $evidence "$bucket-error.txt")
+foreach ($dir in @($normalOut) + $OutDir) {
+    $bucket = Split-Path $dir -Leaf
+    Get-ChildItem -LiteralPath $dir -Filter 'Mp4Recording-start-*.txt' -File | ForEach-Object {
+        (Get-Content -LiteralPath $_.FullName -Raw).Replace($env:RUNNER_TEMP,'<runner-temp>') |
+            Set-Content -LiteralPath (Join-Path $evidence "$bucket-$($_.Name)")
     }
 }
-Get-ChildItem -LiteralPath $normalOut -Filter 'Mp4Recording-start-unresolved.txt' -File |
-    Copy-Item -Destination $evidence
+if ($normalChecks.Count -ne 2 * $RecordingAttempts -or @($checks | Where-Object Status -ne 'PASS').Count) { exit 1 }

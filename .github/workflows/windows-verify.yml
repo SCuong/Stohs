@@ -147,7 +147,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path package | Out-Null
           $patterns = @('--pattern','build-identity.json','--pattern','Stohs-*-portable-x64.zip')
-          if ($env:PROBE_SCENARIO -ne 'mp4-probe') {
+          if ($env:PROBE_SCENARIO -notin 'mp4-probe', 'mp4-repeat-probe') {
             $patterns += @('--pattern','Stohs-*-setup-x64.exe','--pattern','desktop-review.zip')
           }
           gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package @patterns
@@ -166,8 +166,9 @@ jobs:
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $decoder, $true)
             $env:STOHS_TEST_FFPROBE = $decoder
           } finally { $zip.Dispose() }
-          if ($env:PROBE_SCENARIO -eq 'mp4-probe') {
-            powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-mp4-probe.ps1 -PackageDir (Resolve-Path package).Path
+          if ($env:PROBE_SCENARIO -in 'mp4-probe', 'mp4-repeat-probe') {
+            $attempts = if ($env:PROBE_SCENARIO -eq 'mp4-repeat-probe') { 12 } else { 1 }
+            powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-mp4-probe.ps1 -PackageDir (Resolve-Path package).Path -RecordingAttempts $attempts
             exit $LASTEXITCODE
           }
           $identity = Get-Content -LiteralPath package/build-identity.json -Raw | ConvertFrom-Json
