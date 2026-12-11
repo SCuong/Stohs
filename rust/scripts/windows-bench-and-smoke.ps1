@@ -24,13 +24,19 @@ param(
     [switch]$UseExtractedPackage,
     [switch]$RunSoak,
     [switch]$FailOnUiaMissing,
-    [switch]$AllowMissingPlaybackDevice
+    [switch]$AllowMissingPlaybackDevice,
+    [int]$SoakClientPid,
+    [int]$SoakElapsedOffset
 )
 
 $ErrorActionPreference = 'Stop'
 
 if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne [System.Threading.ApartmentState]::STA) {
     throw "windows-bench-and-smoke.ps1 must run in STA mode (powershell.exe -Sta ...)."
+}
+
+if ($SoakClientPid -and ($env:GITHUB_ACTIONS -ne 'true' -or -not $UseExtractedPackage)) {
+    throw 'The soak client requires a running portable fixture on the disposable Windows CI desktop.'
 }
 
 if (-not $Exe) {
@@ -55,7 +61,7 @@ if ($UseExtractedPackage) {
     if ($stagedExe -ne $Exe -or -not (Test-Path -LiteralPath (Join-Path $WorkRoot 'Portable') -PathType Leaf)) {
         throw 'The extracted package must supply its own executable and portable marker'
     }
-    if (Test-Path -LiteralPath (Join-Path $WorkRoot 'Stohs-Rust')) {
+    if (-not $SoakClientPid -and (Test-Path -LiteralPath (Join-Path $WorkRoot 'Stohs-Rust'))) {
         throw 'The extracted portable package already has a profile'
     }
 } else {
@@ -784,6 +790,116 @@ function Test-RegionShortcutSettings($mainWin) {
     throw 'The reassigned Fill shortcut was not saved to the portable profile'
 }
 
+function Read-EditorClipboardImage($Editor, [switch]$ExpectPng) {
+    $sequence = Set-SentinelClipboard 23 17
+    if (-not (Invoke-UiaByName $Editor 'Copy image')) { throw 'Editor Copy image was unavailable' }
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence) {
+            if ($ExpectPng) {
+                $data = [System.Windows.Forms.Clipboard]::GetData('PNG')
+                if ($data -is [IO.Stream]) {
+                    try {
+                        $png = [Drawing.Bitmap]::new($data)
+                        try { return $png.Clone() } finally { $png.Dispose() }
+                    } finally { $data.Dispose() }
+                }
+                throw 'The clipboard did not expose the required PNG with alpha'
+            }
+            $image = [System.Windows.Forms.Clipboard]::GetImage()
+            if ($image) { return $image }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'Editor did not write an image to the clipboard'
+}
+
+function Undo-EditorEditAndClose($Editor) {
+    $undo = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Undo')
+    $tree = [System.Windows.Automation.TreeScope]::Descendants
+    if (-not (Invoke-UiaByName $Editor 'Undo')) { throw 'The editor did not offer Undo' }
+    $settled = $false
+    for ($attempt = 0; $attempt -lt 30 -and -not $settled; $attempt++) {
+        $control = $Editor.FindFirst($tree, $undo)
+        $settled = $control -and -not $control.Current.IsEnabled
+        if (-not $settled) { Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $settled) { throw 'Undo did not clear the pending edit' }
+    $handle = [IntPtr]$Editor.Current.NativeWindowHandle
+    if (-not [StohsVerifyNative]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'The editor rejected Close' }
+    for ($attempt = 0; $attempt -lt 50 -and [StohsVerifyNative]::IsWindowVisible($handle); $attempt++) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ([StohsVerifyNative]::IsWindowVisible($handle)) { throw 'The editor stayed open after Undo and Close' }
+}
+
+function Write-SoakSample($Proc, [string]$Phase, [int]$Elapsed, [int]$Cycle, [string]$Path) {
+    $m = Get-MetricsSnapshot $Proc
+    [pscustomobject]@{
+        Phase = $Phase
+        TimeUtc = [DateTime]::UtcNow.ToString('o')
+        ElapsedSeconds = $Elapsed
+        Cycle = $Cycle
+        WorkingSetMB = $m.WorkingSetMB
+        PrivateMB = $m.PrivateMB
+        Handles = $m.Handles
+        GdiObjects = $m.GdiObjects
+        UserObjects = $m.UserObjects
+        CpuTotalMs = $m.CpuTotalMs
+    } | Export-Csv -LiteralPath $Path -Append -NoTypeInformation -Encoding UTF8
+}
+
+function Invoke-DesktopSoakLoad([int]$ClientPid, [int]$ElapsedOffset) {
+    $process = Get-Process -Id $ClientPid
+    if ($process.Path -ne $stagedExe) { throw 'The live soak process does not match the staged executable.' }
+    $source = Join-Path $WorkRoot 'selected image.png'
+    $path = Join-Path $OutDir 'desktop-soak.csv'
+    $load = [Diagnostics.Stopwatch]::StartNew()
+    for ($cycle = 1; $cycle -le 200; $cycle++) {
+        $due = 36 * ($cycle - 1)
+        while ($load.Elapsed.TotalSeconds -lt $due) {
+            Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling([Math]::Min(60000, 1000 * ($due - $load.Elapsed.TotalSeconds)))))
+        }
+        $capture = Invoke-RegionCaptureCycle $process.Id "SoakCapture$cycle" $false $false
+        if (-not $capture.Closed -or -not $capture.ClipboardChanged -or $capture.ImgSize -ne '301x201') {
+            throw "Soak capture $cycle did not return the requested region"
+        }
+        $cancel = Invoke-RegionCaptureCycle $process.Id "SoakCancel$cycle" $false $true
+        if (-not $cancel.Closed -or $cancel.ClipboardChanged) { throw "Soak cancel $cycle did not preserve the clipboard" }
+        $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-ImageEditor',('"' + $source + '"') -PassThru
+        $null = $request.WaitForExit(4000)
+        $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 8000
+        if (-not $editor) { throw "Soak editor $cycle did not open" }
+        $adjusted = $false
+        for ($i = 0; $i -lt 20 -and -not $adjusted; $i++) {
+            $adjusted = Click-OwnedUiaControl $editor 'Beautify'
+            if (-not $adjusted) { Start-Sleep -Milliseconds 100 }
+        }
+        if (-not $adjusted) { throw "Soak editor $cycle could not toggle Beautify" }
+        $edited = Read-EditorClipboardImage $editor
+        try {
+            if ($edited.Width -ne 144 -or $edited.Height -ne 128) { throw "Soak editor $cycle did not produce an edited image" }
+        } finally { $edited.Dispose() }
+        try { Undo-EditorEditAndClose $editor }
+        catch { throw "Soak editor $cycle could not undo and close. $($_.Exception.Message)" }
+        Write-SoakSample $process 'CaptureEditCancel' ($ElapsedOffset + [int]$load.Elapsed.TotalSeconds) $cycle $path
+        if ($cycle % 20 -eq 0) { Write-Host "Soak completed $cycle/200 cycles" }
+    }
+    while ($load.Elapsed.TotalSeconds -lt 7200) {
+        Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling([Math]::Min(60000, 1000 * (7200 - $load.Elapsed.TotalSeconds)))))
+    }
+    $load.Stop()
+    $main = Find-WindowByPidAndTitle -TargetPid $ClientPid -TitleSubstring $mainTitle -TimeoutMs 8000
+    if (-not $main -or -not (Click-OwnedUiaControl $main 'Clear session')) { throw 'Could not release gallery previews after soak' }
+    Write-SoakSample $process 'BeforeClientExit' ($ElapsedOffset + [int]$load.Elapsed.TotalSeconds) 200 $path
+    [int]$load.Elapsed.TotalSeconds | Set-Content -LiteralPath (Join-Path $WorkRoot 'desktop-soak-load-seconds.txt')
+}
+
+if ($SoakClientPid) {
+    Invoke-DesktopSoakLoad $SoakClientPid $SoakElapsedOffset
+    exit 0
+}
+
 $proc = $null
 $startupColdHwndMs = -1
 $startupColdUiaMs = -1
@@ -1459,49 +1575,6 @@ function Test-EditorSaveAs {
             if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(1500)) { $process.Kill() }
         }
     }
-}
-
-function Read-EditorClipboardImage($Editor, [switch]$ExpectPng) {
-    $sequence = Set-SentinelClipboard 23 17
-    if (-not (Invoke-UiaByName $Editor 'Copy image')) { throw 'Editor Copy image was unavailable' }
-    for ($attempt = 0; $attempt -lt 40; $attempt++) {
-        if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $sequence) {
-            if ($ExpectPng) {
-                $data = [System.Windows.Forms.Clipboard]::GetData('PNG')
-                if ($data -is [IO.Stream]) {
-                    try {
-                        $png = [Drawing.Bitmap]::new($data)
-                        try { return $png.Clone() } finally { $png.Dispose() }
-                    } finally { $data.Dispose() }
-                }
-                throw 'The clipboard did not expose the required PNG with alpha'
-            }
-            $image = [System.Windows.Forms.Clipboard]::GetImage()
-            if ($image) { return $image }
-        }
-        Start-Sleep -Milliseconds 100
-    }
-    throw 'Editor did not write an image to the clipboard'
-}
-
-function Undo-EditorEditAndClose($Editor) {
-    $undo = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, 'Undo')
-    $tree = [System.Windows.Automation.TreeScope]::Descendants
-    if (-not (Invoke-UiaByName $Editor 'Undo')) { throw 'The editor did not offer Undo' }
-    $settled = $false
-    for ($attempt = 0; $attempt -lt 30 -and -not $settled; $attempt++) {
-        $control = $Editor.FindFirst($tree, $undo)
-        $settled = $control -and -not $control.Current.IsEnabled
-        if (-not $settled) { Start-Sleep -Milliseconds 100 }
-    }
-    if (-not $settled) { throw 'Undo did not clear the pending edit' }
-    $handle = [IntPtr]$Editor.Current.NativeWindowHandle
-    if (-not [StohsVerifyNative]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'The editor rejected Close' }
-    for ($attempt = 0; $attempt -lt 50 -and [StohsVerifyNative]::IsWindowVisible($handle); $attempt++) {
-        Start-Sleep -Milliseconds 100
-    }
-    if ([StohsVerifyNative]::IsWindowVisible($handle)) { throw 'The editor stayed open after Undo and Close' }
 }
 
 function Test-EditorInsertImage {
@@ -4100,29 +4173,12 @@ function Test-RecordingDeviceSettings($Process, [string]$Exe, [string]$Stage, [s
     Add-Check 'RecordingDefaultDeviceSelection' $(if ($saved -and $retained) { 'PASS' } else { 'FAIL' }) "LegacyIdRetainedUntilClick=$retained, DefaultPersisted=$saved"
 }
 
-function Write-SoakSample($Proc, [string]$Phase, [int]$Elapsed, [int]$Cycle, [string]$Path) {
-    $m = Get-MetricsSnapshot $Proc
-    [pscustomobject]@{
-        Phase = $Phase
-        TimeUtc = [DateTime]::UtcNow.ToString('o')
-        ElapsedSeconds = $Elapsed
-        Cycle = $Cycle
-        WorkingSetMB = $m.WorkingSetMB
-        PrivateMB = $m.PrivateMB
-        Handles = $m.Handles
-        GdiObjects = $m.GdiObjects
-        UserObjects = $m.UserObjects
-        CpuTotalMs = $m.CpuTotalMs
-    } | Export-Csv -LiteralPath $Path -Append -NoTypeInformation -Encoding UTF8
-}
-
 function Test-DesktopSoak {
     $path = Join-Path $OutDir 'desktop-soak.csv'
     $config = Join-Path $WorkRoot 'Stohs-Rust/ApplicationConfig.json'
     $original = [IO.File]::ReadAllBytes($config)
     $process = $null
     $clean = $false
-    $source = Join-Path $WorkRoot 'selected image.png'
     Set-AfterCaptureJobConfig 'CopyImageToClipboard'
     try {
         $instance = Launch-StohsAndWaitReady @('-NoHotkeys')
@@ -4132,42 +4188,12 @@ function Test-DesktopSoak {
             if ($i -gt 0) { Start-Sleep -Seconds 60 }
             Write-SoakSample $process 'IdleBefore' ([int]$clock.Elapsed.TotalSeconds) 0 $path
         }
-        $load = [Diagnostics.Stopwatch]::StartNew()
-        for ($cycle = 1; $cycle -le 200; $cycle++) {
-            $due = 36 * ($cycle - 1)
-            while ($load.Elapsed.TotalSeconds -lt $due) {
-                Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling([Math]::Min(60000, 1000 * ($due - $load.Elapsed.TotalSeconds)))))
-            }
-            $capture = Invoke-RegionCaptureCycle $process.Id "SoakCapture$cycle" $false $false
-            if (-not $capture.Closed -or -not $capture.ClipboardChanged -or $capture.ImgSize -ne '301x201') {
-                throw "Soak capture $cycle did not return the requested region"
-            }
-            $cancel = Invoke-RegionCaptureCycle $process.Id "SoakCancel$cycle" $false $true
-            if (-not $cancel.Closed -or $cancel.ClipboardChanged) { throw "Soak cancel $cycle did not preserve the clipboard" }
-            $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-ImageEditor',('"' + $source + '"') -PassThru
-            $null = $request.WaitForExit(4000)
-            $editor = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Image editor' -TimeoutMs 8000
-            if (-not $editor) { throw "Soak editor $cycle did not open" }
-            $adjusted = $false
-            for ($i = 0; $i -lt 20 -and -not $adjusted; $i++) {
-                $adjusted = Click-OwnedUiaControl $editor 'Beautify'
-                if (-not $adjusted) { Start-Sleep -Milliseconds 100 }
-            }
-            if (-not $adjusted) { throw "Soak editor $cycle could not toggle Beautify" }
-            $edited = Read-EditorClipboardImage $editor
-            try {
-                if ($edited.Width -ne 144 -or $edited.Height -ne 128) { throw "Soak editor $cycle did not produce an edited image" }
-            } finally { $edited.Dispose() }
-            try { Undo-EditorEditAndClose $editor }
-            catch { throw "Soak editor $cycle could not undo and close. $($_.Exception.Message)" }
-            Write-SoakSample $process 'CaptureEditCancel' ([int]$clock.Elapsed.TotalSeconds) $cycle $path
-            if ($cycle % 20 -eq 0) { Write-Host "Soak completed $cycle/200 cycles" }
-        }
-        while ($load.Elapsed.TotalSeconds -lt 7200) {
-            Start-Sleep -Milliseconds ([int][Math]::Max(0, [Math]::Ceiling([Math]::Min(60000, 1000 * (7200 - $load.Elapsed.TotalSeconds)))))
-        }
-        $load.Stop()
-        if (-not (Click-OwnedUiaControl $instance.Window 'Clear session')) { throw 'Could not release gallery previews after soak' }
+        # Retire the UI Automation client before measuring the still-running application's idle footprint.
+        & (Join-Path $PSHOME 'powershell.exe') -STA -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
+            -Exe $stagedExe -WorkRoot $WorkRoot -OutDir $OutDir -UseExtractedPackage `
+            -SoakClientPid $process.Id -SoakElapsedOffset ([int]$clock.Elapsed.TotalSeconds)
+        if ($LASTEXITCODE -ne 0) { throw "The desktop soak client exited with code $LASTEXITCODE." }
+        $loadSeconds = [int](Get-Content -LiteralPath (Join-Path $WorkRoot 'desktop-soak-load-seconds.txt') -Raw)
         for ($i = 0; $i -le 30; $i++) {
             if ($i -gt 0) { Start-Sleep -Seconds 60 }
             Write-SoakSample $process 'IdleAfterClear' ([int]$clock.Elapsed.TotalSeconds) 200 $path
@@ -4184,9 +4210,11 @@ function Test-DesktopSoak {
         $privateGrowth = (& $median $idleAfter 'PrivateMB') - $initialPrivate
         $gdiGrowth = (& $median $idleAfter 'GdiObjects') - (& $median $idleBefore 'GdiObjects')
         $userGrowth = (& $median $idleAfter 'UserObjects') - (& $median $idleBefore 'UserObjects')
-        $within = $privateGrowth -le [Math]::Max(32, $initialPrivate * 0.15) -and $gdiGrowth -le 5 -and $userGrowth -le 5
+        $cycles = @($rows | Where-Object Phase -eq 'CaptureEditCancel').Count
+        $within = $cycles -eq 200 -and $loadSeconds -ge 7200 -and
+            $privateGrowth -le [Math]::Max(32, $initialPrivate * 0.15) -and $gdiGrowth -le 5 -and $userGrowth -le 5
         $clean = Stop-StohsInstance $process
-        Add-Check 'DesktopSoak200Cycles' $(if ($within -and $clean) { 'PASS' } else { 'FAIL' }) "Cycles=200, LoadSeconds=$([int]$load.Elapsed.TotalSeconds), PrivateDeltaMiB=$privateGrowth, GdiDelta=$gdiGrowth, UserDelta=$userGrowth, CleanExit=$clean"
+        Add-Check 'DesktopSoak200Cycles' $(if ($within -and $clean) { 'PASS' } else { 'FAIL' }) "Cycles=$cycles, LoadSeconds=$loadSeconds, PrivateDeltaMiB=$privateGrowth, GdiDelta=$gdiGrowth, UserDelta=$userGrowth, CleanExit=$clean"
     } finally {
         if ($process -and -not $process.HasExited -and -not (Stop-StohsInstance $process)) { $process.Kill() }
         [IO.File]::WriteAllBytes($config, $original)
