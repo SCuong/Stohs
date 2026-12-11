@@ -3509,6 +3509,12 @@ Sau đó, bạn có thể tắt nó từ menu "Sau khi chụp tác vụ".</value
   <data name="StohsUi_SourceCode" xml:space="preserve">
     <value>Mã nguồn</value>
   </data>
+  <data name="StohsUi_AboutCopyright" xml:space="preserve">
+    <value>Bản quyền © 2007–2026 Nhóm ShareX và © 2026 những người đóng góp cho Stohs.</value>
+  </data>
+  <data name="StohsUi_AboutWarranty" xml:space="preserve">
+    <value>Bạn có thể phân phối lại Stohs theo GPL. Phần mềm được cung cấp không kèm bảo hành.</value>
+  </data>
   <data name="StohsUi_Appearance" xml:space="preserve">
     <value>Giao diện</value>
   </data>

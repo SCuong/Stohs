@@ -42,6 +42,15 @@ pub fn show_about_panel(ui: &mut Ui, language: SupportedLanguage) -> bool {
                     "StohsUi_AboutSummary",
                     "Capture, annotate, and record the screen on Windows.",
                 ));
+                ui.add_space(8.0);
+                ui.label(label(
+                    "StohsUi_AboutCopyright",
+                    "Copyright © 2007–2026 ShareX Team and © 2026 Stohs contributors.",
+                ));
+                ui.label(label(
+                    "StohsUi_AboutWarranty",
+                    "You may redistribute Stohs under the GPL. It comes without warranty.",
+                ));
                 ui.add_space(12.0);
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {

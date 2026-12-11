@@ -401,7 +401,7 @@ mod tests {
             let buttons = state.buttons().collect::<Vec<_>>();
             assert_eq!(buttons.len(), 15);
             assert!(buttons.iter().all(|(_, _, label)| *label != "Capture"));
-            assert_eq!(buttons[0].0.y != buttons.last().unwrap().0.y, wraps);
+            assert_eq!(buttons[0].0.y != buttons[14].0.y, wraps);
             assert!(buttons.iter().all(|(button, _, _)| {
                 button.width >= 44 && button.height == 44 && state.panel().contains_rect(*button)
             }));
@@ -429,8 +429,8 @@ mod tests {
         let key = u16::from(b'G');
         let region = Action::Tool(Tool::Region);
         assert_eq!(state.action_for_key(key), Some(region));
-        let pen = state.action_for_key(u16::from(b'P')).unwrap();
-        assert_eq!(pen, Action::Tool(Tool::Pen));
+        let pen = Action::Tool(Tool::Pen);
+        assert_eq!(state.action_for_key(u16::from(b'P')), Some(pen));
         state.apply(pen);
         assert!(state.holds_selection());
         assert_eq!(state.action_for_key(key), Some(region));
@@ -442,7 +442,8 @@ mod tests {
         state.apply(region);
         assert!(state.holds_selection());
         state.apply(pen);
-        state.apply(state.action_for_key(key).unwrap());
+        assert_eq!(state.action_for_key(key), Some(region));
+        state.apply(region);
         assert!(!state.holds_selection());
     }
 

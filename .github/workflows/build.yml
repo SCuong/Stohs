@@ -15,6 +15,10 @@ on:
         description: 'Rebuild the attached corresponding source in an empty Cargo home'
         type: boolean
         default: false
+
+permissions:
+  contents: read
+
 jobs:
   ubuntu-checks:
     runs-on: ubuntu-latest
@@ -97,12 +101,16 @@ jobs:
         working-directory: rust
         run: cargo build --release --locked -p stohs-app
 
-      - name: Stage and verify the private portable package
+      - name: Stage Windows installer, portable package, and corresponding source
         shell: pwsh
         run: |
           $root = Join-Path $env:RUNNER_TEMP ("Portable Stohs Vi$([char]0x1ec7)t")
           rust/scripts/stage-windows-verification.ps1 -Evidence artifacts/tests/rust-windows-verify -Extracted $root
           "STOHS_TEST_PACKAGE=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Verify per-user Windows installation and uninstall
+        shell: pwsh
+        run: rust/scripts/windows-installer-smoke.ps1 -Evidence artifacts/tests/rust-windows-verify -Extracted $env:STOHS_TEST_PACKAGE
 
       - name: Prepare MP4 verification decoder
         shell: pwsh
@@ -140,8 +148,8 @@ jobs:
         shell: pwsh
         run: |
           $evidence = (Resolve-Path 'artifacts/tests/rust-windows-verify').Path
-          $source = Join-Path $evidence 'Stohs-corresponding-source.zip'
           $identity = Get-Content -LiteralPath (Join-Path $evidence 'build-identity.json') -Raw | ConvertFrom-Json
+          $source = Join-Path $evidence $identity.SourceArchive
           if ($identity.Commit -ne $env:GITHUB_SHA -or (Get-FileHash -LiteralPath $source).Hash -ne $identity.SourceArchiveSha256) {
             throw 'The corresponding source does not match the recorded package'
           }
@@ -166,7 +174,7 @@ jobs:
             try {
               for ($attempt = 0; $attempt -lt 120 -and -not $application.HasExited -and -not $opened; $attempt++) {
                 $application.Refresh()
-                $opened = $application.MainWindowHandle -ne [IntPtr]::Zero -and $application.MainWindowTitle -like 'Stohs 22.*'
+                $opened = $application.MainWindowHandle -ne [IntPtr]::Zero -and $application.MainWindowTitle -eq "Stohs $($identity.Version)"
                 if (-not $opened) { Start-Sleep -Milliseconds 100 }
               }
             } finally {

@@ -396,7 +396,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let main_win = EguiD3D11Window::create(
         HostWindowOptions {
-            title: "Stohs 22.2".to_string(),
+            title: concat!("Stohs ", env!("CARGO_PKG_VERSION")).to_string(),
             language: initial_language,
             width: 900,
             height: 640,

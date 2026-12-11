@@ -372,6 +372,7 @@ unsafe extern "system" fn pin_wnd_proc(
             // SAFETY: The caption message expects screen coordinates for this window.
             if unsafe { ClientToScreen(hwnd, &mut point) }.as_bool() {
                 let position = u32::from(point.x as u16) | (u32::from(point.y as u16) << 16);
+                // SAFETY: The message targets this window and carries packed coordinates by value.
                 unsafe {
                     let _ = PostMessageW(
                         Some(hwnd),

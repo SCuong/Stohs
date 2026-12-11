@@ -1958,7 +1958,7 @@ fn install_windows_system_fonts(ctx: &Context, fallback: Option<&str>) {
 
 #[cfg(test)]
 #[test]
-fn installed_language_fonts_cover_names_and_ui_text() {
+fn installed_language_fonts_cover_names_and_ui_text() -> Result<(), &'static str> {
     use SupportedLanguage as Language;
 
     let ctx = Context::default();
@@ -1970,7 +1970,7 @@ fn installed_language_fonts_cover_names_and_ui_text() {
         (Language::Thai, "ไทย การตั้งค่า"),
         (Language::TraditionalChinese, "繁體中文 捲動擷取"),
     ] {
-        let fallback = language_font_fallback(language).expect("script has a font mapping");
+        let fallback = language_font_fallback(language).ok_or("script has no font mapping")?;
         // Some Windows editions only install fonts for configured language packs.
         if !windows_font_path(fallback).is_file() {
             continue;
@@ -1984,6 +1984,7 @@ fn installed_language_fonts_cover_names_and_ui_text() {
             );
         });
     }
+    Ok(())
 }
 
 fn color_image_bytes(img: &egui::ColorImage) -> Vec<u8> {

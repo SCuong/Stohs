@@ -367,8 +367,8 @@ fn large_editor_and_after_capture_previews_keep_the_original_image() {
             output
                 .textures_delta
                 .set
-                .iter()
-                .flat_map(|(_, deltas)| deltas)
+                .values()
+                .flatten()
                 .any(|delta| delta.image.resolution() == [8192, 58])
         );
     }
