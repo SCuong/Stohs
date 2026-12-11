@@ -1845,15 +1845,17 @@ impl EditorView {
                     localized_editor_tool_label(tool, language),
                     tool.shortcut_key()
                 );
-                if ui
+                let button = ui
                     .add(
                         egui::Button::selectable(selected, &label)
                             .min_size(egui::vec2(ui.available_width(), 44.0))
                             .wrap(),
                     )
-                    .on_hover_text(label)
-                    .clicked()
-                {
+                    .on_hover_text(label);
+                let _ = ui.ctx().accesskit_node_builder(button.id, |node| {
+                    node.add_action(egui::accesskit::Action::ScrollIntoView);
+                });
+                if button.clicked() {
                     self.set_tool(tool);
                     if close_on_selection {
                         ui.close();

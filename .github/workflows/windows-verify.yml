@@ -81,6 +81,24 @@ jobs:
         shell: pwsh
         run: rust/scripts/windows-installer-smoke.ps1 -Evidence artifacts/tests/rust-windows-verify -Extracted $env:STOHS_TEST_PACKAGE
 
+      - name: Stage packages for independent desktop testing
+        if: ${{ startsWith(inputs.draft_tag, 'review-') }}
+        shell: pwsh
+        working-directory: artifacts/tests/rust-windows-verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:DRAFT_TAG -cne ('review-' + $env:GITHUB_SHA.Substring(0, 12))) { throw 'Unexpected review draft tag' }
+          $draft = gh release view $env:DRAFT_TAG --repo $env:GITHUB_REPOSITORY --json isDraft,targetCommitish | ConvertFrom-Json
+          $identity = Get-Content -LiteralPath 'build-identity.json' -Raw | ConvertFrom-Json
+          if (-not $draft.isDraft -or $draft.targetCommitish -cne $env:GITHUB_SHA -or $identity.Commit -cne $env:GITHUB_SHA) {
+            throw 'The draft and build identity must target this exact commit'
+          }
+          gh release upload $env:DRAFT_TAG $identity.Installer $identity.Package $identity.SourceArchive SHA256SUMS.txt build-identity.json --repo $env:GITHUB_REPOSITORY
+
       - name: Prepare MP4 verification decoder
         if: ${{ !cancelled() && env.STOHS_TEST_PACKAGE }}
         shell: pwsh
@@ -125,6 +143,7 @@ jobs:
             @('-Exe', 'rust/target/release/Stohs.exe')
           }
           if ($env:STOHS_TEST_PACKAGE -and $env:RUN_SOAK -eq 'true') { $inputArgs += '-RunSoak' }
+          if ($endpoints.Count -eq 0) { $inputArgs += '-AllowMissingPlaybackDevice' }
           powershell.exe -Sta -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-bench-and-smoke.ps1 @inputArgs -OutDir artifacts/tests/rust-windows-verify -FailOnUiaMissing
 
       - name: Replay the packaged Windows source build in an isolated Cargo home
@@ -221,11 +240,10 @@ jobs:
             $assets = @()
             if ($identity) {
               if ($identity.Commit -ne $env:GITHUB_SHA) { throw 'Build identity does not match the commit' }
-              $assets += @($identity.Installer, $identity.Package, $identity.SourceArchive, 'SHA256SUMS.txt', 'build-identity.json')
             }
             if ($review) {
               $reviewFiles = @(Get-ChildItem -File | Where-Object {
-                $_.Extension -eq '.png' -or $_.Name -in @('summary.json', 'benchmarks.csv', 'source-rebuild.json', 'package-files.json', 'windows-release-feature-tree.txt', 'notices-needing-review.txt', 'native-imports.txt', 'desktop-soak.csv', 'scrolling-error.txt', 'install-clean.log', 'install-in-place.log', 'upgrade-running.log', 'uninstall-running.log', 'uninstall.log')
+                $_.Extension -eq '.png' -or $_.Name -in @('summary.json', 'benchmarks.csv', 'source-rebuild.json', 'package-files.json', 'windows-release-feature-tree.txt', 'notices-needing-review.txt', 'native-imports.txt', 'desktop-soak.csv', 'scrolling-error.txt', 'install-clean.log', 'install-in-place.log', 'upgrade-running.log', 'uninstall-running.log', 'uninstall.log', 'region-shortcut-settings-uia.txt', 'recording-audio-settings.txt', 'photo-advanced-selection-controls.txt', 'editor-insert-unresolved.txt')
               })
               if ($reviewFiles.Count) {
                 Compress-Archive -LiteralPath $reviewFiles.FullName -DestinationPath 'desktop-review.zip'
@@ -236,6 +254,7 @@ jobs:
                   -not $identity -or $env:DRAFT_TAG -cne "v$($identity.Version)") {
                 throw 'Release assets require the full Windows suite, soak and source rebuild for the matching version'
               }
+              $assets += @($identity.Installer, $identity.Package, $identity.SourceArchive, 'SHA256SUMS.txt', 'build-identity.json')
             }
             if (-not $assets.Count) { throw 'No draft assets are available' }
             gh release upload $env:DRAFT_TAG @assets --repo $env:GITHUB_REPOSITORY

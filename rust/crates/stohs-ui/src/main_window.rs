@@ -1377,6 +1377,7 @@ impl MainWindowView {
                             });
                             let _ = ui.ctx().accesskit_node_builder(resp.id, |node| {
                                 node.set_author_id(format!("recent-capture-{card_id}"));
+                                node.add_action(egui::accesskit::Action::ScrollIntoView);
                             });
                             if let Some(path) = image_path {
                                 resp.dnd_set_drag_payload(path.clone());

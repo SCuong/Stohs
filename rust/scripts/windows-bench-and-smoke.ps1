@@ -23,7 +23,8 @@ param(
     [string]$OutDir = '',
     [switch]$UseExtractedPackage,
     [switch]$RunSoak,
-    [switch]$FailOnUiaMissing
+    [switch]$FailOnUiaMissing,
+    [switch]$AllowMissingPlaybackDevice
 )
 
 $ErrorActionPreference = 'Stop'
@@ -415,6 +416,14 @@ function Invoke-UiaByName($MainWin, [string]$TargetName) {
     return $false
 }
 
+function Show-UiaScrollItem($Node) {
+    $scroll = $null
+    if ($Node.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scroll)) {
+        $scroll.ScrollIntoView()
+        Start-Sleep -Milliseconds 160
+    }
+}
+
 function Click-OwnedUiaControl($Window, [string]$Name, [System.Windows.Automation.ControlType]$ControlType) {
     $byName = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
@@ -425,6 +434,7 @@ function Click-OwnedUiaControl($Window, [string]$Name, [System.Windows.Automatio
     } else { $byName }
     $node = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
     if (-not $node -or -not $node.Current.IsEnabled) { return $false }
+    Show-UiaScrollItem $node
     $rect = $node.Current.BoundingRectangle
     if ($rect.IsEmpty) { return $false }
     $hwnd = [IntPtr]$Window.Current.NativeWindowHandle
@@ -1320,7 +1330,7 @@ function Test-EditorSource {
     }
 }
 
-function Find-EditorOwnedDialog($Editor, [int]$OwnerPid, [string]$Title) {
+function Find-OwnedDialog($OwnerWindow, [int]$OwnerPid, [string]$Title) {
     $window = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
         [System.Windows.Automation.ControlType]::Window)
@@ -1332,7 +1342,11 @@ function Find-EditorOwnedDialog($Editor, [int]$OwnerPid, [string]$Title) {
     $condition = [System.Windows.Automation.AndCondition]::new($conditions)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.ElapsedMilliseconds -lt 8000) {
-        $dialog = $Editor.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
+        $dialog = $OwnerWindow.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
+        if (-not $dialog) {
+            $dialog = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
+                [System.Windows.Automation.TreeScope]::Children, $condition)
+        }
         if ($dialog -and [StohsVerifyNative]::IsWindowVisible([IntPtr]$dialog.Current.NativeWindowHandle)) {
             return $dialog
         }
@@ -1360,7 +1374,7 @@ function Test-EditorSaveAs {
             if (-not $opened) { Start-Sleep -Milliseconds 100 }
         }
         if (-not $opened) { throw 'Save As could not be invoked through UI Automation' }
-        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Save image'
+        $dialog = Find-OwnedDialog $editor $process.Id 'Save image'
         if (-not $dialog) {
             Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-save-as-unresolved.txt')
             throw 'Save As did not open a file dialog'
@@ -1379,7 +1393,7 @@ function Test-EditorSaveAs {
         Add-Check 'EditorSaveAsCancel' $status "EditorAndSourcePreserved=$cancelled"
 
         if (-not (Invoke-UiaByName $editor 'Save as...')) { throw 'The editor could not reopen Save As' }
-        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Save image'
+        $dialog = Find-OwnedDialog $editor $process.Id 'Save image'
         if (-not $dialog) { throw 'The destination dialog did not return for the save attempt' }
         $editType = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -1476,8 +1490,11 @@ function Test-EditorInsertImage {
             $picked = Click-OwnedUiaControl $editor 'Image (I)'
             if (-not $picked) { Start-Sleep -Milliseconds 100 }
         }
-        if (-not $picked) { throw 'The Image tool could not be selected' }
-        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Open image'
+        if (-not $picked) {
+            Dump-UiaDescendants $editor (Join-Path $OutDir 'editor-insert-unresolved.txt')
+            throw 'The Image tool could not be selected'
+        }
+        $dialog = Find-OwnedDialog $editor $process.Id 'Open image'
         if (-not $dialog) { throw 'Image tool did not open the native file picker' }
         if (-not (Invoke-UiaByName $dialog 'Cancel')) { throw 'Open dialog cannot be cancelled' }
         $dh = [IntPtr]$dialog.Current.NativeWindowHandle
@@ -1488,7 +1505,7 @@ function Test-EditorInsertImage {
         try { $kept = $base.Width -eq 64 -and $base.Height -eq 48 } finally { $base.Dispose() }
         Add-Check 'EditorInsertCancel' $(if ($kept) { 'PASS' } else { 'FAIL' }) "BaseDimensionsPreserved=$kept"
         if (-not (Click-OwnedUiaControl $editor 'Image (I)')) { throw 'Image tool cannot be reopened' }
-        $dialog = Find-EditorOwnedDialog $editor $process.Id 'Open image'
+        $dialog = Find-OwnedDialog $editor $process.Id 'Open image'
         if (-not $dialog) { throw 'Open image picker did not return' }
         $byLabel = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::NameProperty, 'File name:')
@@ -1959,9 +1976,10 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                         $inverted.GetPixel(18,10).ToArgb() -eq [Drawing.Color]::DeepSkyBlue.ToArgb()
                     $inverted.Save((Join-Path $OutDir 'photo-inverse-find-edges.png'))
                 } finally { $inverted.Dispose() }
-                foreach ($control in @('Undo','Undo','Selection',("Feather$([char]0x2026)"),'Apply selection','Invert colors')) {
+                foreach ($control in @('Undo','Undo','Selection',("Feather$([char]0x2026)"),'Apply selection')) {
                     if (-not (Click-OwnedUiaControl $editor $control)) { throw "Could not activate $control" }
                 }
+                if (-not (Click-PhotoAdjustment $editor 'Invert colors')) { throw 'Could not activate Invert colors' }
                 $output = Read-EditorClipboardImage $editor
                 try {
                     $edge = $output.GetPixel(10,10)
@@ -2346,7 +2364,7 @@ function Test-EditorCutOutAndClose {
                 [StohsVerifyNative]::SetForegroundWindow($hwnd) | Out-Null
                 if ([StohsVerifyNative]::GetForegroundWindow() -ne $hwnd) { throw 'Editor lost focus before Escape' }
                 [StohsVerifyNative]::SendEscape()
-                $dialog = Find-EditorOwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
+                $dialog = Find-OwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
                 if (-not $dialog) { throw 'Dirty Escape did not offer Stay' }
                 $dh = [IntPtr]$dialog.Current.NativeWindowHandle
                 if (-not (Invoke-UiaByName $dialog 'Cancel')) { throw 'Stay unavailable' }
@@ -2361,7 +2379,7 @@ function Test-EditorCutOutAndClose {
                 $lock = [IO.File]::Open($source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
                 try {
                     if (-not [StohsVerifyNative]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Could not close the editor for the locked-file attempt' }
-                    $dialog = Find-EditorOwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
+                    $dialog = Find-OwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
                     if (-not $dialog -or -not (Invoke-UiaByName $dialog 'Yes')) { throw 'Could not retry saving from the editor close dialog' }
                     $reported = $false
                     for ($attempt = 0; $attempt -lt 40 -and -not $reported -and [StohsVerifyNative]::IsWindowVisible($hwnd); $attempt++) {
@@ -2379,7 +2397,7 @@ function Test-EditorCutOutAndClose {
                 } finally { $lock.Dispose() }
             }
             if (-not [StohsVerifyNative]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Native editor close unavailable' }
-            $dialog = Find-EditorOwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
+            $dialog = Find-OwnedDialog $editor $process.Id "Stohs $([char]0x2014) Unsaved changes"
             $button = if ($columns) { 'No' } else { 'Yes' }
             if (-not $dialog -or -not (Invoke-UiaByName $dialog $button)) { throw "Dirty native close did not offer $button" }
             for ($attempt = 0; $attempt -lt 40 -and [StohsVerifyNative]::IsWindowVisible($hwnd); $attempt++) {
@@ -3248,7 +3266,7 @@ function Test-ClipboardPin {
                 if (-not [StohsVerifyNative]::PostMessage($largeHandle, 0x0111, [IntPtr]1001, [IntPtr]::Zero)) {
                     throw 'Could not request pin copy while the clipboard is locked'
                 }
-                $warning = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Clipboard copy failed' -TimeoutMs 5000
+                $warning = Find-OwnedDialog $largePin $process.Id "Stohs $([char]0x2014) Clipboard copy failed"
                 $untouched = [StohsVerifyNative]::GetClipboardSequenceNumber() -eq $sequence
             } finally {
                 if (-not [StohsVerifyNative]::CloseClipboard()) { throw 'Could not release the pin fixture clipboard' }
@@ -3397,7 +3415,11 @@ function Test-GalleryCombine([switch]$Configured, [switch]$Multiple) {
     $exe = Join-Path $stage 'Stohs.exe'
     Copy-Item -LiteralPath $stagedExe -Destination $exe
     New-Item -ItemType File -Path (Join-Path $stage 'Portable') | Out-Null
-    $task = @{ AfterCaptureJob = 'SaveImageToFile, CopyImageToClipboard'; CaptureSettings = @{ ShowCursor = $false } }
+    $task = @{
+        AfterCaptureJob = 'SaveImageToFile, CopyImageToClipboard'
+        CaptureSettings = @{ ShowCursor = $false }
+        GeneralSettings = @{ ShowToastNotificationAfterTaskCompleted = $false }
+    }
     if ($Configured) {
         $task.ToolsSettings = @{ ImageCombinerOptions = @{ Alignment = 'RightOrBottom'; Space = 3; AutoFillBackground = $false } }
     }
@@ -3454,6 +3476,7 @@ function Test-GalleryCombine([switch]$Configured, [switch]$Multiple) {
                     if (-not $card) { Start-Sleep -Milliseconds 100 }
                 }
                 if (-not $card) { throw "Gallery capture $id did not appear" }
+                Show-UiaScrollItem $card
                 $r = $card.Current.BoundingRectangle
                 $x = [int]($r.Left + $r.Width * 0.5)
                 $y = [int]($r.Top + $r.Height * 0.45)
@@ -4013,19 +4036,9 @@ function Test-RecordingDeviceSettings($Process, [string]$Exe, [string]$Stage, [s
     $config = Join-Path $Profile 'ApplicationConfig.json'
     $before = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
     $retained = $before.DefaultTaskSettings.CaptureSettings.ScreenRecordSystemAudioDeviceId -eq 'stohs-test-nonexistent-audio-endpoint'
-    $byName = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, 'System audio device')
-    $byType = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
-    $condition = [System.Windows.Automation.AndCondition]::new($byName, $byType)
     $opened = $false
     for ($attempt = 0; $attempt -lt 22 -and -not $opened; $attempt++) {
-        $device = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($device -and $device.Current.IsEnabled) {
-            $deviceRect = $device.Current.BoundingRectangle
-            $opened = [StohsVerifyNative]::ClickOwned($hwnd, [int]($deviceRect.X + $deviceRect.Width / 2),
-                [int]($deviceRect.Y + $deviceRect.Height / 2))
-        }
+        $opened = Click-OwnedUiaControl $main 'System audio device' ([System.Windows.Automation.ControlType]::ComboBox)
         if (-not $opened) { Start-Sleep -Milliseconds 100 }
     }
     Dump-UiaDescendants $main (Join-Path $OutDir 'recording-audio-settings.txt')
@@ -4353,8 +4366,12 @@ $summaryObj = [pscustomobject]@{
 $jsonPath = Join-Path $OutDir 'summary.json'
 $summaryObj | ConvertTo-Json -Depth 6 | Out-File -FilePath $jsonPath -Encoding utf8
 
-$failed = @($checks | Where-Object { $_.Status -eq 'FAIL' -or ($FailOnUiaMissing -and $_.Status -ne 'PASS') })
-Write-Host ("`nSummary: {0} total checks, {1} unresolved" -f $checks.Count, $failed.Count)
+$unresolved = @($checks | Where-Object Status -ne 'PASS')
+$failed = @($unresolved | Where-Object {
+    $_.Status -eq 'FAIL' -or ($FailOnUiaMissing -and -not ($AllowMissingPlaybackDevice -and
+        $_.Name -eq 'Mp4LoopbackAudio' -and $_.Status -eq 'BLOCKED'))
+})
+Write-Host ("`nSummary: {0} total checks, {1} unresolved" -f $checks.Count, $unresolved.Count)
 if ($failed.Count -gt 0) {
     exit 1
 }

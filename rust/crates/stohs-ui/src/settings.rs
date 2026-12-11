@@ -56,7 +56,7 @@ fn recording_device_combo(
             .find(|(id, _)| id == selection)
             .map_or(unavailable_label, |(_, name)| name)
     };
-    ComboBox::from_id_salt(label)
+    let combo = ComboBox::from_id_salt(label)
         .selected_text(selected)
         .show_ui(ui, |ui| {
             if ui
@@ -73,6 +73,9 @@ fn recording_device_combo(
         })
         .response
         .labelled_by(caption.id);
+    let _ = ui.ctx().accesskit_node_builder(combo.id, |node| {
+        node.add_action(egui::accesskit::Action::ScrollIntoView);
+    });
 }
 
 fn display_language_name(
@@ -945,7 +948,7 @@ pub fn show_task_settings(
                                     let keys = rc.drawing_shortcuts.keys();
                                     let current = keys[action as usize];
                                     let caption = ui.label(action.label(vietnamese));
-                                    ComboBox::from_id_salt(action as usize)
+                                    let combo = ComboBox::from_id_salt(action as usize)
                                         .width(56.0)
                                         .selected_text(current.to_string())
                                         .show_ui(ui, |ui| {
@@ -968,6 +971,9 @@ pub fn show_task_settings(
                                         })
                                         .response
                                         .labelled_by(caption.id);
+                                    let _ = ui.ctx().accesskit_node_builder(combo.id, |node| {
+                                        node.add_action(egui::accesskit::Action::ScrollIntoView);
+                                    });
                                     ui.end_row();
                                 }
                             });
