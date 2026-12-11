@@ -7,6 +7,54 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+fn record_retention_heap(phase: &str) {
+    use std::io::Write;
+    use windows::Win32::Foundation::ERROR_NO_MORE_ITEMS;
+    use windows::Win32::System::Memory::{
+        GetProcessHeap, HeapLock, HeapUnlock, HeapWalk, PROCESS_HEAP_ENTRY,
+    };
+
+    let Some(path) = std::env::var_os("STOHS_RETENTION_HEAP_LOG") else {
+        return;
+    };
+    // SAFETY: The process heap remains valid for the lifetime of the application.
+    let Ok(heap) = (unsafe { GetProcessHeap() }) else {
+        return;
+    };
+    let mut entry = PROCESS_HEAP_ENTRY::default();
+    let (mut busy, mut committed, mut entries) = (0_u64, 0_u64, 0_u64);
+    // SAFETY: Serialize enumeration, then unlock before doing file I/O or formatting.
+    let Ok(()) = (unsafe { HeapLock(heap) }) else {
+        return;
+    };
+    const REGION: u16 = 1;
+    const BUSY: u16 = 4;
+    let complete = loop {
+        // SAFETY: Passes the same locked heap and entry supplied by the previous step.
+        match unsafe { HeapWalk(heap, &mut entry) } {
+            Ok(()) => {
+                entries += 1;
+                if entry.wFlags & BUSY != 0 {
+                    busy += u64::from(entry.cbData);
+                } else if entry.wFlags & REGION != 0 {
+                    // SAFETY: The region flag identifies the active union field.
+                    committed += u64::from(unsafe { entry.Anonymous.Region.dwCommittedSize });
+                }
+            }
+            Err(error) => break error.code() == ERROR_NO_MORE_ITEMS.into(),
+        }
+    };
+    // SAFETY: Balances the successful HeapLock on this thread.
+    let _ = unsafe { HeapUnlock(heap) };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{phase},{busy},{committed},{entries},{complete}");
+    }
+}
+
 use chrono::Local;
 use stohs_core::cli::{CliCommand, CliOptions};
 use stohs_core::config::Size2i;
@@ -762,6 +810,7 @@ fn handle_cli_command(
         } => {
             refresh_desktop_menus(bridge, ctrl_hwnd, main_win.hwnd());
             main_win.show_and_focus();
+            record_retention_heap("activate");
         }
         CliCommand::TriggerJob {
             job: HotkeyType::PhotoEditor,
@@ -1302,8 +1351,28 @@ fn handle_ui_command(
             main_win.request_repaint();
         }
         UiCommand::ClearSessionCards => {
+            record_retention_heap("before-clear");
             bridge.borrow_mut().view.clear_cards();
             main_win.request_repaint();
+            record_retention_heap("after-clear");
+            if std::env::var_os("STOHS_RETENTION_HEAP_TRIM").is_some() {
+                use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+                let settings = [1_u32, 0];
+                // SAFETY: Two DWORDs contain the current version and zero flags for synchronous heap optimization.
+                let trimmed = unsafe {
+                    HeapSetInformation(
+                        None,
+                        HeapOptimizeResources,
+                        Some(settings.as_ptr().cast()),
+                        std::mem::size_of_val(&settings),
+                    )
+                };
+                record_retention_heap(if trimmed.is_ok() {
+                    "trimmed"
+                } else {
+                    "trim-failed"
+                });
+            }
         }
         UiCommand::SaveConfigs => {
             let mut st = bridge.borrow_mut();

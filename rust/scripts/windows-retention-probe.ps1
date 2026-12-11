@@ -58,10 +58,18 @@ foreach ($scenario in $scenarios) {
     $bitmap = [Drawing.Bitmap]::new(64,48)
     try { $bitmap.Save($fixture,[Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
     $data = Join-Path $OutDir "$scenario.csv"
+    if ($CandidateExe -and $Combined) {
+        $env:STOHS_RETENTION_HEAP_LOG = Join-Path $OutDir 'process-heap.csv'
+        $env:STOHS_RETENTION_HEAP_TRIM = '1'
+    }
     $instance = Launch-StohsAndWaitReady @('-NoHotkeys')
     $process = $instance.Process
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
+        if ($env:STOHS_RETENTION_HEAP_LOG) {
+            $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru
+            $null = $request.WaitForExit(4000)
+        }
         Write-SoakSample $process 'IdleBefore' 0 0 $data
         for ($i = 1; $i -le $cycles; $i++) {
             if ($scenario -eq 'CaptureWithoutCopy' -or $Combined) {
@@ -116,6 +124,12 @@ foreach ($scenario in $scenarios) {
         for ($i = 0; $i -le 6; $i++) {
             Write-SoakSample $process 'IdleAfter' ([int]$clock.Elapsed.TotalSeconds) $cycles $data
             if ($i -lt 6) { Start-Sleep -Seconds 10 }
+        }
+        if ($env:STOHS_RETENTION_HEAP_LOG) {
+            $request = Start-Process -FilePath $stagedExe -WorkingDirectory $WorkRoot -ArgumentList '-OpenMainWindow' -PassThru
+            $null = $request.WaitForExit(4000)
+            $phases = @(Get-Content -LiteralPath $env:STOHS_RETENTION_HEAP_LOG)
+            if (-not ($phases -match '^trimmed,') -or @($phases -match '^activate,').Count -lt 2) { throw 'Heap samples or trim acknowledgement are missing.' }
         }
         $points = Import-Csv -LiteralPath $data | Where-Object { $_.Phase -ne 'Active' -or [int]$_.Cycle -in 1, 20, 40, 60 }
         Write-Output $scenario
