@@ -15,13 +15,14 @@ on:
 
 jobs:
   desktop:
-    if: inputs.draft_tag == 'memory-probe'
+    if: inputs.draft_tag == 'memory-probe' || inputs.draft_tag == 'mp4-probe'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Compare retained native heap allocation stacks
+        if: inputs.draft_tag == 'memory-probe'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,8 +58,37 @@ jobs:
           } finally {
             & $gflags /i Stohs.exe -ust | Out-Null
           }
+      - name: Verify native MP4 output independently of the ready indicator
+        if: inputs.draft_tag == 'mp4-probe'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path package | Out-Null
+          gh release download review-c8212a089cb2 --repo $env:GITHUB_REPOSITORY --dir package --pattern build-identity.json --pattern 'Stohs-*-portable-x64.zip'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:GH_TOKEN
+          $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg-9.1-essentials_build.zip'
+          Invoke-WebRequest 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip' -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne 'B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD') {
+            throw 'The verification decoder SHA-256 did not match.'
+          }
+          $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+            $decoder = Join-Path $env:RUNNER_TEMP 'stohs-ffprobe.exe'
+            $entry = $zip.GetEntry('ffmpeg-9.1-essentials_build/bin/ffprobe.exe')
+            if (-not $entry) { throw 'The verification decoder is missing.' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $decoder, $true)
+            $env:STOHS_TEST_FFPROBE = $decoder
+          } finally { $zip.Dispose() }
+          powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File rust/scripts/windows-mp4-probe.ps1 -PackageDir (Resolve-Path package).Path
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.draft_tag == 'memory-probe'
         with:
           name: synthetic-retention-samples
           path: retention-evidence/
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.draft_tag == 'mp4-probe'
+        with:
+          name: synthetic-mp4-checks
+          path: mp4-evidence/
