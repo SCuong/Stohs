@@ -49,6 +49,12 @@ cargo test --workspace --locked
 
 The executable is `rust/target/release/Stohs.exe`. See the [developer documentation](docs/README.md) for the crate layout and the [Windows build workflow](.github/workflows/build.yml) for how the installer and desktop workflow are tested.
 
+## Feedback and contributions
+
+[Report a Windows bug](https://github.com/SCuong/Stohs/issues/new?template=bug_report.md)
+using sample data. The [contributor guide](CONTRIBUTING.md) maps features to
+crates and shows how to run a focused test without capturing your desktop.
+
 ## License and privacy
 
 Stohs is derived from [ShareX](https://github.com/ShareX/ShareX), copyright 2007–2026 ShareX Team, and is licensed under [GNU GPL v3](LICENSE.txt). See [NOTICE](NOTICE.md) for the upstream revision and third-party attribution, and [Privacy](PRIVACY.md) for data handling.
