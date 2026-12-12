@@ -29,3 +29,23 @@ pub enum Win32Error {
 }
 
 pub type Win32Result<T> = Result<T, Win32Error>;
+
+/// Show a recoverable action failure on the owning window.
+#[cfg(windows)]
+pub fn show_action_error(owner: windows::Win32::Foundation::HWND, title: &str, detail: &str) {
+    use crate::single_instance::to_wide;
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
+    use windows::core::PCWSTR;
+
+    let title = to_wide(&format!("Stohs — {title}"));
+    let text = to_wide(detail);
+    // SAFETY: The GUI-thread owner HWND and both NUL-terminated UTF-16 buffers outlive the call.
+    unsafe {
+        let _ = MessageBoxW(
+            Some(owner),
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONWARNING,
+        );
+    }
+}

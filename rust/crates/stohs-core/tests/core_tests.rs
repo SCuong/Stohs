@@ -242,6 +242,31 @@ fn after_capture_copy_regression_matrix() {
 }
 
 #[test]
+fn drawing_shortcuts_preserve_legacy_profiles_and_round_trip_a_rebinding() {
+    use stohs_core::config::{RegionCaptureOptions, RegionDrawingShortcut as Shortcut};
+
+    let mut legacy: RegionCaptureOptions =
+        serde_json::from_str(r#"{"QuickCapture":false}"#).unwrap();
+    assert!(!legacy.quick_capture);
+    assert_eq!(legacy.drawing_shortcuts.keys(), Shortcut::DEFAULT_KEYS);
+    legacy.drawing_shortcuts.set(Shortcut::Fill, 'B');
+    assert_eq!(legacy.drawing_shortcuts.keys(), Shortcut::DEFAULT_KEYS);
+    legacy.drawing_shortcuts.set(Shortcut::Fill, 'd');
+    let json = serde_json::to_value(&legacy).unwrap();
+    assert_eq!(json["DrawingShortcuts"]["Fill"], "D");
+    let reopened: RegionCaptureOptions = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        reopened.drawing_shortcuts.keys()[Shortcut::Fill as usize],
+        'D'
+    );
+    assert!(!reopened.quick_capture);
+
+    let malformed: RegionCaptureOptions =
+        serde_json::from_str(r#"{"DrawingShortcuts":{"Fill":"B"}}"#).unwrap();
+    assert_eq!(malformed.drawing_shortcuts.keys(), Shortcut::DEFAULT_KEYS);
+}
+
+#[test]
 fn config_sanitizes_removed_capture_and_upload_jobs() {
     let json = r#"{
         "DefaultTaskSettings": {
@@ -1210,6 +1235,26 @@ fn after_capture_window_override_keeps_inherit_when_equal_to_default() {
 }
 
 #[test]
+fn after_capture_window_persists_changes_to_an_existing_override_and_keeps_prompt() {
+    let prompt = AfterCaptureTasks::SHOW_AFTER_CAPTURE_WINDOW;
+    let copy = AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD;
+    let defaults = TaskSettings {
+        after_capture_job: prompt | copy,
+        ..TaskSettings::default()
+    };
+    let mut hotkey = TaskSettings {
+        use_default_after_capture_job: false,
+        after_capture_job: prompt | AfterCaptureTasks::SAVE_IMAGE_TO_FILE,
+        ..TaskSettings::default()
+    };
+
+    assert!(hotkey.apply_after_capture_window_override(copy, &defaults));
+    assert!(!hotkey.use_default_after_capture_job);
+    assert_eq!(hotkey.after_capture_job, prompt | copy);
+    assert!(!hotkey.apply_after_capture_window_override(copy, &defaults));
+}
+
+#[test]
 fn name_parser_truncates_title_and_omits_zero_dimensions() {
     let mut ctx = NameContext {
         window_title: Some("A very long window title that exceeds twenty characters".to_string()),
@@ -1543,6 +1588,39 @@ fn retained_languages_roundtrip_and_use_the_original_catalog() {
     assert_eq!(
         translate(SupportedLanguage::French, "Missing label", "Capture"),
         "Capture"
+    );
+}
+
+#[test]
+fn capture_labels_prefer_current_translations_then_reuse_localized_legacy_labels() {
+    for (language, region, recent_empty) in [
+        (
+            SupportedLanguage::Japanese,
+            "領域",
+            "このセッションにキャプチャはありません",
+        ),
+        (SupportedLanguage::Thai, "พื้นที่", "ยังไม่มีภาพจับหน้าจอในเซสชันนี้"),
+    ] {
+        assert_eq!(
+            translate(language, "HotkeySettingsWindow_CaptureRegion", "Region"),
+            region
+        );
+        assert_eq!(
+            translate(
+                language,
+                "StohsUi_NoRecentCaptures",
+                "No captures in this session"
+            ),
+            recent_empty
+        );
+    }
+    assert_eq!(
+        translate(
+            SupportedLanguage::Vietnamese,
+            "HotkeySettingsWindow_CaptureRegion",
+            "Region"
+        ),
+        "Chụp vùng"
     );
 }
 

@@ -9,10 +9,11 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use stohs_core::i18n::translate;
 use stohs_core::image_io::RgbaImage;
 use stohs_core::{
     CoreError, CoreResult,
-    config::{FileExistAction, HotkeyType, TaskSettingsCapture},
+    config::{FileExistAction, HotkeyType, SupportedLanguage, TaskSettingsCapture},
 };
 use stohs_win32::audio_capture::{PCM_CHANNELS, PCM_RATE, PcmSource};
 use stohs_win32::capture::{capture_cursor, capture_screen_rect, cursor_capture_composite};
@@ -45,8 +46,8 @@ impl ActiveRecording {
         options: TaskSettingsCapture,
         target: PathBuf,
         owner: HWND,
-        wake_message: u32,
         dark: bool,
+        language: SupportedLanguage,
         policy: FileExistAction,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let state = Arc::new(AtomicU8::new(COUNTDOWN));
@@ -55,9 +56,14 @@ impl ActiveRecording {
         let controls = if options.screen_record_show_bar {
             let win = EguiD3D11Window::create(
                 HostWindowOptions {
-                    title: format!("Stohs - {kind} recording"),
+                    title: format!(
+                        "Stohs - {}",
+                        translate(language, "StohsUi_RecordingWindow", "{format} recording")
+                            .replace("{format}", kind),
+                    ),
                     width: 380,
-                    height: 240,
+                    height: 166,
+                    language,
                     dark_theme: dark,
                     hide_on_close: false,
                     ..Default::default()
@@ -65,6 +71,7 @@ impl ActiveRecording {
                 Box::new(RecordingControls {
                     state: Arc::clone(&state),
                     kind,
+                    language,
                     confirm_abort: options.screen_record_ask_confirmation_on_abort,
                     show_abort_prompt: false,
                 }),
@@ -110,7 +117,7 @@ impl ActiveRecording {
                 unsafe {
                     let _ = PostMessageW(
                         Some(HWND(wake as *mut _)),
-                        wake_message,
+                        crate::app::WM_APP_MAIN_UI_WAKE,
                         WPARAM(0),
                         LPARAM(0),
                     );
@@ -162,7 +169,11 @@ pub struct PreparedRecording {
 }
 
 impl PreparedRecording {
-    pub fn commit(mut self, owner: HWND) -> CoreResult<Option<PathBuf>> {
+    pub fn commit(
+        mut self,
+        owner: HWND,
+        language: SupportedLanguage,
+    ) -> CoreResult<Option<PathBuf>> {
         if self.policy == FileExistAction::Overwrite {
             self.file
                 .persist(&self.suggested)
@@ -192,7 +203,9 @@ impl PreparedRecording {
                     self.file = err.path;
                     match self.policy {
                         FileExistAction::UniqueName => continue,
-                        FileExistAction::Ask if crate::pipeline::confirm_replace(owner, &path) => {
+                        FileExistAction::Ask
+                            if crate::pipeline::confirm_replace(owner, &path, language) =>
+                        {
                             self.file.persist(&path).map_err(|err| err.error)?;
                             return Ok(Some(path));
                         }
@@ -212,6 +225,7 @@ impl PreparedRecording {
 struct RecordingControls {
     state: Arc<AtomicU8>,
     kind: &'static str,
+    language: SupportedLanguage,
     confirm_abort: bool,
     show_abort_prompt: bool,
 }
@@ -219,49 +233,105 @@ struct RecordingControls {
 impl EguiAppUi for RecordingControls {
     fn render(&mut self, ui: &mut egui::Ui) {
         let phase = self.state.load(Ordering::Acquire);
-        let kind = self.kind;
-        ui.heading(match phase {
-            COUNTDOWN => format!("Starting {kind} recording"),
-            PREPARING => format!("Preparing {kind} encoder"),
-            PAUSED => format!("{kind} recording paused"),
-            FINISHING => format!("Saving {kind}"),
-            ABORTING => format!("Discarding {kind}"),
-            _ => format!("Recording {kind}"),
-        });
-        ui.add_space(8.0);
-        if self.show_abort_prompt {
-            ui.label("Discard this recording?");
-            ui.horizontal(|ui| {
-                if ui.button("Keep recording").clicked() {
-                    self.show_abort_prompt = false;
-                }
-                if ui.button("Discard").clicked() {
-                    self.state.store(ABORTING, Ordering::Release);
+        let language = self.language;
+        let label = |key, english| translate(language, key, english);
+        use stohs_ui::theme::{action_button, action_name, action_width};
+
+        let status = match phase {
+            COUNTDOWN => label("StohsUi_RecordingStarting", "Starting {format} recording"),
+            PREPARING => label("StohsUi_RecordingPreparing", "Preparing {format} encoder"),
+            PAUSED => label("StohsUi_RecordingPaused", "{format} recording paused"),
+            FINISHING => label("StohsUi_RecordingSaving", "Saving {format}"),
+            ABORTING => label("StohsUi_RecordingDiscarding", "Discarding {format}"),
+            _ => label("StohsUi_RecordingActive", "Recording {format}"),
+        };
+        let tokens = stohs_ui::theme::ThemeTokens::for_ui(ui);
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(tokens.bg_card)
+                    .inner_margin(egui::Margin::same(14)),
+            )
+            .show(ui, |ui| {
+                ui.spacing_mut().interact_size.y = 44.0;
+                ui.horizontal(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(14.0, 24.0), egui::Sense::hover());
+                    let indicator = if phase == CAPTURING {
+                        tokens.danger
+                    } else {
+                        tokens.text_secondary
+                    };
+                    ui.painter().circle_filled(rect.center(), 4.5, indicator);
+                    ui.heading(
+                        egui::RichText::new(status.replace("{format}", self.kind))
+                            .size(20.0)
+                            .strong(),
+                    );
+                });
+                ui.add_space(10.0);
+                if self.show_abort_prompt {
+                    ui.label(label(
+                        "StohsUi_RecordingDiscardQuestion",
+                        "Discard this recording?",
+                    ));
+                    ui.horizontal_wrapped(|ui| {
+                        let width = action_width(ui, 2);
+                        let keep = label("StohsUi_RecordingKeep", "Keep recording");
+                        let keep_caption = label("StohsUi_KeepAction", "Keep");
+                        if action_name(action_button(ui, keep_caption, width, true), keep).clicked()
+                        {
+                            self.show_abort_prompt = false;
+                        }
+                        if action_button(ui, label("StohsUi_Discard", "Discard"), width, false)
+                            .clicked()
+                        {
+                            self.state.store(ABORTING, Ordering::Release);
+                        }
+                    });
+                } else if phase < FINISHING {
+                    ui.horizontal_wrapped(|ui| {
+                        let width = action_width(ui, 3);
+                        let active = matches!(phase, CAPTURING | PAUSED);
+                        if ui
+                            .add_enabled_ui(active, |ui| {
+                                let stop = label("StohsUi_StopRecording", "Stop recording");
+                                action_name(
+                                    action_button(
+                                        ui,
+                                        label("StohsUi_StopAction", "Stop"),
+                                        width,
+                                        true,
+                                    ),
+                                    stop,
+                                )
+                                .clicked()
+                            })
+                            .inner
+                        {
+                            request_finish(&self.state);
+                        }
+                        let pause_action = if phase == PAUSED {
+                            label("StohsUi_RecordingResume", "Resume")
+                        } else {
+                            label("StohsUi_RecordingPause", "Pause")
+                        };
+                        if ui
+                            .add_enabled_ui(active, |ui| {
+                                action_button(ui, pause_action, width, false).clicked()
+                            })
+                            .inner
+                        {
+                            toggle_pause(&self.state);
+                        }
+                        if action_button(ui, label("StohsUi_RecordingAbort", "Abort"), width, false)
+                            .clicked()
+                        {
+                            self.request_abort();
+                        }
+                    });
                 }
             });
-        } else if phase < FINISHING {
-            ui.horizontal_wrapped(|ui| {
-                let active = matches!(phase, CAPTURING | PAUSED);
-                if ui
-                    .add_enabled(active, egui::Button::new("Stop recording"))
-                    .clicked()
-                {
-                    request_finish(&self.state);
-                }
-                if ui
-                    .add_enabled(
-                        active,
-                        egui::Button::new(if phase == PAUSED { "Resume" } else { "Pause" }),
-                    )
-                    .clicked()
-                {
-                    toggle_pause(&self.state);
-                }
-                if ui.button("Abort").clicked() {
-                    self.request_abort();
-                }
-            });
-        }
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 

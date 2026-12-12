@@ -366,14 +366,82 @@ impl MagnifierLayout {
         (mag_rect, info_rect)
     }
 
-    /// Format area label string matching ShareX v21 (`X: n Y: n W: n H: n`).
+    pub fn place_clear(
+        &self,
+        cursor: ScreenPoint,
+        monitor: ScreenRect,
+        info_size: Option<(i32, i32)>,
+        obstacles: &[ScreenRect],
+    ) -> Option<(ScreenRect, Option<ScreenRect>)> {
+        let (mut lens, mut info) = self.place(cursor, monitor, info_size);
+        let width = lens.width.max(info.map_or(0, |rect| rect.width));
+        let height = info.map_or(lens.bottom(), ScreenRect::bottom) - lens.y;
+        if width == 0 || height == 0 || width > monitor.width || height > monitor.height {
+            return None;
+        }
+        let origin = ScreenPoint::new(lens.x, lens.y);
+        let min_x = monitor.x;
+        let min_y = monitor.y;
+        let max_x = monitor.right() - width;
+        let max_y = monitor.bottom() - height;
+        let fits = |point: ScreenPoint| {
+            let hud = ScreenRect::new(point.x, point.y, width, height);
+            !hud.contains_point(cursor) && obstacles.iter().all(|r| !hud.intersect(*r).is_valid())
+        };
+        if fits(origin) {
+            return Some((lens, info));
+        }
+        let gap = Self::CURSOR_OFFSET;
+        let xs = [
+            origin.x,
+            cursor.x - width - gap,
+            cursor.x + gap,
+            min_x,
+            max_x,
+        ]
+        .into_iter()
+        .chain(
+            obstacles
+                .iter()
+                .flat_map(|rect| [rect.x - width - gap, rect.right() + gap]),
+        );
+        let ys = [
+            origin.y,
+            cursor.y - height - gap,
+            cursor.y + gap,
+            min_y,
+            max_y,
+        ]
+        .into_iter()
+        .chain(
+            obstacles
+                .iter()
+                .flat_map(|rect| [rect.y - height - gap, rect.bottom() + gap]),
+        );
+        let position = xs
+            .flat_map(|x| {
+                ys.clone()
+                    .map(move |y| ScreenPoint::new(x.clamp(min_x, max_x), y.clamp(min_y, max_y)))
+            })
+            .filter(|&point| fits(point))
+            .min_by_key(|point| point.distance_chebyshev(origin))?;
+        lens.x = position.x;
+        lens.y = position.y;
+        if let Some(rect) = &mut info {
+            rect.x = position.x;
+            rect.y += position.y - origin.y;
+        }
+        Some((lens, info))
+    }
+
+    /// Show the selection size first and the offset within the virtual desktop second.
     pub fn format_area_label(rect: ScreenRect, origin: ScreenPoint) -> String {
         format!(
-            "X: {} Y: {} W: {} H: {}",
-            rect.x - origin.x,
-            rect.y - origin.y,
+            "{} × {} px  ·  X {}  Y {}",
             rect.width,
-            rect.height
+            rect.height,
+            rect.x - origin.x,
+            rect.y - origin.y
         )
     }
 
@@ -438,6 +506,7 @@ pub struct RegionInteractionState {
     dragging: bool,
     press_origin: ScreenPoint,
     press_hover: Option<ScreenRect>,
+    selection_before_drag: Option<ScreenRect>,
     drag_current: ScreenPoint,
     ctrl_held: bool,
     shift_held: bool,
@@ -458,6 +527,7 @@ impl RegionInteractionState {
             dragging: false,
             press_origin: ScreenPoint::default(),
             press_hover: None,
+            selection_before_drag: None,
             drag_current: ScreenPoint::default(),
             ctrl_held: false,
             shift_held: false,
@@ -472,7 +542,15 @@ impl RegionInteractionState {
         self.dragging = true;
         self.press_origin = pt;
         self.drag_current = pt;
-        self.press_hover = hovered;
+        self.press_hover = hovered.map(|rect| rect.intersect(self.virtual_bounds));
+        self.selection_before_drag = self.active_selection;
+    }
+
+    pub fn cancel_pointer_drag(&mut self) {
+        if self.dragging {
+            self.dragging = false;
+            self.active_selection = self.selection_before_drag.take();
+        }
     }
 
     pub fn on_pointer_move(
@@ -519,6 +597,7 @@ impl RegionInteractionState {
         // Win32 can deliver button-up before the final mouse-move update.
         self.on_pointer_move(pt, self.ctrl_held, self.shift_held);
         self.dragging = false;
+        self.selection_before_drag = None;
         let travel = self.press_origin.distance_chebyshev(pt);
 
         let chosen = if travel >= Self::DRAG_THRESHOLD_PX {
@@ -554,12 +633,41 @@ impl RegionInteractionState {
     pub fn on_right_click(&mut self) -> Option<RegionOutcome> {
         if self.active_selection.take().is_some() {
             self.dragging = false;
+            self.selection_before_drag = None;
             return None;
         }
         if self.regions.pop().is_some() {
             return None;
         }
         Some(RegionOutcome::Cancelled)
+    }
+
+    pub fn nudge_selection(&mut self, dx: i32, dy: i32, resize: bool) {
+        let Some(selection) = &mut self.active_selection else {
+            return;
+        };
+        let bounds = self.virtual_bounds;
+        if resize {
+            let max_width = (bounds.right() - selection.x).max(1);
+            let max_height = (bounds.bottom() - selection.y).max(1);
+            selection.width = selection
+                .width
+                .saturating_add(dx)
+                .clamp(Self::MIN_SIZE.min(max_width), max_width);
+            selection.height = selection
+                .height
+                .saturating_add(dy)
+                .clamp(Self::MIN_SIZE.min(max_height), max_height);
+        } else {
+            selection.x = selection
+                .x
+                .saturating_add(dx)
+                .clamp(bounds.x, bounds.right() - selection.width);
+            selection.y = selection
+                .y
+                .saturating_add(dy)
+                .clamp(bounds.y, bounds.bottom() - selection.height);
+        }
     }
 
     /// Enter commits current selection(s); Space captures fullscreen; Esc cancels.

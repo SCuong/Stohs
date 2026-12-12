@@ -76,14 +76,17 @@ $notices = @(
 $notices | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $noticeRoot 'index.json')
 $missing = @($notices | Where-Object { -not $_.Notices.Count } | ForEach-Object { "$($_.Name)@$($_.Version)" })
 $missing | Set-Content (Join-Path $evidenceDir 'notices-needing-review.txt')
+if ($missing.Count) { throw ('Missing Windows package notices: ' + ($missing -join ', ')) }
 
 $exe = Get-Item -LiteralPath "$repo/rust/target/release/Stohs.exe"
+$version = $exe.VersionInfo.ProductVersion
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Stohs.exe lacks a release version resource' }
 Copy-Item -LiteralPath $exe.FullName -Destination $product
 Copy-Item -LiteralPath "$repo/LICENSE.txt", "$repo/NOTICE.md", "$repo/PRIVACY.md" -Destination $product
 Copy-Item -LiteralPath "$repo/Licenses/ShareX_license.txt", "$repo/Licenses/dotnet-known-colors-license.txt" -Destination $projectLicenses
 New-Item -ItemType File (Join-Path $product 'Portable') | Out-Null
-$package = Join-Path $evidenceDir 'Stohs-portable-verification.zip'
-$source = Join-Path $evidenceDir 'Stohs-corresponding-source.zip'
+$package = Join-Path $evidenceDir "Stohs-$version-portable-x64.zip"
+$source = Join-Path $evidenceDir "Stohs-$version-corresponding-source.zip"
 $tree = Join-Path $env:RUNNER_TEMP 'stohs-tracked-source.zip'
 $sourceRoot = Join-Path $env:RUNNER_TEMP 'stohs-corresponding-source'
 git -C $repo archive --format zip "--output=$tree" $env:GITHUB_SHA
@@ -97,11 +100,11 @@ try {
 } finally { Pop-Location }
 tar.exe -a -cf $source -C $sourceRoot .
 @"
-Private Windows verification build from commit $env:GITHUB_SHA.
-Corresponding source and vendored dependencies are in Stohs-corresponding-source.zip from this CI run.
-Build from rust with cargo build --release --locked --offline -p stohs-app using the recorded rustc version and Microsoft C++ build tools for $target.
+Stohs $version for Windows x64, commit $env:GITHUB_SHA.
+Download Stohs-$version-corresponding-source.zip from https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$version.
+Build from rust with cargo build --release --locked --offline -p stohs-app using the recorded rustc version and Microsoft C++ build tools for $target. The installer recipe is rust/installer/Stohs.iss.
 Cargo.lock records the dependency versions and source archive checksums.
-See build-identity.json from this CI run for the Windows image and build tool versions.
+See build-identity.json in the same release for the Windows image and build tool versions.
 "@ | Set-Content (Join-Path $product 'SOURCE.txt')
 $hashes = foreach ($file in Get-ChildItem -LiteralPath $product -Recurse -File) {
     [ordered]@{ Path = [IO.Path]::GetRelativePath($product, $file.FullName); SHA256 = (Get-FileHash -LiteralPath $file.FullName).Hash }
@@ -114,6 +117,18 @@ foreach ($file in $hashes) {
         throw "Extracted package hash mismatch: $($file.Path)"
     }
 }
+
+$inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6'
+$compiler = Get-Item -LiteralPath (Join-Path $inno 'ISCC.exe')
+$innoLicense = (Get-Item -LiteralPath (Join-Path $inno 'license.txt')).FullName
+& $compiler.FullName "/DStohsVersion=$version" "/DPackageDir=$product" "/DInnoLicense=$innoLicense" "/O$evidenceDir" "$repo/rust/installer/Stohs.iss" |
+    Tee-Object -Variable compilerOutput
+$innoVersion = if (($compilerOutput -join "`n") -match '(?m)^Compiler engine version: Inno Setup ([0-9.]+)') { $Matches[1] }
+$installer = Get-Item -LiteralPath (Join-Path $evidenceDir "Stohs-$version-setup-x64.exe")
+$package, $installer.FullName, $source | ForEach-Object {
+    $asset = Get-FileHash -LiteralPath $_
+    '{0}  {1}' -f $asset.Hash.ToLowerInvariant(), (Split-Path $asset.Path -Leaf)
+} | Set-Content -Encoding ascii (Join-Path $evidenceDir 'SHA256SUMS.txt')
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $dumpbin = & $vswhere -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
@@ -139,14 +154,21 @@ $linkerVersion = "$($pe[$optionalHeader + 2]).$($pe[$optionalHeader + 3])"
     Target = $target
     Rust = (rustc --version --verbose) -join [Environment]::NewLine
     VisualStudio = (& $vswhere -latest -property installationVersion)
+    Version = $version
+    InnoSetup = $innoVersion
     PELinkerVersion = $linkerVersion
     DumpbinVersion = (Get-Item -LiteralPath $dumpbin).VersionInfo.ProductVersion
     CargoLockSha256 = (Get-FileHash -LiteralPath "$repo/rust/Cargo.lock").Hash
     ExeSha256 = (Get-FileHash -LiteralPath $exe.FullName).Hash
     ExeBytes = $exe.Length
+    ExeSignature = (Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status.ToString()
+    Installer = $installer.Name
+    InstallerSha256 = (Get-FileHash -LiteralPath $installer.FullName).Hash
+    InstallerSignature = (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status.ToString()
+    Package = Split-Path $package -Leaf
     PackageSha256 = (Get-FileHash -LiteralPath $package).Hash
+    SourceArchive = Split-Path $source -Leaf
     SourceArchiveSha256 = (Get-FileHash -LiteralPath $source).Hash
     MissingRuntimeNotices = $missing
-    DistributionStatus = 'HOLD'
 } | ConvertTo-Json | Set-Content (Join-Path $evidenceDir 'build-identity.json')
 Copy-Item -LiteralPath $exe.FullName -Destination $evidenceDir

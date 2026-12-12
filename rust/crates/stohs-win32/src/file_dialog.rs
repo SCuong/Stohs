@@ -4,6 +4,8 @@ use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
+use stohs_core::config::SupportedLanguage;
+use stohs_core::i18n::translate;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
@@ -18,29 +20,39 @@ use crate::raii::ComGuard;
 use crate::single_instance::to_wide;
 use crate::{Win32Error, Win32Result};
 
-pub fn choose_open_image(owner: HWND) -> Win32Result<Option<PathBuf>> {
-    choose_editor_file(owner, false)
+pub fn choose_open_image(owner: HWND, language: SupportedLanguage) -> Win32Result<Option<PathBuf>> {
+    choose_editor_file(owner, false, language)
 }
 
-pub fn choose_open_photo(owner: HWND) -> Win32Result<Option<PathBuf>> {
-    choose_editor_file(owner, true)
+pub fn choose_open_photo(owner: HWND, language: SupportedLanguage) -> Win32Result<Option<PathBuf>> {
+    choose_editor_file(owner, true, language)
 }
 
-fn choose_editor_file(owner: HWND, photo: bool) -> Win32Result<Option<PathBuf>> {
+fn choose_editor_file(
+    owner: HWND,
+    photo: bool,
+    language: SupportedLanguage,
+) -> Win32Result<Option<PathBuf>> {
     let _com = ComGuard::sta();
+    let filter_name = to_wide(if photo {
+        translate(
+            language,
+            "StohsUi_PhotoFileFilter",
+            "Images and Photo Editor projects",
+        )
+    } else {
+        translate(language, "StohsUi_ImageFileFilter", "Images")
+    });
+    let title = to_wide(translate(language, "StohsUi_OpenImageDialog", "Open image"));
     let filters = [COMDLG_FILTERSPEC {
-        pszName: if photo {
-            w!("Images and Photo Editor projects")
-        } else {
-            w!("Images")
-        },
+        pszName: PCWSTR(filter_name.as_ptr()),
         pszSpec: if photo {
             w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.sxpe")
         } else {
             w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp")
         },
     }];
-    // SAFETY: This modal runs in the caller's GUI STA, with static UTF-16 filter strings.
+    // SAFETY: This modal runs in the caller's GUI STA, with NUL-terminated UTF-16 strings valid through the call.
     let selected = unsafe {
         (|| -> windows::core::Result<Option<PathBuf>> {
             let dialog: IFileOpenDialog =
@@ -52,7 +64,7 @@ fn choose_editor_file(owner: HWND, photo: bool) -> Win32Result<Option<PathBuf>> 
                     | FOS_PATHMUSTEXIST
                     | FOS_DONTADDTORECENT,
             )?;
-            dialog.SetTitle(w!("Open image"))?;
+            dialog.SetTitle(PCWSTR(title.as_ptr()))?;
             dialog.SetFileTypes(&filters)?;
             show_file_dialog(&dialog, owner)
         })()
@@ -67,8 +79,10 @@ pub fn choose_save_path(
     owner: HWND,
     suggested: &Path,
     extensions: &[&str],
+    language: SupportedLanguage,
 ) -> Win32Result<Option<PathBuf>> {
     let _com = ComGuard::sta();
+    let title = to_wide(translate(language, "StohsUi_SaveImageDialog", "Save image"));
     let patterns: Vec<_> = extensions
         .iter()
         .map(|ext| to_wide(&format!("*.{ext}")))
@@ -108,14 +122,14 @@ pub fn choose_save_path(
                 dialog.SetFileTypes(&filters)?;
                 dialog.SetDefaultExtension(PCWSTR(extension.as_ptr()))?;
             }
-            dialog.SetTitle(w!("Save image"))?;
+            dialog.SetTitle(PCWSTR(title.as_ptr()))?;
             dialog.SetFileName(PCWSTR(file_name.as_ptr()))?;
-            if let Some(folder) = suggested.parent().filter(|path| path.is_dir()) {
+            if let Some(folder) = suggested.ancestors().skip(1).find(|path| path.is_dir()) {
                 let wide: Vec<_> = folder.as_os_str().encode_wide().chain([0]).collect();
                 if let Ok(item) =
                     SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), None)
                 {
-                    dialog.SetDefaultFolder(&item)?;
+                    dialog.SetFolder(&item)?;
                 }
             }
             show_file_dialog(&dialog, owner)

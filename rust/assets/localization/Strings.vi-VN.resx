@@ -1334,6 +1334,84 @@ Vui lòng chọn phím tắt khác hoặc thoát ứng dụng đang gây lỗi v
   <data name="HotkeySettingsWindow_ThisTaskHasCustomSettings" xml:space="preserve">
     <value>Tác vụ này có cài đặt tùy chỉnh</value>
   </data>
+  <data name="HotkeySettingsWindow_Action" xml:space="preserve">
+    <value>Tác vụ</value>
+  </data>
+  <data name="HotkeySettingsWindow_AddShortcut" xml:space="preserve">
+    <value>Thêm phím tắt</value>
+  </data>
+  <data name="HotkeySettingsWindow_AlreadyAssigned" xml:space="preserve">
+    <value>Tổ hợp phím này đã được dùng cho tác vụ khác trong Stohs. Phím tắt trước đó vẫn được giữ.</value>
+  </data>
+  <data name="HotkeySettingsWindow_Annotate" xml:space="preserve">
+    <value>Chú thích ảnh</value>
+  </data>
+  <data name="HotkeySettingsWindow_Beautify" xml:space="preserve">
+    <value>Làm đẹp ảnh</value>
+  </data>
+  <data name="HotkeySettingsWindow_CaptureRegion" xml:space="preserve">
+    <value>Chụp vùng</value>
+  </data>
+  <data name="HotkeySettingsWindow_CopyFile" xml:space="preserve">
+    <value>Sao chép tệp vào bộ nhớ tạm</value>
+  </data>
+  <data name="HotkeySettingsWindow_CopyImage" xml:space="preserve">
+    <value>Sao chép ảnh vào bộ nhớ tạm</value>
+  </data>
+  <data name="HotkeySettingsWindow_CopyPath" xml:space="preserve">
+    <value>Sao chép đường dẫn tệp</value>
+  </data>
+  <data name="HotkeySettingsWindow_Details" xml:space="preserve">
+    <value>Tùy chọn</value>
+  </data>
+  <data name="HotkeySettingsWindow_Done" xml:space="preserve">
+    <value>Xong</value>
+  </data>
+  <data name="HotkeySettingsWindow_Empty" xml:space="preserve">
+    <value>Chưa có phím tắt</value>
+  </data>
+  <data name="HotkeySettingsWindow_EscapeToCancel" xml:space="preserve">
+    <value>Nhấn Esc để hủy</value>
+  </data>
+  <data name="HotkeySettingsWindow_HotkeysOff" xml:space="preserve">
+    <value>Đã tắt phím tắt</value>
+  </data>
+  <data name="HotkeySettingsWindow_HotkeysOn" xml:space="preserve">
+    <value>Phím tắt đang bật</value>
+  </data>
+  <data name="HotkeySettingsWindow_MissingShortcut" xml:space="preserve">
+    <value>Phím tắt này đã bị xóa.</value>
+  </data>
+  <data name="HotkeySettingsWindow_ModifierOnly" xml:space="preserve">
+    <value>Chọn thêm một phím ngoài Ctrl, Shift, Alt hoặc Win.</value>
+  </data>
+  <data name="HotkeySettingsWindow_NoAction" xml:space="preserve">
+    <value>Không có tác vụ</value>
+  </data>
+  <data name="HotkeySettingsWindow_OpenMainWindow" xml:space="preserve">
+    <value>Mở cửa sổ chính</value>
+  </data>
+  <data name="HotkeySettingsWindow_OpenPhotoEditor" xml:space="preserve">
+    <value>Mở trong trình chỉnh sửa ảnh chụp</value>
+  </data>
+  <data name="HotkeySettingsWindow_SaveImage" xml:space="preserve">
+    <value>Lưu ảnh thành tệp</value>
+  </data>
+  <data name="HotkeySettingsWindow_SaveImageAs" xml:space="preserve">
+    <value>Lưu ảnh dưới tên khác</value>
+  </data>
+  <data name="HotkeySettingsWindow_SaveThumbnail" xml:space="preserve">
+    <value>Lưu ảnh thu nhỏ</value>
+  </data>
+  <data name="HotkeySettingsWindow_SetShortcut" xml:space="preserve">
+    <value>Gán phím tắt</value>
+  </data>
+  <data name="HotkeySettingsWindow_UseDefaultTasks" xml:space="preserve">
+    <value>Dùng tác vụ mặc định sau khi chụp</value>
+  </data>
+  <data name="HotkeySettingsWindow_WindowsRegistrationFailed" xml:space="preserve">
+    <value>Windows không đăng ký được tổ hợp phím này. Phím tắt trước đó vẫn được giữ.</value>
+  </data>
   <data name="HotkeySettingsWindow_WindowTitle" xml:space="preserve">
     <value>Stohs - Cài đặt phím tắt</value>
   </data>
@@ -3172,5 +3250,1158 @@ Sau đó, bạn có thể tắt nó từ menu "Sau khi chụp tác vụ".</value
   </data>
   <data name="YourSystemAdminDisabledTheUploadFeature" xml:space="preserve">
     <value>Quản trị viên hệ thống của bạn đã tắt tính năng tải lên.</value>
+  </data>
+  <data name="StohsUi_ClearSession" xml:space="preserve">
+    <value>Dọn phiên</value>
+  </data>
+  <data name="StohsUi_Copy" xml:space="preserve">
+    <value>Sao chép</value>
+  </data>
+  <data name="StohsUi_Dismiss" xml:space="preserve">
+    <value>Bỏ qua</value>
+  </data>
+  <data name="StohsUi_Edit" xml:space="preserve">
+    <value>Sửa ảnh</value>
+  </data>
+  <data name="StohsUi_NoRecentCaptures" xml:space="preserve">
+    <value>Chưa có ảnh chụp trong phiên này</value>
+  </data>
+  <data name="StohsUi_Pin" xml:space="preserve">
+    <value>Ghim</value>
+  </data>
+  <data name="StohsUi_RecentCaptures" xml:space="preserve">
+    <value>Ảnh chụp gần đây</value>
+  </data>
+  <data name="StohsUi_Welcome" xml:space="preserve">
+    <value>Chào mừng đến với Stohs</value>
+  </data>
+  <data name="StohsUi_AfterCapture" xml:space="preserve">
+    <value>Sau khi chụp</value>
+  </data>
+  <data name="StohsUi_AfterCaptureTasks" xml:space="preserve">
+    <value>Tác vụ sau khi chụp</value>
+  </data>
+  <data name="StohsUi_Cancel" xml:space="preserve">
+    <value>Hủy</value>
+  </data>
+  <data name="StohsUi_Continue" xml:space="preserve">
+    <value>Tiếp tục</value>
+  </data>
+  <data name="StohsUi_FileName" xml:space="preserve">
+    <value>Tên tệp</value>
+  </data>
+  <data name="StohsUi_NoPreview" xml:space="preserve">
+    <value>Không có ảnh xem trước</value>
+  </data>
+  <data name="StohsUi_PerformActions" xml:space="preserve">
+    <value>Thực hiện thao tác</value>
+  </data>
+  <data name="StohsUi_PinToScreen" xml:space="preserve">
+    <value>Ghim lên màn hình</value>
+  </data>
+  <data name="StohsUi_ShowInExplorer" xml:space="preserve">
+    <value>Hiện tệp trong File Explorer</value>
+  </data>
+  <data name="StohsUi_Close" xml:space="preserve">
+    <value>Đóng</value>
+  </data>
+  <data name="StohsUi_CopyImage" xml:space="preserve">
+    <value>Sao chép ảnh</value>
+  </data>
+  <data name="StohsUi_DeleteHistory" xml:space="preserve">
+    <value>Xóa khỏi lịch sử</value>
+  </data>
+  <data name="StohsUi_Favorite" xml:space="preserve">
+    <value>Đánh dấu yêu thích</value>
+  </data>
+  <data name="StohsUi_FavoritesOnly" xml:space="preserve">
+    <value>Chỉ hiện mục yêu thích</value>
+  </data>
+  <data name="StohsUi_HistoryEmpty" xml:space="preserve">
+    <value>Chưa có ảnh chụp trong lịch sử</value>
+  </data>
+  <data name="StohsUi_HistoryNoMatches" xml:space="preserve">
+    <value>Không tìm thấy kết quả</value>
+  </data>
+  <data name="StohsUi_Newer" xml:space="preserve">
+    <value>Mới hơn</value>
+  </data>
+  <data name="StohsUi_Older" xml:space="preserve">
+    <value>Cũ hơn</value>
+  </data>
+  <data name="StohsUi_OpenFile" xml:space="preserve">
+    <value>Mở tệp</value>
+  </data>
+  <data name="StohsUi_OpenFolder" xml:space="preserve">
+    <value>Mở thư mục</value>
+  </data>
+  <data name="StohsUi_Refresh" xml:space="preserve">
+    <value>Làm mới</value>
+  </data>
+  <data name="StohsUi_Search" xml:space="preserve">
+    <value>Tìm kiếm</value>
+  </data>
+  <data name="StohsUi_SearchHistoryHint" xml:space="preserve">
+    <value>Tên tệp, đường dẫn hoặc thẻ</value>
+  </data>
+  <data name="StohsUi_Unfavorite" xml:space="preserve">
+    <value>Bỏ đánh dấu yêu thích</value>
+  </data>
+  <data name="StohsUi_Automatic" xml:space="preserve">
+    <value>Tự động</value>
+  </data>
+  <data name="StohsUi_Default" xml:space="preserve">
+    <value>Mặc định</value>
+  </data>
+  <data name="StohsUi_Ask" xml:space="preserve">
+    <value>Hỏi trước</value>
+  </data>
+  <data name="StohsUi_ScreenRecording" xml:space="preserve">
+    <value>Quay màn hình</value>
+  </data>
+  <data name="StohsUi_ShowRecordingControls" xml:space="preserve">
+    <value>Hiện thanh điều khiển quay</value>
+  </data>
+  <data name="StohsUi_RefreshAudioDevices" xml:space="preserve">
+    <value>Làm mới thiết bị âm thanh</value>
+  </data>
+  <data name="StohsUi_RecordCountdown" xml:space="preserve">
+    <value>Đếm ngược trước khi quay</value>
+  </data>
+  <data name="StohsUi_WelcomeSetting" xml:space="preserve">
+    <value>Hiện lời chào khi phiên chưa có ảnh</value>
+  </data>
+  <data name="StohsUi_TrayClickActions" xml:space="preserve">
+    <value>Thao tác với biểu tượng khay hệ thống</value>
+  </data>
+  <data name="StohsUi_TrayLeftClick" xml:space="preserve">
+    <value>Nhấp trái</value>
+  </data>
+  <data name="StohsUi_TrayDoubleClick" xml:space="preserve">
+    <value>Nhấp đúp</value>
+  </data>
+  <data name="StohsUi_TrayMiddleClick" xml:space="preserve">
+    <value>Nhấp giữa</value>
+  </data>
+  <data name="StohsUi_Folder" xml:space="preserve">
+    <value>Thư mục</value>
+  </data>
+  <data name="StohsUi_SubfolderPattern" xml:space="preserve">
+    <value>Mẫu thư mục con</value>
+  </data>
+  <data name="StohsUi_SubfolderHint" xml:space="preserve">
+    <value>Dùng %y-%mo để nhóm ảnh theo năm và tháng.</value>
+  </data>
+  <data name="StohsUi_DisableLogs" xml:space="preserve">
+    <value>Tắt ghi nhật ký chẩn đoán khi mở lại ứng dụng</value>
+  </data>
+  <data name="StohsUi_LogsToKeep" xml:space="preserve">
+    <value>Số tệp nhật ký giữ lại</value>
+  </data>
+  <data name="StohsUi_GlobalHotkeysOff" xml:space="preserve">
+    <value>Tắt toàn bộ phím tắt toàn cục</value>
+  </data>
+  <data name="StohsUi_FullscreenHotkeysOff" xml:space="preserve">
+    <value>Tắt phím tắt khi cửa sổ đang dùng ở chế độ toàn màn hình</value>
+  </data>
+  <data name="StohsUi_WhiteFillDib" xml:space="preserve">
+    <value>Thay nền trong suốt bằng màu trắng khi sao chép DIB</value>
+  </data>
+  <data name="StohsUi_ClipboardPng" xml:space="preserve">
+    <value>Sao chép cả PNG và DIB để giữ độ trong suốt</value>
+  </data>
+  <data name="StohsUi_StripPngColor" xml:space="preserve">
+    <value>Bỏ thông tin không gian màu khi lưu PNG</value>
+  </data>
+  <data name="StohsUi_SuppressFullscreenToast" xml:space="preserve">
+    <value>Tắt thông báo trong chế độ toàn màn hình</value>
+  </data>
+  <data name="StohsUi_ToastDuration" xml:space="preserve">
+    <value>Thời gian hiện thông báo (giây)</value>
+  </data>
+  <data name="StohsUi_PngBitDepth" xml:space="preserve">
+    <value>Độ sâu màu PNG</value>
+  </data>
+  <data name="StohsUi_BmpBitDepth" xml:space="preserve">
+    <value>Độ sâu màu BMP</value>
+  </data>
+  <data name="StohsUi_JpegQuality" xml:space="preserve">
+    <value>Chất lượng JPEG</value>
+  </data>
+  <data name="StohsUi_AutoJpeg" xml:space="preserve">
+    <value>Tự chuyển ảnh lớn sang JPEG</value>
+  </data>
+  <data name="StohsUi_SizeThreshold" xml:space="preserve">
+    <value>Ngưỡng dung lượng (KB) </value>
+  </data>
+  <data name="StohsUi_PresetSelected" xml:space="preserve">
+    <value>Thiết lập đã chọn</value>
+  </data>
+  <data name="StohsUi_FilePattern" xml:space="preserve">
+    <value>Mẫu tên tệp</value>
+  </data>
+  <data name="StohsUi_ActiveWindowPattern" xml:space="preserve">
+    <value>Mẫu tên tệp khi chụp cửa sổ</value>
+  </data>
+  <data name="StohsUi_RecordFpsMp4" xml:space="preserve">
+    <value>Tốc độ khung hình MP4</value>
+  </data>
+  <data name="StohsUi_RecordFpsGif" xml:space="preserve">
+    <value>Tốc độ khung hình GIF</value>
+  </data>
+  <data name="StohsUi_CountdownSeconds" xml:space="preserve">
+    <value>Đếm ngược (giây)</value>
+  </data>
+  <data name="StohsUi_RecordDuration" xml:space="preserve">
+    <value>Thời lượng (giây)</value>
+  </data>
+  <data name="StohsUi_RecordFixedDuration" xml:space="preserve">
+    <value>Tự dừng sau thời lượng đã đặt</value>
+  </data>
+  <data name="StohsUi_RecordConfirmAbort" xml:space="preserve">
+    <value>Xác nhận trước khi bỏ bản quay</value>
+  </data>
+  <data name="StohsUi_EditorConfirmClose" xml:space="preserve">
+    <value>Xác nhận khi đóng ảnh đã chỉnh sửa</value>
+  </data>
+  <data name="StohsUi_EditorAskInsert" xml:space="preserve">
+    <value>Hỏi vị trí chèn ảnh</value>
+  </data>
+  <data name="StohsUi_EditorAutoCopy" xml:space="preserve">
+    <value>Sao chép ảnh sau khi chỉnh sửa</value>
+  </data>
+  <data name="StohsUi_RegionQuickCapture" xml:space="preserve">
+    <value>Chụp nhanh khi thả chuột</value>
+  </data>
+  <data name="StohsUi_RegionMultiple" xml:space="preserve">
+    <value>Chụp nhiều vùng, nhấn Enter để hoàn tất</value>
+  </data>
+  <data name="StohsUi_RegionDetectWindows" xml:space="preserve">
+    <value>Nhận diện khung cửa sổ</value>
+  </data>
+  <data name="StohsUi_RegionDetectControls" xml:space="preserve">
+    <value>Nhận diện điều khiển qua UI Automation</value>
+  </data>
+  <data name="StohsUi_RegionAnimateBounds" xml:space="preserve">
+    <value>Hiện viền nét đứt và chuyển động khi rê chuột</value>
+  </data>
+  <data name="StohsUi_RegionMagnifyPixels" xml:space="preserve">
+    <value>Hiện kính lúp điểm ảnh</value>
+  </data>
+  <data name="StohsUi_RegionSquareMagnifier" xml:space="preserve">
+    <value>Dùng kính lúp hình vuông</value>
+  </data>
+  <data name="StohsUi_RegionPositionColor" xml:space="preserve">
+    <value>Hiện tọa độ và màu RGB</value>
+  </data>
+  <data name="StohsUi_RegionCrosshair" xml:space="preserve">
+    <value>Hiện dấu ngắm toàn màn hình</value>
+  </data>
+  <data name="StohsUi_RegionMagnifierCells" xml:space="preserve">
+    <value>Số ô trong kính lúp</value>
+  </data>
+  <data name="StohsUi_About" xml:space="preserve">
+    <value>Giới thiệu Stohs</value>
+  </data>
+  <data name="StohsUi_AboutSummary" xml:space="preserve">
+    <value>Chụp, chú thích và quay màn hình trên Windows.</value>
+  </data>
+  <data name="StohsUi_SourceCode" xml:space="preserve">
+    <value>Mã nguồn</value>
+  </data>
+  <data name="StohsUi_AboutCopyright" xml:space="preserve">
+    <value>Bản quyền © 2007–2026 Nhóm ShareX và © 2026 những người đóng góp cho Stohs.</value>
+  </data>
+  <data name="StohsUi_AboutWarranty" xml:space="preserve">
+    <value>Bạn có thể phân phối lại Stohs theo GPL. Phần mềm được cung cấp không kèm bảo hành.</value>
+  </data>
+  <data name="StohsUi_Appearance" xml:space="preserve">
+    <value>Giao diện</value>
+  </data>
+  <data name="StohsUi_Diagnostics" xml:space="preserve">
+    <value>Chẩn đoán</value>
+  </data>
+  <data name="StohsUi_StartupWindow" xml:space="preserve">
+    <value>Khởi động và cửa sổ</value>
+  </data>
+  <data name="StohsUi_AutostartConflict" xml:space="preserve">
+    <value>Một bản Stohs khác đã được đặt để chạy khi đăng nhập.</value>
+  </data>
+  <data name="StohsUi_SelectCapture" xml:space="preserve">
+    <value>Chọn</value>
+  </data>
+  <data name="StohsUi_OpenVideo" xml:space="preserve">
+    <value>Mở video</value>
+  </data>
+  <data name="StohsUi_History" xml:space="preserve">
+    <value>Lịch sử</value>
+  </data>
+  <data name="StohsUi_EditUndo" xml:space="preserve">
+    <value>Hoàn tác</value>
+  </data>
+  <data name="StohsUi_EditRedo" xml:space="preserve">
+    <value>Làm lại</value>
+  </data>
+  <data name="StohsUi_EditDuplicate" xml:space="preserve">
+    <value>Nhân bản</value>
+  </data>
+  <data name="StohsUi_EditDelete" xml:space="preserve">
+    <value>Xóa</value>
+  </data>
+  <data name="StohsUi_EditFront" xml:space="preserve">
+    <value>Đưa lên trên cùng</value>
+  </data>
+  <data name="StohsUi_EditBack" xml:space="preserve">
+    <value>Đưa xuống dưới cùng</value>
+  </data>
+  <data name="StohsUi_EditSave" xml:space="preserve">
+    <value>Lưu</value>
+  </data>
+  <data name="StohsUi_EditSaveAs" xml:space="preserve">
+    <value>Lưu dưới tên khác</value>
+  </data>
+  <data name="StohsUi_EditStroke" xml:space="preserve">
+    <value>Nét vẽ</value>
+  </data>
+  <data name="StohsUi_EditWidth" xml:space="preserve">
+    <value>Độ dày</value>
+  </data>
+  <data name="StohsUi_EditLayers" xml:space="preserve">
+    <value>Lớp ảnh</value>
+  </data>
+  <data name="StohsUi_EditSelect" xml:space="preserve">
+    <value>Vùng chọn</value>
+  </data>
+  <data name="StohsUi_EditFilters" xml:space="preserve">
+    <value>Bộ lọc</value>
+  </data>
+  <data name="StohsUi_EditPreview" xml:space="preserve">
+    <value>Xem trước</value>
+  </data>
+  <data name="StohsUi_EditInsertImage" xml:space="preserve">
+    <value>Chèn ảnh</value>
+  </data>
+  <data name="StohsUi_EditPlaceCenter" xml:space="preserve">
+    <value>Chính giữa</value>
+  </data>
+  <data name="StohsUi_EditPlaceBelow" xml:space="preserve">
+    <value>Bên dưới</value>
+  </data>
+  <data name="StohsUi_EditPlaceRight" xml:space="preserve">
+    <value>Bên phải</value>
+  </data>
+  <data name="StohsUi_Apply" xml:space="preserve">
+    <value>Áp dụng</value>
+  </data>
+  <data name="StohsUi_EditorBeautify" xml:space="preserve">
+    <value>Làm đẹp</value>
+  </data>
+  <data name="StohsUi_EditorBeautifyRetry" xml:space="preserve">
+    <value>Giảm khoảng đệm hoặc tắt Làm đẹp rồi thử lại.</value>
+  </data>
+  <data name="StohsUi_EditorBeautifyPadding" xml:space="preserve">
+    <value>Khoảng đệm</value>
+  </data>
+  <data name="StohsUi_EditorBeautifyCornerRadius" xml:space="preserve">
+    <value>Bo góc</value>
+  </data>
+  <data name="StohsUi_EditorBeautifyShadowOpacity" xml:space="preserve">
+    <value>Độ đậm bóng</value>
+  </data>
+  <data name="StohsUi_EditorBeautifyShadowOffset" xml:space="preserve">
+    <value>Độ lệch bóng</value>
+  </data>
+  <data name="StohsUi_EditorBeautifyBackgroundStart" xml:space="preserve">
+    <value>Màu nền đầu</value>
+  </data>
+  <data name="StohsUi_EditorBeautifyBackgroundEnd" xml:space="preserve">
+    <value>Màu nền cuối</value>
+  </data>
+  <data name="StohsUi_EditorAdjustments" xml:space="preserve">
+    <value>Điều chỉnh</value>
+  </data>
+  <data name="StohsUi_EditorTools" xml:space="preserve">
+    <value>Công cụ</value>
+  </data>
+  <data name="StohsUi_EditorMarkup" xml:space="preserve">
+    <value>Chú thích</value>
+  </data>
+  <data name="StohsUi_EditorInsert" xml:space="preserve">
+    <value>Chèn</value>
+  </data>
+  <data name="StohsUi_EditorRetouch" xml:space="preserve">
+    <value>Chỉnh sửa ảnh</value>
+  </data>
+  <data name="StohsUi_EditorTransform" xml:space="preserve">
+    <value>Biến đổi ảnh</value>
+  </data>
+  <data name="StohsUi_ToolSelect" xml:space="preserve">
+    <value>Chọn</value>
+  </data>
+  <data name="StohsUi_ToolRectangle" xml:space="preserve">
+    <value>Hình chữ nhật</value>
+  </data>
+  <data name="StohsUi_ToolEllipse" xml:space="preserve">
+    <value>Hình elip</value>
+  </data>
+  <data name="StohsUi_ToolLine" xml:space="preserve">
+    <value>Đường thẳng</value>
+  </data>
+  <data name="StohsUi_ToolArrow" xml:space="preserve">
+    <value>Mũi tên</value>
+  </data>
+  <data name="StohsUi_ToolFreehand" xml:space="preserve">
+    <value>Vẽ tự do</value>
+  </data>
+  <data name="StohsUi_ToolText" xml:space="preserve">
+    <value>Văn bản</value>
+  </data>
+  <data name="StohsUi_ToolCallout" xml:space="preserve">
+    <value>Bong bóng chú thích</value>
+  </data>
+  <data name="StohsUi_ToolStep" xml:space="preserve">
+    <value>Đánh số</value>
+  </data>
+  <data name="StohsUi_ToolImage" xml:space="preserve">
+    <value>Ảnh</value>
+  </data>
+  <data name="StohsUi_ToolClone" xml:space="preserve">
+    <value>Sao vùng</value>
+  </data>
+  <data name="StohsUi_ToolSticker" xml:space="preserve">
+    <value>Nhãn dán</value>
+  </data>
+  <data name="StohsUi_ToolCursor" xml:space="preserve">
+    <value>Con trỏ</value>
+  </data>
+  <data name="StohsUi_ToolHighlight" xml:space="preserve">
+    <value>Tô sáng</value>
+  </data>
+  <data name="StohsUi_ToolSmartEraser" xml:space="preserve">
+    <value>Tẩy thông minh</value>
+  </data>
+  <data name="StohsUi_ToolBlur" xml:space="preserve">
+    <value>Làm mờ</value>
+  </data>
+  <data name="StohsUi_ToolPixelate" xml:space="preserve">
+    <value>Vỡ hạt</value>
+  </data>
+  <data name="StohsUi_ToolMagnify" xml:space="preserve">
+    <value>Phóng đại</value>
+  </data>
+  <data name="StohsUi_ToolSpotlight" xml:space="preserve">
+    <value>Chiếu sáng</value>
+  </data>
+  <data name="StohsUi_ToolCrop" xml:space="preserve">
+    <value>Cắt ảnh</value>
+  </data>
+  <data name="StohsUi_ToolCutOut" xml:space="preserve">
+    <value>Cắt bỏ</value>
+  </data>
+  <data name="StohsUi_StopRecording" xml:space="preserve">
+    <value>Dừng quay</value>
+  </data>
+  <data name="StohsUi_RecordingStarting" xml:space="preserve">
+    <value>Sắp bắt đầu quay {format}</value>
+  </data>
+  <data name="StohsUi_RecordingPreparing" xml:space="preserve">
+    <value>Đang chuẩn bị bộ mã hóa {format}</value>
+  </data>
+  <data name="StohsUi_RecordingPaused" xml:space="preserve">
+    <value>Đã tạm dừng quay {format}</value>
+  </data>
+  <data name="StohsUi_RecordingSaving" xml:space="preserve">
+    <value>Đang lưu bản quay {format}</value>
+  </data>
+  <data name="StohsUi_RecordingDiscarding" xml:space="preserve">
+    <value>Đang bỏ bản quay {format}</value>
+  </data>
+  <data name="StohsUi_RecordingActive" xml:space="preserve">
+    <value>Đang quay {format}</value>
+  </data>
+  <data name="StohsUi_RecordingDiscardQuestion" xml:space="preserve">
+    <value>Bỏ bản quay này?</value>
+  </data>
+  <data name="StohsUi_RecordingKeep" xml:space="preserve">
+    <value>Tiếp tục quay</value>
+  </data>
+  <data name="StohsUi_RecordingResume" xml:space="preserve">
+    <value>Quay tiếp</value>
+  </data>
+  <data name="StohsUi_RecordingPause" xml:space="preserve">
+    <value>Tạm dừng</value>
+  </data>
+  <data name="StohsUi_RecordingAbort" xml:space="preserve">
+    <value>Bỏ bản quay</value>
+  </data>
+  <data name="StohsUi_Discard" xml:space="preserve">
+    <value>Bỏ</value>
+  </data>
+  <data name="StohsUi_NoWindows" xml:space="preserve">
+    <value>Không có cửa sổ để chụp</value>
+  </data>
+  <data name="StohsUi_MonitorAtCursor" xml:space="preserve">
+    <value>Màn hình tại con trỏ</value>
+  </data>
+  <data name="StohsUi_EditClipboard" xml:space="preserve">
+    <value>Chỉnh sửa ảnh trong bộ nhớ tạm</value>
+  </data>
+  <data name="StohsUi_PinClipboard" xml:space="preserve">
+    <value>Ghim ảnh trong bộ nhớ tạm</value>
+  </data>
+  <data name="StohsUi_CopyHex" xml:space="preserve">
+    <value>Sao chép mã hex</value>
+  </data>
+  <data name="StohsUi_PickFromScreen" xml:space="preserve">
+    <value>Lấy màu từ màn hình</value>
+  </data>
+  <data name="StohsUi_ToastPlacement" xml:space="preserve">
+    <value>Vị trí thông báo</value>
+  </data>
+  <data name="StohsUi_ToastClick" xml:space="preserve">
+    <value>Thao tác khi nhấp trái vào thông báo</value>
+  </data>
+  <data name="StohsUi_TopLeft" xml:space="preserve">
+    <value>Trên trái</value>
+  </data>
+  <data name="StohsUi_TopCenter" xml:space="preserve">
+    <value>Trên giữa</value>
+  </data>
+  <data name="StohsUi_TopRight" xml:space="preserve">
+    <value>Trên phải</value>
+  </data>
+  <data name="StohsUi_MiddleLeft" xml:space="preserve">
+    <value>Giữa bên trái</value>
+  </data>
+  <data name="StohsUi_Center" xml:space="preserve">
+    <value>Chính giữa</value>
+  </data>
+  <data name="StohsUi_MiddleRight" xml:space="preserve">
+    <value>Giữa bên phải</value>
+  </data>
+  <data name="StohsUi_BottomLeft" xml:space="preserve">
+    <value>Dưới trái</value>
+  </data>
+  <data name="StohsUi_BottomCenter" xml:space="preserve">
+    <value>Dưới giữa</value>
+  </data>
+  <data name="StohsUi_BottomRight" xml:space="preserve">
+    <value>Dưới phải</value>
+  </data>
+  <data name="StohsUi_LegacyOpenUrl" xml:space="preserve">
+    <value>Mở URL (cài đặt cũ)</value>
+  </data>
+  <data name="StohsUi_PhotoInvert" xml:space="preserve">
+    <value>Đảo màu</value>
+  </data>
+  <data name="StohsUi_PhotoGrayscale" xml:space="preserve">
+    <value>Thang độ xám</value>
+  </data>
+  <data name="StohsUi_PhotoBrightnessContrast" xml:space="preserve">
+    <value>Độ sáng và tương phản</value>
+  </data>
+  <data name="StohsUi_PhotoExposure" xml:space="preserve">
+    <value>Phơi sáng</value>
+  </data>
+  <data name="StohsUi_PhotoLevels" xml:space="preserve">
+    <value>Mức sáng</value>
+  </data>
+  <data name="StohsUi_PhotoVibrance" xml:space="preserve">
+    <value>Độ rực màu</value>
+  </data>
+  <data name="StohsUi_PhotoHueSaturation" xml:space="preserve">
+    <value>Sắc độ và độ bão hòa</value>
+  </data>
+  <data name="StohsUi_PhotoColorBalance" xml:space="preserve">
+    <value>Cân bằng màu</value>
+  </data>
+  <data name="StohsUi_PhotoBlackWhite" xml:space="preserve">
+    <value>Đen trắng</value>
+  </data>
+  <data name="StohsUi_PhotoFilter" xml:space="preserve">
+    <value>Kính lọc ảnh</value>
+  </data>
+  <data name="StohsUi_PhotoChannelMixer" xml:space="preserve">
+    <value>Trộn kênh màu</value>
+  </data>
+  <data name="StohsUi_PhotoPosterize" xml:space="preserve">
+    <value>Giảm mức màu</value>
+  </data>
+  <data name="StohsUi_PhotoThreshold" xml:space="preserve">
+    <value>Ngưỡng</value>
+  </data>
+  <data name="StohsUi_EditBorder" xml:space="preserve">
+    <value>Viền</value>
+  </data>
+  <data name="StohsUi_EditShadow" xml:space="preserve">
+    <value>Bóng đổ</value>
+  </data>
+  <data name="StohsUi_MoreActions" xml:space="preserve">
+    <value>Thao tác khác</value>
+  </data>
+  <data name="StohsUi_BorderSolid" xml:space="preserve">
+    <value>Nét liền</value>
+  </data>
+  <data name="StohsUi_BorderDash" xml:space="preserve">
+    <value>Nét đứt</value>
+  </data>
+  <data name="StohsUi_BorderDot" xml:space="preserve">
+    <value>Nét chấm</value>
+  </data>
+  <data name="StohsUi_BorderDashDot" xml:space="preserve">
+    <value>Gạch chấm</value>
+  </data>
+  <data name="StohsUi_BorderDashDotDot" xml:space="preserve">
+    <value>Gạch hai chấm</value>
+  </data>
+  <data name="StohsUi_PhotoRectangleSelection" xml:space="preserve">
+    <value>Vùng chọn hình chữ nhật</value>
+  </data>
+  <data name="StohsUi_PhotoEllipseSelection" xml:space="preserve">
+    <value>Vùng chọn hình elip</value>
+  </data>
+  <data name="StohsUi_PhotoRowSelection" xml:space="preserve">
+    <value>Chọn một hàng điểm ảnh</value>
+  </data>
+  <data name="StohsUi_PhotoColumnSelection" xml:space="preserve">
+    <value>Chọn một cột điểm ảnh</value>
+  </data>
+  <data name="StohsUi_PhotoSelectAll" xml:space="preserve">
+    <value>Chọn tất cả</value>
+  </data>
+  <data name="StohsUi_PhotoDeselect" xml:space="preserve">
+    <value>Bỏ chọn</value>
+  </data>
+  <data name="StohsUi_PhotoReselect" xml:space="preserve">
+    <value>Chọn lại</value>
+  </data>
+  <data name="StohsUi_PhotoInverse" xml:space="preserve">
+    <value>Đảo vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoLastFilter" xml:space="preserve">
+    <value>Lặp bộ lọc trước</value>
+  </data>
+  <data name="StohsUi_PhotoSharpen" xml:space="preserve">
+    <value>Làm nét</value>
+  </data>
+  <data name="StohsUi_PhotoSharpenMore" xml:space="preserve">
+    <value>Làm nét mạnh</value>
+  </data>
+  <data name="StohsUi_PhotoFindEdges" xml:space="preserve">
+    <value>Dò đường biên</value>
+  </data>
+  <data name="StohsUi_PhotoSolarize" xml:space="preserve">
+    <value>Đảo sáng tối theo ngưỡng</value>
+  </data>
+  <data name="StohsUi_PhotoEmbossEllipsis" xml:space="preserve">
+    <value>Dập nổi…</value>
+  </data>
+  <data name="StohsUi_PhotoExport" xml:space="preserve">
+    <value>Xuất ảnh…</value>
+  </data>
+  <data name="StohsUi_PhotoWidthPx" xml:space="preserve">
+    <value>Độ rộng (px)</value>
+  </data>
+  <data name="StohsUi_PhotoRadiusPx" xml:space="preserve">
+    <value>Bán kính (px)</value>
+  </data>
+  <data name="StohsUi_PhotoEmboss" xml:space="preserve">
+    <value>Dập nổi</value>
+  </data>
+  <data name="StohsUi_PhotoAngle" xml:space="preserve">
+    <value>Góc</value>
+  </data>
+  <data name="StohsUi_PhotoHeightPx" xml:space="preserve">
+    <value>Độ cao (px)</value>
+  </data>
+  <data name="StohsUi_PhotoAmountPercent" xml:space="preserve">
+    <value>Cường độ (%)</value>
+  </data>
+  <data name="StohsUi_PhotoBrightness" xml:space="preserve">
+    <value>Độ sáng</value>
+  </data>
+  <data name="StohsUi_PhotoContrast" xml:space="preserve">
+    <value>Độ tương phản</value>
+  </data>
+  <data name="StohsUi_PhotoLegacy" xml:space="preserve">
+    <value>Dùng cách tính cũ</value>
+  </data>
+  <data name="StohsUi_PhotoExposureStops" xml:space="preserve">
+    <value>Mức phơi sáng (EV)</value>
+  </data>
+  <data name="StohsUi_PhotoOffset" xml:space="preserve">
+    <value>Độ lệch</value>
+  </data>
+  <data name="StohsUi_PhotoGammaCorrection" xml:space="preserve">
+    <value>Hiệu chỉnh gamma</value>
+  </data>
+  <data name="StohsUi_PhotoChannel" xml:space="preserve">
+    <value>Kênh màu</value>
+  </data>
+  <data name="StohsUi_PhotoAuto" xml:space="preserve">
+    <value>Tự động</value>
+  </data>
+  <data name="StohsUi_PhotoInputBlack" xml:space="preserve">
+    <value>Điểm đen đầu vào</value>
+  </data>
+  <data name="StohsUi_PhotoInputWhite" xml:space="preserve">
+    <value>Điểm trắng đầu vào</value>
+  </data>
+  <data name="StohsUi_PhotoOutputBlack" xml:space="preserve">
+    <value>Điểm đen đầu ra</value>
+  </data>
+  <data name="StohsUi_PhotoOutputWhite" xml:space="preserve">
+    <value>Điểm trắng đầu ra</value>
+  </data>
+  <data name="StohsUi_PhotoVibranceAmount" xml:space="preserve">
+    <value>Mức tăng độ rực</value>
+  </data>
+  <data name="StohsUi_PhotoSaturation" xml:space="preserve">
+    <value>Độ bão hòa</value>
+  </data>
+  <data name="StohsUi_PhotoHue" xml:space="preserve">
+    <value>Sắc độ</value>
+  </data>
+  <data name="StohsUi_PhotoLightness" xml:space="preserve">
+    <value>Độ sáng</value>
+  </data>
+  <data name="StohsUi_PhotoColorize" xml:space="preserve">
+    <value>Tô màu</value>
+  </data>
+  <data name="StohsUi_PhotoShadows" xml:space="preserve">
+    <value>Vùng tối</value>
+  </data>
+  <data name="StohsUi_PhotoMidtones" xml:space="preserve">
+    <value>Vùng trung gian</value>
+  </data>
+  <data name="StohsUi_PhotoHighlights" xml:space="preserve">
+    <value>Vùng sáng</value>
+  </data>
+  <data name="StohsUi_PhotoTone" xml:space="preserve">
+    <value>Vùng sắc độ</value>
+  </data>
+  <data name="StohsUi_PhotoCyanRed" xml:space="preserve">
+    <value>Lam ngọc / Đỏ</value>
+  </data>
+  <data name="StohsUi_PhotoMagentaGreen" xml:space="preserve">
+    <value>Đỏ tím / Xanh lục</value>
+  </data>
+  <data name="StohsUi_PhotoYellowBlue" xml:space="preserve">
+    <value>Vàng / Xanh lam</value>
+  </data>
+  <data name="StohsUi_PhotoPreserveLuminosity" xml:space="preserve">
+    <value>Giữ độ sáng</value>
+  </data>
+  <data name="StohsUi_PhotoReds" xml:space="preserve">
+    <value>Các sắc đỏ</value>
+  </data>
+  <data name="StohsUi_PhotoYellows" xml:space="preserve">
+    <value>Các sắc vàng</value>
+  </data>
+  <data name="StohsUi_PhotoGreens" xml:space="preserve">
+    <value>Các sắc xanh lục</value>
+  </data>
+  <data name="StohsUi_PhotoCyans" xml:space="preserve">
+    <value>Các sắc lam ngọc</value>
+  </data>
+  <data name="StohsUi_PhotoBlues" xml:space="preserve">
+    <value>Các sắc xanh lam</value>
+  </data>
+  <data name="StohsUi_PhotoMagentas" xml:space="preserve">
+    <value>Các sắc đỏ tím</value>
+  </data>
+  <data name="StohsUi_PhotoTint" xml:space="preserve">
+    <value>Phủ màu</value>
+  </data>
+  <data name="StohsUi_PhotoTintColor" xml:space="preserve">
+    <value>Màu phủ</value>
+  </data>
+  <data name="StohsUi_PhotoFilterColor" xml:space="preserve">
+    <value>Màu kính lọc</value>
+  </data>
+  <data name="StohsUi_PhotoDensity" xml:space="preserve">
+    <value>Mật độ</value>
+  </data>
+  <data name="StohsUi_PhotoMonochrome" xml:space="preserve">
+    <value>Đơn sắc</value>
+  </data>
+  <data name="StohsUi_PhotoOutputChannel" xml:space="preserve">
+    <value>Kênh đầu ra</value>
+  </data>
+  <data name="StohsUi_PhotoRedContribution" xml:space="preserve">
+    <value>Tỷ lệ kênh đỏ</value>
+  </data>
+  <data name="StohsUi_PhotoGreenContribution" xml:space="preserve">
+    <value>Tỷ lệ kênh lục</value>
+  </data>
+  <data name="StohsUi_PhotoBlueContribution" xml:space="preserve">
+    <value>Tỷ lệ kênh lam</value>
+  </data>
+  <data name="StohsUi_PhotoConstant" xml:space="preserve">
+    <value>Hằng số</value>
+  </data>
+  <data name="StohsUi_PhotoThresholdLevel" xml:space="preserve">
+    <value>Mức ngưỡng</value>
+  </data>
+  <data name="StohsUi_PhotoNewLayer" xml:space="preserve">
+    <value>Lớp mới</value>
+  </data>
+  <data name="StohsUi_PhotoAddImageLayer" xml:space="preserve">
+    <value>Thêm lớp ảnh…</value>
+  </data>
+  <data name="StohsUi_PhotoGroups" xml:space="preserve">
+    <value>Nhóm lớp</value>
+  </data>
+  <data name="StohsUi_PhotoNewGroup" xml:space="preserve">
+    <value>Tạo nhóm</value>
+  </data>
+  <data name="StohsUi_PhotoGroupLayer" xml:space="preserve">
+    <value>Đưa lớp đang chọn vào nhóm</value>
+  </data>
+  <data name="StohsUi_PhotoUngroup" xml:space="preserve">
+    <value>Tách nhóm</value>
+  </data>
+  <data name="StohsUi_PhotoBackground" xml:space="preserve">
+    <value>Nền ảnh</value>
+  </data>
+  <data name="StohsUi_PhotoDuplicateLayer" xml:space="preserve">
+    <value>Nhân bản lớp</value>
+  </data>
+  <data name="StohsUi_PhotoVisible" xml:space="preserve">
+    <value>Hiện lớp</value>
+  </data>
+  <data name="StohsUi_PhotoLockLayer" xml:space="preserve">
+    <value>Khóa lớp</value>
+  </data>
+  <data name="StohsUi_PhotoOpacity" xml:space="preserve">
+    <value>Độ đục</value>
+  </data>
+  <data name="StohsUi_PhotoMoveUp" xml:space="preserve">
+    <value>Đưa lên</value>
+  </data>
+  <data name="StohsUi_PhotoMoveDown" xml:space="preserve">
+    <value>Đưa xuống</value>
+  </data>
+  <data name="StohsUi_PhotoDeleteLayer" xml:space="preserve">
+    <value>Xóa lớp</value>
+  </data>
+  <data name="StohsUi_PhotoReplaceMask" xml:space="preserve">
+    <value>Thay mặt nạ…</value>
+  </data>
+  <data name="StohsUi_PhotoAddMask" xml:space="preserve">
+    <value>Thêm mặt nạ…</value>
+  </data>
+  <data name="StohsUi_PhotoEnableMask" xml:space="preserve">
+    <value>Bật mặt nạ lớp</value>
+  </data>
+  <data name="StohsUi_PhotoRemoveMask" xml:space="preserve">
+    <value>Gỡ mặt nạ</value>
+  </data>
+  <data name="StohsUi_PhotoBorder" xml:space="preserve">
+    <value>Tạo viền</value>
+  </data>
+  <data name="StohsUi_PhotoBorderSelection" xml:space="preserve">
+    <value>Tạo viền vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoSmooth" xml:space="preserve">
+    <value>Làm mượt</value>
+  </data>
+  <data name="StohsUi_PhotoSmoothSelection" xml:space="preserve">
+    <value>Làm mượt vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoExpand" xml:space="preserve">
+    <value>Mở rộng</value>
+  </data>
+  <data name="StohsUi_PhotoExpandSelection" xml:space="preserve">
+    <value>Mở rộng vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoContract" xml:space="preserve">
+    <value>Thu hẹp</value>
+  </data>
+  <data name="StohsUi_PhotoContractSelection" xml:space="preserve">
+    <value>Thu hẹp vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoFeather" xml:space="preserve">
+    <value>Làm mềm biên</value>
+  </data>
+  <data name="StohsUi_PhotoFeatherSelection" xml:space="preserve">
+    <value>Làm mềm biên vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoInverseSelection" xml:space="preserve">
+    <value>Đảo vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoLayerName" xml:space="preserve">
+    <value>Tên lớp</value>
+  </data>
+  <data name="StohsUi_PhotoBlendMode" xml:space="preserve">
+    <value>Chế độ hòa trộn</value>
+  </data>
+  <data name="StohsUi_PhotoApplySelection" xml:space="preserve">
+    <value>Áp dụng vùng chọn</value>
+  </data>
+  <data name="StohsUi_PhotoApplyFilter" xml:space="preserve">
+    <value>Áp dụng bộ lọc</value>
+  </data>
+  <data name="StohsUi_BlendPassThrough" xml:space="preserve">
+    <value>Xuyên qua</value>
+  </data>
+  <data name="StohsUi_BlendNormal" xml:space="preserve">
+    <value>Bình thường</value>
+  </data>
+  <data name="StohsUi_BlendDarken" xml:space="preserve">
+    <value>Làm tối</value>
+  </data>
+  <data name="StohsUi_BlendMultiply" xml:space="preserve">
+    <value>Nhân</value>
+  </data>
+  <data name="StohsUi_BlendColorBurn" xml:space="preserve">
+    <value>Đốt màu</value>
+  </data>
+  <data name="StohsUi_BlendLighten" xml:space="preserve">
+    <value>Làm sáng</value>
+  </data>
+  <data name="StohsUi_BlendScreen" xml:space="preserve">
+    <value>Lọc sáng</value>
+  </data>
+  <data name="StohsUi_BlendColorDodge" xml:space="preserve">
+    <value>Né màu</value>
+  </data>
+  <data name="StohsUi_BlendOverlay" xml:space="preserve">
+    <value>Phủ</value>
+  </data>
+  <data name="StohsUi_BlendSoftLight" xml:space="preserve">
+    <value>Ánh sáng mềm</value>
+  </data>
+  <data name="StohsUi_BlendHardLight" xml:space="preserve">
+    <value>Ánh sáng mạnh</value>
+  </data>
+  <data name="StohsUi_BlendDifference" xml:space="preserve">
+    <value>Hiệu số</value>
+  </data>
+  <data name="StohsUi_BlendExclusion" xml:space="preserve">
+    <value>Loại trừ</value>
+  </data>
+  <data name="StohsUi_BlendHue" xml:space="preserve">
+    <value>Sắc độ</value>
+  </data>
+  <data name="StohsUi_BlendSaturation" xml:space="preserve">
+    <value>Độ bão hòa</value>
+  </data>
+  <data name="StohsUi_BlendColor" xml:space="preserve">
+    <value>Màu sắc</value>
+  </data>
+  <data name="StohsUi_BlendLuminosity" xml:space="preserve">
+    <value>Độ sáng</value>
+  </data>
+  <data name="StohsUi_BlendBehind" xml:space="preserve">
+    <value>Phía sau</value>
+  </data>
+  <data name="StohsUi_BlendClear" xml:space="preserve">
+    <value>Xóa trong suốt</value>
+  </data>
+  <data name="StohsUi_CaptureFolder" xml:space="preserve">
+    <value>Thư mục ảnh chụp</value>
+  </data>
+  <data name="StohsUi_RebindShortcut" xml:space="preserve">
+    <value>Đổi phím tắt</value>
+  </data>
+  <data name="StohsUi_PinTitle" xml:space="preserve">
+    <value>Stohs – Ảnh ghim</value>
+  </data>
+  <data name="StohsUi_PinReset" xml:space="preserve">
+    <value>Đặt lại kích thước và độ đục</value>
+  </data>
+  <data name="StohsUi_ToastColorCopied" xml:space="preserve">
+    <value>Đã sao chép màu</value>
+  </data>
+  <data name="StohsUi_ToastCaptureSaveFailed" xml:space="preserve">
+    <value>Không thể lưu ảnh chụp</value>
+  </data>
+  <data name="StohsUi_ClipboardBusyRetry" xml:space="preserve">
+    <value>Ứng dụng khác đang dùng bộ nhớ tạm. Hãy thử sao chép ảnh lại.</value>
+  </data>
+  <data name="StohsUi_ToastClipboardCopyFailed" xml:space="preserve">
+    <value>Không thể sao chép ảnh</value>
+  </data>
+  <data name="StohsUi_ToastSaveCancelled" xml:space="preserve">
+    <value>Đã hủy lưu ảnh</value>
+  </data>
+  <data name="StohsUi_ToastScreenshotSaved" xml:space="preserve">
+    <value>Đã lưu ảnh chụp</value>
+  </data>
+  <data name="StohsUi_ToastCopiedToClipboard" xml:space="preserve">
+    <value>Đã sao chép ảnh</value>
+  </data>
+  <data name="StohsUi_ToastCaptureCompleted" xml:space="preserve">
+    <value>Đã chụp màn hình</value>
+  </data>
+  <data name="StohsUi_TryCopyAgain" xml:space="preserve">
+    <value>Hãy thử sao chép lại.</value>
+  </data>
+  <data name="StohsUi_AfterCaptureCopyOnly" xml:space="preserve">
+    <value>Chỉ sao chép</value>
+  </data>
+  <data name="StohsUi_EditorZoomOut" xml:space="preserve">
+    <value>Thu nhỏ</value>
+  </data>
+  <data name="StohsUi_EditorZoomIn" xml:space="preserve">
+    <value>Phóng to</value>
+  </data>
+  <data name="StohsUi_EditorResetZoom" xml:space="preserve">
+    <value>Về mức 100%</value>
+  </data>
+  <data name="StohsUi_EditorImageCanvas" xml:space="preserve">
+    <value>Vùng chỉnh sửa ảnh</value>
+  </data>
+  <data name="StohsUi_EditorSaved" xml:space="preserve">
+    <value>Đã lưu</value>
+  </data>
+  <data name="StohsUi_EditorPrepareImageFailed" xml:space="preserve">
+    <value>Không thể chuẩn bị ảnh</value>
+  </data>
+  <data name="StohsUi_EditorSaveFailed" xml:space="preserve">
+    <value>Không thể lưu ảnh</value>
+  </data>
+  <data name="StohsUi_EditorUnsaved" xml:space="preserve">
+    <value>Thay đổi chưa lưu</value>
+  </data>
+  <data name="StohsUi_EditorUseOriginal" xml:space="preserve">
+    <value>Dùng ảnh gốc</value>
+  </data>
+  <data name="StohsUi_EditorConfirmPhotoTask" xml:space="preserve">
+    <value>Có dùng ảnh đã chỉnh sửa không?
+Nếu chọn Không, các tác vụ sau khi chụp sẽ dùng ảnh trước khi mở Photo Editor.</value>
+  </data>
+  <data name="StohsUi_EditorConfirmSave" xml:space="preserve">
+    <value>Bạn có muốn lưu thay đổi trước khi đóng ảnh không?</value>
+  </data>
+  <data name="StohsUi_EditorSaveCopy" xml:space="preserve">
+    <value>Lưu bản mới</value>
+  </data>
+  <data name="StohsUi_AddAction" xml:space="preserve">
+    <value>Thêm</value>
+  </data>
+  <data name="StohsUi_RecordAction" xml:space="preserve">
+    <value>Quay video</value>
+  </data>
+  <data name="StohsUi_StopAction" xml:space="preserve">
+    <value>Dừng</value>
+  </data>
+  <data name="StohsUi_KeepAction" xml:space="preserve">
+    <value>Giữ lại</value>
+  </data>
+  <data name="StohsUi_RecordingWindow" xml:space="preserve">
+    <value>Quay {format}</value>
+  </data>
+  <data name="StohsUi_RecordingStartFailed" xml:space="preserve">
+    <value>Không thể bắt đầu quay</value>
+  </data>
+  <data name="StohsUi_RecordingRegionFailed" xml:space="preserve">
+    <value>Không thể chọn vùng quay</value>
+  </data>
+  <data name="StohsUi_RecordingRegionTooSmall" xml:space="preserve">
+    <value>Hãy chọn vùng lớn hơn để quay MP4.</value>
+  </data>
+  <data name="StohsUi_RecordingSaveFailed" xml:space="preserve">
+    <value>Không thể lưu bản quay</value>
+  </data>
+  <data name="StohsUi_RecordingInterrupted" xml:space="preserve">
+    <value>Quá trình quay bị gián đoạn</value>
+  </data>
+  <data name="StohsUi_ScrollingCaptureInterrupted" xml:space="preserve">
+    <value>Quá trình chụp cuộn bị gián đoạn</value>
+  </data>
+  <data name="StohsUi_ScreenColorPickerFailed" xml:space="preserve">
+    <value>Không thể lấy màu trên màn hình</value>
+  </data>
+  <data name="StohsUi_ImageEffectsFailed" xml:space="preserve">
+    <value>Không thể áp dụng hiệu ứng ảnh</value>
+  </data>
+  <data name="StohsUi_PinFailed" xml:space="preserve">
+    <value>Không thể ghim ảnh</value>
+  </data>
+  <data name="StohsUi_ClipboardNoImage" xml:space="preserve">
+    <value>Bộ nhớ tạm không có ảnh. Hãy sao chép một ảnh rồi thử lại.</value>
+  </data>
+  <data name="StohsUi_ImageOpenFailed" xml:space="preserve">
+    <value>Không thể mở ảnh</value>
+  </data>
+  <data name="StohsUi_ImageCombineFailed" xml:space="preserve">
+    <value>Không thể ghép ảnh</value>
+  </data>
+  <data name="StohsUi_InvalidSaveDestination" xml:space="preserve">
+    <value>Vị trí lưu không hợp lệ</value>
+  </data>
+  <data name="StohsUi_ConfirmReplaceFile" xml:space="preserve">
+    <value>Thay thế tệp đã có?</value>
+  </data>
+  <data name="StohsUi_OpenImageDialog" xml:space="preserve">
+    <value>Mở ảnh</value>
+  </data>
+  <data name="StohsUi_SaveImageDialog" xml:space="preserve">
+    <value>Lưu ảnh</value>
+  </data>
+  <data name="StohsUi_PhotoFileFilter" xml:space="preserve">
+    <value>Ảnh và dự án chỉnh sửa ảnh</value>
+  </data>
+  <data name="StohsUi_ImageFileFilter" xml:space="preserve">
+    <value>Ảnh</value>
+  </data>
+  <data name="StohsUi_PickScreenColorShort" xml:space="preserve">
+    <value>Từ màn hình</value>
+  </data>
+  <data name="StohsUi_CopyHexShort" xml:space="preserve">
+    <value>Chép HEX</value>
+  </data>
+  <data name="StohsUi_SearchCaptureWindows" xml:space="preserve">
+    <value>Tìm cửa sổ</value>
+  </data>
+  <data name="StohsUi_NoCaptureWindowMatches" xml:space="preserve">
+    <value>Không tìm thấy cửa sổ phù hợp</value>
+  </data>
+  <data name="StohsUi_PrimaryMonitor" xml:space="preserve">
+    <value>Chính</value>
+  </data>
+  <data name="StohsUi_CaptureMonitorUnavailable" xml:space="preserve">
+    <value>Màn hình không còn khả dụng</value>
+  </data>
+  <data name="StohsUi_ChooseCaptureMonitorAgain" xml:space="preserve">
+    <value>Hãy chọn lại màn hình trong menu Chụp.</value>
+  </data>
+  <data name="StohsUi_CaptureWindowUnavailable" xml:space="preserve">
+    <value>Cửa sổ không còn khả dụng</value>
+  </data>
+  <data name="StohsUi_ChooseCaptureWindowAgain" xml:space="preserve">
+    <value>Hãy chọn lại cửa sổ trong menu Chụp.</value>
+  </data>
+  <data name="StohsUi_CaptureDelaySeconds" xml:space="preserve">
+    <value>Độ trễ (giây)</value>
+  </data>
+  <data name="StohsUi_AfterCaptureDefaultScope" xml:space="preserve">
+    <value>Tác vụ mặc định</value>
+  </data>
+  <data name="StohsUi_AfterCaptureHotkeyScope" xml:space="preserve">
+    <value>Tác vụ cho phím tắt này</value>
+  </data>
+  <data name="StohsUi_FileTasks" xml:space="preserve">
+    <value>Lưu tệp</value>
+  </data>
+  <data name="StohsUi_ClipboardTasks" xml:space="preserve">
+    <value>Sao chép</value>
+  </data>
+  <data name="StohsUi_EditTasks" xml:space="preserve">
+    <value>Chỉnh sửa</value>
+  </data>
+  <data name="StohsUi_DesktopTasks" xml:space="preserve">
+    <value>Hiển thị</value>
+  </data>
+  <data name="StohsUi_ConfigSaveFailed" xml:space="preserve">
+    <value>Chưa lưu được cài đặt</value>
+  </data>
+  <data name="StohsUi_RetryConfigSave" xml:space="preserve">
+    <value>Thử lưu lại</value>
+  </data>
+  <data name="StohsUi_ConfigSaveSessionOnly" xml:space="preserve">
+    <value>Thay đổi chưa lưu chỉ có hiệu lực trong phiên này.</value>
   </data>
 </root>

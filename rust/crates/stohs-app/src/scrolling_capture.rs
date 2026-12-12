@@ -6,7 +6,8 @@ use stohs_core::config::{ScrollMethod, ScrollingCaptureOptions};
 use stohs_core::image_io::RgbaImage;
 use stohs_core::scrolling::ScrollStitch;
 use stohs_win32::capture::{capture_screen_rect, window_rect_for_hwnd};
-use stohs_win32::overlay_state::ScreenRect;
+use stohs_win32::overlay_state::{ScreenPoint, ScreenRect};
+use stohs_win32::window_hit_test::{NativeRectKind, WindowRectEntry};
 use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_HOME, VK_NEXT,
@@ -18,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 pub fn capture(
     bounds: ScreenRect,
+    windows: &[WindowRectEntry],
     original_focus: HWND,
     options: &ScrollingCaptureOptions,
 ) -> Result<Option<RgbaImage>, Box<dyn std::error::Error>> {
@@ -28,15 +30,18 @@ pub fn capture(
         x: bounds.x + bounds.width / 2,
         y: bounds.y + bounds.height / 2,
     };
-    let (window_at_center, root) = window_at(point);
-    if root.0.is_null() || !viewport_visible(root, bounds) {
-        return Err("Choose a region inside one visible window.".into());
+    let root = HWND(
+        selected_window(windows, bounds, point)
+            .ok_or("Choose a region inside one visible window.")? as *mut _,
+    );
+    if !window_rect_for_hwnd(root.0 as isize).is_some_and(|window| window.contains_rect(bounds)) {
+        return Err("The selected viewport moved or closed.".into());
     }
     // SAFETY: The user selected this window and its handle was checked against the viewport.
     unsafe {
         let _ = SetForegroundWindow(root);
     }
-    let result = capture_frames(root, window_at_center, point, bounds, options);
+    let result = capture_frames(root, point, bounds, options);
     if !original_focus.0.is_null() && focused(root) {
         // SAFETY: Restore the former foreground only if the currently active window is ours to restore.
         unsafe {
@@ -48,7 +53,6 @@ pub fn capture(
 
 fn capture_frames(
     root: HWND,
-    device_window: HWND,
     point: POINT,
     bounds: ScreenRect,
     options: &ScrollingCaptureOptions,
@@ -57,6 +61,10 @@ fn capture_frames(
         return Ok(None);
     }
     ensure_target(root, bounds)?;
+    let (device_window, device_root) = window_at(point);
+    if device_root != root {
+        return Err("The selected viewport moved, lost focus, or was covered.".into());
+    }
     let interval = Duration::from_millis(options.scroll_delay.clamp(80, 2000));
     if options.auto_scroll_top {
         post_key(device_window, VK_HOME.0)?;
@@ -130,26 +138,83 @@ fn focused(root: HWND) -> bool {
 
 fn viewport_visible(root: HWND, bounds: ScreenRect) -> bool {
     window_rect_for_hwnd(root.0 as isize).is_some_and(|window| window.contains_rect(bounds))
-        && [
-            POINT {
-                x: bounds.x,
-                y: bounds.y,
-            },
-            POINT {
-                x: bounds.right() - 1,
-                y: bounds.y,
-            },
-            POINT {
-                x: bounds.x,
-                y: bounds.bottom() - 1,
-            },
-            POINT {
-                x: bounds.right() - 1,
-                y: bounds.bottom() - 1,
-            },
-        ]
-        .into_iter()
-        .all(|point| window_at(point).1 == root)
+        && viewport_corners(bounds)
+            .into_iter()
+            .all(|point| window_at(point).1 == root)
+}
+
+fn selected_window(
+    windows: &[WindowRectEntry],
+    bounds: ScreenRect,
+    center: POINT,
+) -> Option<isize> {
+    // Use the window order visible when the selection overlay opened.
+    let window_at = |point: POINT| {
+        let point = ScreenPoint {
+            x: point.x,
+            y: point.y,
+        };
+        windows.iter().find(|entry| {
+            entry.kind == NativeRectKind::TopLevelWindow && entry.rect.contains_point(point)
+        })
+    };
+    let root = window_at(center)?;
+    (root.hwnd != 0
+        && root.rect.contains_rect(bounds)
+        && viewport_corners(bounds)
+            .into_iter()
+            .all(|point| window_at(point).is_some_and(|window| window.hwnd == root.hwnd)))
+    .then_some(root.hwnd)
+}
+
+fn viewport_corners(bounds: ScreenRect) -> [POINT; 4] {
+    let right = bounds.right() - 1;
+    let bottom = bounds.bottom() - 1;
+    [
+        POINT {
+            x: bounds.x,
+            y: bounds.y,
+        },
+        POINT {
+            x: right,
+            y: bounds.y,
+        },
+        POINT {
+            x: bounds.x,
+            y: bottom,
+        },
+        POINT {
+            x: right,
+            y: bottom,
+        },
+    ]
+}
+
+#[cfg(test)]
+#[test]
+fn viewport_must_be_inside_one_window_in_the_selection_snapshot() {
+    let entry = |hwnd, rect| WindowRectEntry {
+        hwnd,
+        top_level_hwnd: hwnd,
+        rect,
+        kind: NativeRectKind::TopLevelWindow,
+        title: String::new(),
+        process_name: String::new(),
+    };
+    let target = entry(1, ScreenRect::new(-200, 0, 200, 200));
+    let behind = entry(2, ScreenRect::new(-200, 0, 300, 300));
+    let bounds = ScreenRect::new(-190, 10, 100, 100);
+    let center = POINT { x: -140, y: 60 };
+    assert_eq!(
+        selected_window(&[target.clone(), behind.clone()], bounds, center),
+        Some(1)
+    );
+
+    let covers_corner = entry(3, ScreenRect::new(-200, 0, 20, 20));
+    assert_eq!(
+        selected_window(&[covers_corner, target, behind], bounds, center),
+        None
+    );
 }
 
 fn window_at(point: POINT) -> (HWND, HWND) {

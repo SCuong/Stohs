@@ -1,6 +1,6 @@
 //! UI action messages, session capture card models, and active dialog routing.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use stohs_core::{
     config::{HotkeyType, InputKey},
@@ -90,6 +90,11 @@ pub enum HistoryFileAction {
     CopyImage,
 }
 
+pub(crate) fn is_video_capture(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+}
+
 /// Recent capture card shown in the Main Window thumbnail grid.
 #[derive(Debug, Clone)]
 pub struct RecentCaptureCard {
@@ -108,13 +113,15 @@ pub struct RecentCaptureCard {
 pub struct WindowMenuItem {
     pub hwnd: isize,
     pub title: String,
+    pub process_name: String,
 }
 
 /// Available monitors surfaced in the Capture -> Monitor flyout menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonitorMenuItem {
     pub index: usize,
-    pub label: String,
+    pub bounds: [i32; 4],
+    pub primary: bool,
 }
 
 /// Sub-panels / dialogs open inside the Main Window host.

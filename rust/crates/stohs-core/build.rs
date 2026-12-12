@@ -52,6 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn used_key(key: &str) -> bool {
     key.starts_with("MainMenuBuilder_")
+        || key.starts_with("HotkeySettingsWindow_")
+        || key.starts_with("StohsUi_")
         || matches!(
             key,
             "ApplicationSettingsForm_cbStartWithWindows_Text"
@@ -69,6 +71,8 @@ fn used_key(key: &str) -> bool {
                 | "ApplicationSettingsWindow_SaveTasksToHistory"
                 | "ApplicationSettingsWindow_ShowTrayIcon"
                 | "ApplicationSettingsWindow_UseCustomScreenshotsFolder"
+                | "FileExistWindow_Overwrite"
+                | "FileExistWindow_UseUniqueName"
                 | "MainWindow_StohsHotkeys"
                 | "TaskSettingsWindow_Capture"
                 | "TaskSettingsWindow_CaptureClientAreaForWindowCaptures"
@@ -95,6 +99,7 @@ fn used_key(key: &str) -> bool {
                 | "TaskSettingsWindow_ImageFormat"
                 | "TaskSettingsWindow_OnlyApplyEffectsToRegionCapture"
                 | "TaskSettingsWindow_PlaySoundAfterCaptureIsMade"
+                | "TaskSettingsWindow_Preview"
                 | "TaskSettingsWindow_RegionCapture"
                 | "TaskSettingsWindow_ScreenshotDelaySeconds"
                 | "TaskSettingsWindow_ShowCursorInRecording"

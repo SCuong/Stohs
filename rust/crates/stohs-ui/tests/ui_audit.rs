@@ -128,23 +128,15 @@ fn assert_no_clipping_or_overlap<S>(name: &str, harness: &Harness<'_, S>, width:
             if ak.is_hidden() {
                 continue;
             }
-            let mut rect = node.rect();
-            // Clip node bounds to any scrolling/clipping ancestor (e.g., ScrollArea inside Panel::left)
-            // so offscreen scrolled-out items don't falsely collide with adjacent docked panels.
-            let mut cur = ak.parent();
-            while let Some(parent) = cur {
-                if (parent.clips_children() || parent.role() == Role::ScrollView)
-                    && let Some(pb) = parent.bounding_box()
-                {
-                    let pr = Rect::from_min_max(
-                        Pos2::new(pb.x0 as f32, pb.y0 as f32),
-                        Pos2::new(pb.x1 as f32, pb.y1 as f32),
-                    );
-                    rect = rect.intersect(pr);
-                }
-                cur = parent.parent();
-            }
-            if rect.width() <= 1.0 || rect.height() <= 1.0 {
+            let rect = node.rect();
+            let (node_id, _) = ak.locate();
+            // SAFETY: egui emits each widget's nonzero high-entropy Id verbatim as its AccessKit id.
+            let widget_id = unsafe { egui::Id::from_high_entropy_bits(node_id.0) };
+            let visible = harness
+                .ctx
+                .read_response(widget_id)
+                .map_or(rect, |response| response.interact_rect);
+            if visible.width() <= 1.0 || visible.height() <= 1.0 {
                 continue;
             }
             let label = ak.label().unwrap_or_default().to_string();
@@ -157,14 +149,14 @@ fn assert_no_clipping_or_overlap<S>(name: &str, harness: &Harness<'_, S>, width:
                 rect
             );
             assert!(
-                rect.min.y >= -3.0,
+                visible.min.y >= -3.0,
                 "[{name}] widget '{label}' ({:?}) clips above top edge: {:?}",
                 ak.role(),
                 rect
             );
 
-            if rect.min.y < height {
-                boxes.push((format!("{:?}('{label}')", ak.role()), rect));
+            if visible.min.y < height {
+                boxes.push((format!("{:?}('{label}')", ak.role()), visible));
             }
         }
     }
@@ -174,17 +166,8 @@ fn assert_no_clipping_or_overlap<S>(name: &str, harness: &Harness<'_, S>, width:
         for j in (i + 1)..boxes.len() {
             let (ref n1, r1) = boxes[i];
             let (ref n2, r2) = boxes[j];
-            // In egui, ScrollArea emits flat AccessKit siblings whose layout bounds continue past
-            // the vertical clip edge; skip off-panel scrolled items visually clipped above a docked bottom bar.
             let inter = r1.intersect(r2);
-            let scrolled_vs_bottom_bar = (n1.contains("Stroke color") && r2.max.x < 150.0)
-                || (n2.contains("Stroke color") && r1.max.x < 150.0)
-                || (name.starts_with("after_capture_modal")
-                    && ((n1.contains("Button('Cancel')") || n1.contains("Button('Continue')"))
-                        && n2.starts_with("CheckBox(")
-                        || (n2.contains("Button('Cancel')") || n2.contains("Button('Continue')"))
-                            && n1.starts_with("CheckBox(")));
-            let overlaps = inter.width() > 3.0 && inter.height() > 3.0 && !scrolled_vs_bottom_bar;
+            let overlaps = inter.width() > 3.0 && inter.height() > 3.0;
             assert!(
                 !overlaps,
                 "[{name}] OVERLAP between {n1} ({r1:?}) and {n2} ({r2:?}) -> overlap {:.1}x{:.1}",
@@ -423,6 +406,42 @@ fn render_to_png_if_requested(
 #[inline]
 fn edge(a: Pos2, b: Pos2, c: Pos2) -> f32 {
     (c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)
+}
+
+#[test]
+fn history_routes_video_and_image_to_their_own_actions() {
+    let mut view = build_populated_main_view(false, false);
+    view.history_items.clear();
+    for (id, name) in [(1, "recording.MP4"), (2, "capture.png")] {
+        let mut item =
+            HistoryItem::new_image(name, format!("C:/fixtures/{name}"), "2026-12-10T09:32:00");
+        item.id = id;
+        view.history_items.push(item);
+    }
+    view.active_dialog = MainWindowDialog::History;
+    let mut harness = Harness::builder()
+        .with_size(vec2(960.0, 660.0))
+        .build_ui_state(|ui, view| view.render(ui), view);
+    harness.run();
+
+    for (name, is_video) in [("recording.MP4", true), ("capture.png", false)] {
+        harness.get_by_role_and_label(Role::Button, name).click();
+        harness.run();
+        for (label, should_disable) in [
+            ("Open file", false),
+            ("Edit", is_video),
+            ("Copy image", is_video),
+        ] {
+            assert_eq!(
+                harness
+                    .get_by_role_and_label(Role::Button, label)
+                    .accesskit_node()
+                    .is_disabled(),
+                should_disable,
+                "{name}: {label}"
+            );
+        }
+    }
 }
 
 #[test]

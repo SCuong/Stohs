@@ -12,9 +12,10 @@
 use std::mem::ManuallyDrop;
 use std::time::Instant;
 
-use stohs_core::config::RegionCaptureOptions;
+use stohs_core::config::{RegionCaptureOptions, SupportedLanguage};
 use stohs_core::image_io::RgbaImage;
 use stohs_core::name_parser::format_pixel_info;
+use stohs_editor::model::{AnnotationKind, ColorRgba, Point2f, Rect2f};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
@@ -27,30 +28,31 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS,
     D2D1_LINE_JOIN_MITER, D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-    D2D1_RENDER_TARGET_USAGE_NONE, D2D1_STROKE_STYLE_PROPERTIES,
+    D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
     D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, D2D1CreateFactory, ID2D1Bitmap, ID2D1Factory,
-    ID2D1HwndRenderTarget, ID2D1Layer, ID2D1SolidColorBrush, ID2D1StrokeStyle,
+    ID2D1Geometry, ID2D1HwndRenderTarget, ID2D1Layer, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_MENU,
-    VK_OEM_3, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, VK_CONTROL, VK_DOWN, VK_ESCAPE,
+    VK_LEFT, VK_OEM_3, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
-    GetWindowLongPtrW, IDC_CROSS, IsWindow, KillTimer, LoadCursorW, MSG, PM_REMOVE, PeekMessageW,
-    PostMessageW, RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
-    WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-    WaitMessage,
+    GetWindowLongPtrW, IDC_ARROW, IDC_CROSS, IsWindow, KF_ALTDOWN, KillTimer, LoadCursorW, MSG,
+    PM_REMOVE, PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, WM_APP, WM_CAPTURECHANGED, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WaitMessage,
 };
 use windows::core::PCWSTR;
 use windows_numerics::{Matrix3x2, Vector2};
@@ -58,6 +60,9 @@ use windows_numerics::{Matrix3x2, Vector2};
 use crate::capture::{BgraFrame, capture_screen_bgra, enumerate_windows};
 use crate::dpi::{
     active_monitor_at_cursor, cursor_position, enumerate_monitors, virtual_screen_bounds,
+};
+use crate::overlay_markup::{
+    Action as MarkupAction, COLORS as MARKUP_COLORS, Markup, Tool as MarkupTool,
 };
 use crate::overlay_state::{
     HoverAnimation, MagnifierLayout, MonitorInfo, OverlayReuseGate, RegionInteractionState,
@@ -82,6 +87,7 @@ pub enum OverlayMode {
     RegionCapture {
         multi_region: bool,
         quick_capture: bool,
+        annotation_language: Option<SupportedLanguage>,
     },
     ColorPicker {
         show_magnifier: bool,
@@ -124,10 +130,18 @@ struct D2DResources {
     dim_brush: ID2D1SolidColorBrush,
     black_brush: ID2D1SolidColorBrush,
     white_brush: ID2D1SolidColorBrush,
-    badge_bg_brush: ID2D1SolidColorBrush,
     crosshair_brush: ID2D1SolidColorBrush,
     mag_grid_brush: ID2D1SolidColorBrush,
     mag_cross_brush: ID2D1SolidColorBrush,
+    color_sample_brush: ID2D1SolidColorBrush,
+    markup_palette: [ID2D1SolidColorBrush; MARKUP_COLORS.len()],
+    toolbar_label: IDWriteTextFormat,
+    toolbar_icon: IDWriteTextFormat,
+    toolbar_key: IDWriteTextFormat,
+    toolbar_bg: ID2D1SolidColorBrush,
+    toolbar_hover: ID2D1SolidColorBrush,
+    toolbar_border: ID2D1SolidColorBrush,
+    toolbar_accent: ID2D1SolidColorBrush,
 }
 
 struct ActiveSession {
@@ -150,6 +164,7 @@ struct ActiveSession {
     outcome: Option<RegionOutcome>,
     picked_color: Option<(ScreenPoint, [u8; 3])>,
     color_control_pressed: Option<bool>,
+    markup: Option<Markup>,
 }
 
 struct OverlayWindowData {
@@ -238,6 +253,7 @@ impl RegionOverlayHost {
             OverlayMode::RegionCapture {
                 multi_region,
                 quick_capture,
+                ..
             } => (multi_region, quick_capture),
             OverlayMode::ColorPicker { .. } => (false, true),
         };
@@ -278,6 +294,28 @@ impl RegionOverlayHost {
             mag_layout.visible = show_magnifier;
         }
 
+        let markup = if let OverlayMode::RegionCapture {
+            annotation_language: Some(language),
+            ..
+        } = mode
+        {
+            monitors
+                .iter()
+                .copied()
+                .find(|monitor| monitor.bounds.contains_point(cur))
+                .or_else(|| monitors.first().copied())
+                .map(|monitor| {
+                    Markup::new(
+                        ScreenPoint::new(bounds.x, bounds.y),
+                        monitor,
+                        quick_capture,
+                        language,
+                        &options.drawing_shortcuts,
+                    )
+                })
+        } else {
+            None
+        };
         let session = ActiveSession {
             mode,
             options: options.clone(),
@@ -298,6 +336,7 @@ impl RegionOverlayHost {
             outcome: None,
             picked_color: None,
             color_control_pressed: None,
+            markup,
         };
 
         {
@@ -347,6 +386,14 @@ impl RegionOverlayHost {
             // SAFETY: Pumps queued Win32 messages without busy waiting (`WaitMessage` when empty).
             unsafe {
                 if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    // The capture stays modal if another Stohs window regains keyboard focus.
+                    if msg.hwnd != hwnd
+                        && (msg.message == WM_KEYDOWN
+                            || (msg.message == WM_SYSKEYDOWN
+                                && arrow_offset(msg.wParam.0 as u16).is_some()))
+                    {
+                        msg.hwnd = hwnd;
+                    }
                     let _ = TranslateMessage(&msg);
                     let _ = DispatchMessageW(&msg);
                 } else {
@@ -361,7 +408,9 @@ impl RegionOverlayHost {
         unsafe {
             if IsWindow(Some(hwnd)).as_bool() {
                 let _ = KillTimer(Some(hwnd), TIMER_ANIM_ID);
-                let _ = ReleaseCapture();
+                if GetCapture() == hwnd {
+                    let _ = ReleaseCapture();
+                }
                 let dp = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut OverlayWindowData;
                 if !dp.is_null()
                     && let Some(session) = (*dp).session.take()
@@ -488,6 +537,20 @@ impl Drop for RegionOverlayHost {
 }
 
 fn finalize_session_output(session: ActiveSession) -> OverlayCaptureOutput {
+    let capture = |bounds| {
+        let image = session.frame.crop_rgba(bounds).ok()?;
+        if let Some(markup) = &session.markup {
+            match markup.flatten(image, bounds) {
+                Ok(image) => Some(image),
+                Err(error) => {
+                    tracing::warn!(%error, "Could not render region annotations");
+                    None
+                }
+            }
+        } else {
+            Some(image)
+        }
+    };
     match session.mode {
         OverlayMode::ColorPicker { .. } => {
             match session.picked_color.zip(session.color_control_pressed) {
@@ -504,7 +567,7 @@ fn finalize_session_output(session: ActiveSession) -> OverlayCaptureOutput {
                 if multi_region || regions.len() > 1 {
                     let mut images = Vec::with_capacity(regions.len());
                     for r in regions {
-                        if let Ok(img) = session.frame.crop_rgba(r) {
+                        if let Some(img) = capture(r) {
                             images.push((r, img));
                         }
                     }
@@ -514,9 +577,9 @@ fn finalize_session_output(session: ActiveSession) -> OverlayCaptureOutput {
                         OverlayCaptureOutput::MultiRegionCaptured { images }
                     }
                 } else if let Some(&bounds) = regions.first() {
-                    match session.frame.crop_rgba(bounds) {
-                        Ok(image) => OverlayCaptureOutput::RegionCaptured { image, bounds },
-                        Err(_) => OverlayCaptureOutput::Cancelled,
+                    match capture(bounds) {
+                        Some(image) => OverlayCaptureOutput::RegionCaptured { image, bounds },
+                        None => OverlayCaptureOutput::Cancelled,
                     }
                 } else {
                     OverlayCaptureOutput::Cancelled
@@ -654,6 +717,33 @@ fn create_d2d_resources(hwnd: HWND, width: u32, height: u32) -> Win32Result<D2DR
         detail: e.message(),
     })?;
 
+    let toolbar_format = |family: &str, size: f32| {
+        let family = to_wide(family);
+        // SAFETY: DirectWrite copies the null-terminated family and locale names.
+        unsafe {
+            let format = dwrite.CreateTextFormat(
+                PCWSTR(family.as_ptr()),
+                None,
+                DWRITE_FONT_WEIGHT_REGULAR,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                PCWSTR(locale.as_ptr()),
+            )?;
+            format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            Ok::<_, windows::core::Error>(format)
+        }
+    };
+    let toolbar_format_error = |err: windows::core::Error| Win32Error::Win32 {
+        op: "CreateTextFormat (region toolbar)",
+        detail: err.message(),
+    };
+    let toolbar_label = toolbar_format("Segoe UI", 14.0).map_err(toolbar_format_error)?;
+    let toolbar_icon = toolbar_format("Segoe MDL2 Assets", 17.0).map_err(toolbar_format_error)?;
+    let toolbar_key = toolbar_format("Segoe UI", 11.0).map_err(toolbar_format_error)?;
+
     // SAFETY: Reusable D2D layer for clipping circular magnifier cleanly.
     let layer = unsafe { rt.CreateLayer(None) }.map_err(|e| Win32Error::Win32 {
         op: "CreateLayer",
@@ -663,9 +753,24 @@ fn create_d2d_resources(hwnd: HWND, width: u32, height: u32) -> Win32Result<D2DR
     let dim_brush = make_brush(&rt, 0.0, 0.0, 0.0, 0.20)?;
     let black_brush = make_brush(&rt, 0.0, 0.0, 0.0, 1.0)?;
     let white_brush = make_brush(&rt, 1.0, 1.0, 1.0, 1.0)?;
-    let badge_bg_brush = make_brush(&rt, 0.08, 0.09, 0.11, 0.88)?;
+    let [red, yellow, blue, white, black] = MARKUP_COLORS.map(|(_, c)| {
+        make_brush(
+            &rt,
+            f32::from(c.r) / 255.0,
+            f32::from(c.g) / 255.0,
+            f32::from(c.b) / 255.0,
+            1.0,
+        )
+    });
+    let markup_palette = [red?, yellow?, blue?, white?, black?];
+    // Use Stohs's existing dark card, hover, border and high-contrast button colours.
+    let toolbar_bg = make_brush(&rt, 37.0 / 255.0, 37.0 / 255.0, 42.0 / 255.0, 1.0)?;
+    let toolbar_hover = make_brush(&rt, 47.0 / 255.0, 47.0 / 255.0, 54.0 / 255.0, 1.0)?;
+    let toolbar_border = make_brush(&rt, 56.0 / 255.0, 56.0 / 255.0, 64.0 / 255.0, 1.0)?;
+    let toolbar_accent = make_brush(&rt, 0.0, 103.0 / 255.0, 192.0 / 255.0, 1.0)?;
     let crosshair_brush = make_brush(&rt, 1.0, 1.0, 1.0, 0.65)?;
     let mag_grid_brush = make_brush(&rt, 0.35, 0.35, 0.35, 0.45)?;
+    let color_sample_brush = make_brush(&rt, 0.0, 0.0, 0.0, 1.0)?;
     // Exact ShareX v21 color: rgba(173, 216, 230, 125/255)
     let mag_cross_brush = make_brush(
         &rt,
@@ -685,10 +790,18 @@ fn create_d2d_resources(hwnd: HWND, width: u32, height: u32) -> Win32Result<D2DR
         dim_brush,
         black_brush,
         white_brush,
-        badge_bg_brush,
+        markup_palette,
+        toolbar_label,
+        toolbar_icon,
+        toolbar_key,
+        toolbar_bg,
+        toolbar_hover,
+        toolbar_border,
+        toolbar_accent,
         crosshair_brush,
         mag_grid_brush,
         mag_cross_brush,
+        color_sample_brush,
     })
 }
 
@@ -790,6 +903,24 @@ unsafe extern "system" fn overlay_wnd_proc(
             }
             LRESULT(0)
         }
+        WM_SETCURSOR if !data_ptr.is_null() => {
+            // SAFETY: The active session belongs to this window's UI thread.
+            let session = unsafe { &*data_ptr }.session.as_ref();
+            if session
+                .and_then(|s| s.markup.as_ref())
+                .is_some_and(|markup| markup.covers(cursor_position()))
+            {
+                // SAFETY: This is the shared system arrow cursor.
+                unsafe {
+                    if let Ok(cursor) = LoadCursorW(None, IDC_ARROW) {
+                        SetCursor(Some(cursor));
+                        return LRESULT(1);
+                    }
+                }
+            }
+            // SAFETY: Win32 applies the overlay's class cursor outside the toolbar.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_MOUSEMOVE => {
             if !data_ptr.is_null() {
                 // SAFETY: Handles live pointer tracking, drag updates, Ctrl move, Shift square.
@@ -797,10 +928,17 @@ unsafe extern "system" fn overlay_wnd_proc(
                 if let Some(session) = data.session.as_mut() {
                     let pt = client_lparam_to_screen(session.bounds, lparam);
                     session.cursor = pt;
-                    let (ctrl, shift) = modifier_keys_held();
-                    session.state.on_pointer_move(pt, ctrl, shift);
-                    if !session.state.is_dragging() && session.state.active_selection.is_none() {
-                        refresh_hover(session);
+                    if let Some(markup) = &mut session.markup
+                        && markup.tool != MarkupTool::Region
+                    {
+                        markup.move_to(pt);
+                    } else {
+                        let (ctrl, shift) = modifier_keys_held();
+                        session.state.on_pointer_move(pt, ctrl, shift);
+                        if !session.state.is_dragging() && session.state.active_selection.is_none()
+                        {
+                            refresh_hover(session);
+                        }
                     }
                 }
                 // SAFETY: Redraws immediately on pointer motion for low-latency feedback.
@@ -825,8 +963,17 @@ unsafe extern "system" fn overlay_wnd_proc(
                         session.picked_color = session.frame.pixel_rgb(pt).map(|rgb| (pt, rgb));
                         return LRESULT(0);
                     }
-                    let hovered = session.state.hover_rect;
-                    session.state.on_pointer_down(pt, hovered);
+                    let handled = session.markup.as_mut().is_some_and(|markup| {
+                        markup.pressed = markup.hit(pt);
+                        let over_toolbar = markup.covers(pt);
+                        if !over_toolbar && markup.tool != MarkupTool::Region {
+                            markup.begin(pt);
+                        }
+                        over_toolbar || markup.tool != MarkupTool::Region
+                    });
+                    if !handled {
+                        session.state.on_pointer_down(pt, session.state.hover_rect);
+                    }
                 }
                 // SAFETY: Repaints immediately.
                 unsafe {
@@ -836,12 +983,8 @@ unsafe extern "system" fn overlay_wnd_proc(
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            // SAFETY: Always release mouse capture on button up.
-            unsafe {
-                let _ = ReleaseCapture();
-            }
             if !data_ptr.is_null() {
-                // SAFETY: Completes drag or click-to-capture hovered window.
+                // SAFETY: Completes the click or drag on this window's GUI thread.
                 let data = unsafe { &mut *data_ptr };
                 if let Some(session) = data.session.as_mut() {
                     if matches!(session.mode, OverlayMode::ColorPicker { .. }) {
@@ -849,16 +992,56 @@ unsafe extern "system" fn overlay_wnd_proc(
                             session.color_control_pressed = Some(wparam.0 & 0x0008 != 0); // MK_CONTROL
                             session.finished = true;
                         }
-                        return LRESULT(0);
-                    }
-                    let pt = client_lparam_to_screen(session.bounds, lparam);
-                    session.cursor = pt;
-                    if let Some(outcome) = session.state.on_pointer_up(pt) {
-                        session.outcome = Some(outcome);
-                        session.finished = true;
+                    } else {
+                        let pt = client_lparam_to_screen(session.bounds, lparam);
+                        session.cursor = pt;
+                        let mut action = None;
+                        let handled = session.markup.as_mut().is_some_and(|markup| {
+                            if let Some(button) = markup.pressed.take() {
+                                action = (markup.hit(pt) == Some(button)).then_some(button);
+                                true
+                            } else if markup.tool != MarkupTool::Region {
+                                markup.finish(pt);
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                        if let Some(action) = action {
+                            apply_markup_action(session, action);
+                        } else if !handled && let Some(outcome) = session.state.on_pointer_up(pt) {
+                            session.outcome = Some(outcome);
+                            session.finished = true;
+                        }
                     }
                 }
-                // SAFETY: Repaints if multi-region or post-drag refinement continues.
+            }
+            // SAFETY: ReleaseCapture sends WM_CAPTURECHANGED synchronously. The gesture is
+            // complete and the mutable session borrow has ended before that message arrives.
+            unsafe {
+                if GetCapture() == hwnd {
+                    let _ = ReleaseCapture();
+                }
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            LRESULT(0)
+        }
+        WM_CAPTURECHANGED if !data_ptr.is_null() => {
+            // SAFETY: The active session belongs to this window's GUI thread.
+            let data = unsafe { &mut *data_ptr };
+            if let Some(session) = data.session.as_mut()
+                && !session.finished
+            {
+                if session.state.is_dragging() {
+                    session.state.cancel_pointer_drag();
+                    refresh_hover(session);
+                }
+                if let Some(markup) = &mut session.markup {
+                    markup.pressed = None;
+                    markup.draft = None;
+                }
+                session.picked_color = None;
+                // SAFETY: Redraws the restored selection or clears the unfinished gesture.
                 unsafe {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
@@ -899,12 +1082,18 @@ unsafe extern "system" fn overlay_wnd_proc(
             }
             LRESULT(0)
         }
-        WM_KEYDOWN => {
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let vk = wparam.0 as u16;
+            let alt = (lparam.0 >> 16) & KF_ALTDOWN as isize != 0;
+            if msg == WM_SYSKEYDOWN && (!alt || arrow_offset(vk).is_none()) {
+                // SAFETY: Leave other system shortcuts with Windows.
+                return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+            }
             if !data_ptr.is_null() {
                 // SAFETY: Handles Escape, Enter, Space, Tab, `~`, and arrow nudging.
                 let data = unsafe { &mut *data_ptr };
                 if let Some(session) = data.session.as_mut() {
-                    handle_keydown(session, wparam.0 as u16);
+                    handle_keydown(session, vk, alt);
                 }
                 // SAFETY: Repaints keyboard nudging or visual toggles.
                 unsafe {
@@ -929,12 +1118,38 @@ unsafe extern "system" fn overlay_wnd_proc(
     }
 }
 
-fn handle_keydown(session: &mut ActiveSession, vk: u16) {
-    let (_, shift) = modifier_keys_held();
-    // SAFETY: Async Alt modifier key query.
-    let alt = (unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } & (0x8000u16 as i16)) != 0;
-    let step = if shift { 10 } else { 1 };
+fn arrow_offset(vk: u16) -> Option<(i32, i32)> {
+    match vk {
+        x if x == VK_LEFT.0 => Some((-1, 0)),
+        x if x == VK_RIGHT.0 => Some((1, 0)),
+        x if x == VK_UP.0 => Some((0, -1)),
+        x if x == VK_DOWN.0 => Some((0, 1)),
+        _ => None,
+    }
+}
 
+fn handle_keydown(session: &mut ActiveSession, vk: u16, alt: bool) {
+    let (ctrl, shift) = modifier_keys_held();
+    if let Some(markup) = &mut session.markup {
+        if ctrl && vk == u16::from(b'H') {
+            markup.visible = !markup.visible;
+            return;
+        }
+        let action = match (ctrl, vk as u8) {
+            (true, b'Z') if shift => Some(MarkupAction::Redo),
+            (true, b'Z') => Some(MarkupAction::Undo),
+            (true, b'Y') => Some(MarkupAction::Redo),
+            (false, b'C') => Some(MarkupAction::Color(
+                (markup.color + 1) % MARKUP_COLORS.len(),
+            )),
+            (false, _) => markup.action_for_key(vk),
+            _ => None,
+        };
+        if let Some(action) = action {
+            apply_markup_action(session, action);
+            return;
+        }
+    }
     if vk == VK_ESCAPE.0 {
         session.outcome = Some(session.state.on_escape());
         session.finished = true;
@@ -959,22 +1174,11 @@ fn handle_keydown(session: &mut ActiveSession, vk: u16) {
     } else if vk == VK_TAB.0 && session.options.detect_controls {
         session.snap_to_controls = !session.snap_to_controls;
         refresh_hover(session);
-    } else if matches!(vk, x if x == VK_LEFT.0 || x == VK_RIGHT.0 || x == VK_UP.0 || x == VK_DOWN.0)
-    {
-        let (dx, dy) = match vk {
-            x if x == VK_LEFT.0 => (-step, 0),
-            x if x == VK_RIGHT.0 => (step, 0),
-            x if x == VK_UP.0 => (0, -step),
-            _ => (0, step),
-        };
-        if let Some(sel) = &mut session.state.active_selection {
-            if alt {
-                sel.width = (sel.width + dx).max(RegionInteractionState::MIN_SIZE);
-                sel.height = (sel.height + dy).max(RegionInteractionState::MIN_SIZE);
-            } else {
-                sel.x = (sel.x + dx).clamp(session.bounds.x, session.bounds.right() - sel.width);
-                sel.y = (sel.y + dy).clamp(session.bounds.y, session.bounds.bottom() - sel.height);
-            }
+    } else if let Some((x, y)) = arrow_offset(vk) {
+        let step = if shift { 10 } else { 1 };
+        let (dx, dy) = (x * step, y * step);
+        if session.state.active_selection.is_some() {
+            session.state.nudge_selection(dx, dy, alt);
         } else {
             // Nudge cursor for pixel-accurate placement.
             session.cursor.x =
@@ -991,6 +1195,26 @@ fn handle_keydown(session: &mut ActiveSession, vk: u16) {
             }
             let _ = &mut cur;
             refresh_hover(session);
+        }
+    }
+}
+
+fn apply_markup_action(session: &mut ActiveSession, action: MarkupAction) {
+    if session.state.is_dragging() {
+        return;
+    }
+    if let Some(markup) = &mut session.markup
+        && markup.draft.is_none()
+        && markup.enabled(action)
+    {
+        if action == MarkupAction::Tool(MarkupTool::Region)
+            && let Some(selection) = session.state.on_enter()
+        {
+            session.outcome = Some(selection);
+            session.finished = true;
+        } else {
+            markup.apply(action);
+            session.state.quick_capture = !markup.holds_selection();
         }
     }
 }
@@ -1134,6 +1358,10 @@ fn paint_overlay(d2d: &D2DResources, session: &mut ActiveSession) {
             }
         }
 
+        if let Some(markup) = &session.markup {
+            draw_markup(d2d, markup);
+        }
+
         // 3. Confirmed multi-regions + active selection/hover marching ants border.
         for r in &session.state.regions {
             draw_marching_rect(
@@ -1184,6 +1412,7 @@ fn paint_overlay(d2d: &D2DResources, session: &mut ActiveSession) {
             );
         }
 
+        let mut badge_rect = ScreenRect::EMPTY;
         // 5. Area coordinate badge above/inside active selection.
         if session.options.show_info
             && let Some(sel) = session.state.active_selection
@@ -1192,42 +1421,409 @@ fn paint_overlay(d2d: &D2DResources, session: &mut ActiveSession) {
                 sel,
                 ScreenPoint::new(session.bounds.x, session.bounds.y),
             );
-            let label_w = (label.len() as f32 * 7.8 + 16.0).ceil() as i32;
-            let label_h = 24;
+            let label_w = (label.chars().count() as f32 * 7.2).ceil() as i32 + 20;
+            let label_h = 28;
             let pos = MagnifierLayout::place_area_label(sel, label_w, label_h, session.bounds);
+            badge_rect = ScreenRect::new(pos.x, pos.y, label_w, label_h);
             let badge = D2D_RECT_F {
                 left: (pos.x - session.bounds.x) as f32,
                 top: (pos.y - session.bounds.y) as f32,
                 right: (pos.x - session.bounds.x + label_w) as f32,
                 bottom: (pos.y - session.bounds.y + label_h) as f32,
             };
-            d2d.rt.FillRectangle(&badge, &d2d.badge_bg_brush);
-            d2d.rt.DrawRectangle(&badge, &d2d.white_brush, 1.0, None);
-            let text_rc = D2D_RECT_F {
-                left: badge.left + 8.0,
-                top: badge.top + 3.0,
-                right: badge.right - 4.0,
-                bottom: badge.bottom - 2.0,
+            let chip = D2D1_ROUNDED_RECT {
+                rect: badge,
+                radiusX: 8.0,
+                radiusY: 8.0,
             };
+            d2d.rt.FillRoundedRectangle(&chip, &d2d.toolbar_bg);
+            d2d.rt
+                .DrawRoundedRectangle(&chip, &d2d.toolbar_border, 1.0, None);
             let wide: Vec<u16> = label.encode_utf16().collect();
-            d2d.rt.DrawText(
-                &wide,
-                &d2d.text_format,
-                &text_rc,
-                &d2d.white_brush,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                DWRITE_MEASURING_MODE_NATURAL,
-            );
+            draw_toolbar_text(d2d, &wide, &d2d.toolbar_label, &badge);
         }
 
         // 6. ShareX v21 Magnifier (15x15 pixels zoomed around cursor + rgba(173,216,230,125) crosshair).
-        if session.mag_layout.visible || matches!(session.mode, OverlayMode::ColorPicker { .. }) {
-            draw_magnifier(d2d, session);
+        let over_toolbar = session
+            .markup
+            .as_ref()
+            .is_some_and(|markup| markup.covers(session.cursor));
+        if (session.mag_layout.visible && !over_toolbar)
+            || matches!(session.mode, OverlayMode::ColorPicker { .. })
+        {
+            let toolbar = session
+                .markup
+                .as_ref()
+                .filter(|markup| markup.visible)
+                .map_or(ScreenRect::EMPTY, Markup::panel);
+            draw_magnifier(
+                d2d,
+                session,
+                &[
+                    toolbar,
+                    badge_rect,
+                    session.state.active_selection.unwrap_or(ScreenRect::EMPTY),
+                ],
+            );
+        }
+        if let Some(markup) = &session.markup
+            && markup.visible
+        {
+            let can_capture =
+                session.state.active_selection.is_some() || !session.state.regions.is_empty();
+            draw_markup_toolbar(d2d, markup, session.bounds, session.cursor, can_capture);
         }
 
         let _ = d2d.rt.EndDraw(None, None);
     }
     let _ = (D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_LINE_JOIN_MITER);
+}
+
+fn draw_markup(d2d: &D2DResources, markup: &Markup) {
+    let vector = |point: Point2f| Vector2 {
+        X: point.x,
+        Y: point.y,
+    };
+    let rect = |rect: Rect2f| D2D_RECT_F {
+        left: rect.x,
+        top: rect.y,
+        right: rect.x + rect.width,
+        bottom: rect.y + rect.height,
+    };
+    let ellipse = |center: Point2f, radius_x: f32, radius_y: f32| D2D1_ELLIPSE {
+        point: vector(center),
+        radiusX: radius_x,
+        radiusY: radius_y,
+    };
+    for mark in markup.marks.iter().chain(markup.draft.iter()) {
+        let stroke = mark.style.stroke_color;
+        let color_index = MARKUP_COLORS
+            .iter()
+            .position(|&(_, color)| color == (ColorRgba { a: 255, ..stroke }))
+            .unwrap_or(0);
+        let brush = &d2d.markup_palette[color_index];
+        let width = mark.style.stroke_width;
+        // SAFETY: The overlay owns these brushes and is in the current render target's draw pass.
+        unsafe {
+            match &mark.kind {
+                AnnotationKind::Rectangle { rect: bounds } if stroke.a == 0 => {
+                    brush.SetOpacity(f32::from(mark.style.fill_color.a) / 255.0);
+                    d2d.rt.FillRectangle(&rect(*bounds), brush);
+                    brush.SetOpacity(1.0);
+                }
+                AnnotationKind::Rectangle { rect: bounds } => {
+                    d2d.rt.DrawRectangle(&rect(*bounds), brush, width, None)
+                }
+                AnnotationKind::Ellipse { rect: r } => {
+                    let center = Point2f::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
+                    d2d.rt.DrawEllipse(
+                        &ellipse(center, r.width / 2.0, r.height / 2.0),
+                        brush,
+                        width,
+                        None,
+                    );
+                }
+                AnnotationKind::Freehand { points } => {
+                    for segment in points.windows(2) {
+                        d2d.rt
+                            .DrawLine(vector(segment[0]), vector(segment[1]), brush, width, None);
+                        let cap = ellipse(segment[1], width / 2.0, width / 2.0);
+                        d2d.rt.FillEllipse(&cap, brush);
+                    }
+                }
+                AnnotationKind::Arrow { start, end } => {
+                    let dx = end.x - start.x;
+                    let dy = end.y - start.y;
+                    let len = dx.hypot(dy);
+                    if len > 0.0 {
+                        let size = (width * 4.0).min(len * 0.75);
+                        let base = Point2f::new(end.x - dx / len * size, end.y - dy / len * size);
+                        d2d.rt
+                            .DrawLine(vector(*start), vector(*end), brush, width, None);
+                        for side in [-0.5, 0.5] {
+                            let tip = Point2f::new(
+                                base.x - dy / len * size * side,
+                                base.y + dx / len * size * side,
+                            );
+                            d2d.rt
+                                .DrawLine(vector(*end), vector(tip), brush, width, None);
+                        }
+                    }
+                }
+                AnnotationKind::Step {
+                    center,
+                    radius,
+                    number,
+                    ..
+                } => {
+                    d2d.rt
+                        .FillEllipse(&ellipse(*center, *radius, *radius), brush);
+                    let text = number.to_string();
+                    let x = center.x - text.len() as f32 * 4.0;
+                    let text_brush = if mark.style.text_color == ColorRgba::WHITE {
+                        &d2d.white_brush
+                    } else {
+                        &d2d.black_brush
+                    };
+                    d2d.rt.DrawText(
+                        &to_wide(&text)[..text.len()],
+                        &d2d.text_format,
+                        &rect(Rect2f::new(x, center.y - 9.0, *radius * 2.0, 20.0)),
+                        text_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn draw_markup_toolbar(
+    d2d: &D2DResources,
+    markup: &Markup,
+    desktop: ScreenRect,
+    cursor: ScreenPoint,
+    can_capture: bool,
+) {
+    let scale = markup.scale();
+    let bounds_for = |rect: ScreenRect| D2D_RECT_F {
+        left: (rect.x - desktop.x) as f32,
+        top: (rect.y - desktop.y) as f32,
+        right: (rect.right() - desktop.x) as f32,
+        bottom: (rect.bottom() - desktop.y) as f32,
+    };
+    let rounded = |rect: D2D_RECT_F, radius: f32| D2D1_ROUNDED_RECT {
+        rect,
+        radiusX: radius * scale,
+        radiusY: radius * scale,
+    };
+    let panel = bounds_for(markup.panel());
+    // SAFETY: The toolbar uses the current Direct2D draw pass and window-owned resources.
+    unsafe {
+        let shell = rounded(panel, 12.0);
+        d2d.rt.FillRoundedRectangle(&shell, &d2d.toolbar_bg);
+        d2d.rt
+            .DrawRoundedRectangle(&shell, &d2d.toolbar_border, 1.0, None);
+    }
+    let mut hovered = None;
+    for (button, action, label) in markup.buttons() {
+        let bounds = bounds_for(button);
+        let (left, top, right, bottom) = (bounds.left, bounds.top, bounds.right, bounds.bottom);
+        let shortcut = markup.shortcut_for(action);
+        let hint_width = 18.0 * scale;
+        let content = D2D_RECT_F {
+            right: if shortcut.is_some() {
+                right - hint_width
+            } else {
+                right
+            },
+            ..bounds
+        };
+        let center = Vector2 {
+            X: (left + content.right) / 2.0,
+            Y: (top + bottom) / 2.0,
+        };
+        let inset = 3.0 * scale;
+        let face = rounded(
+            D2D_RECT_F {
+                left: left + inset,
+                top: top + inset,
+                right: right - inset,
+                bottom: bottom - inset,
+            },
+            6.0,
+        );
+        let shape = D2D_RECT_F {
+            left: center.X - 8.0 * scale,
+            top: center.Y - 6.0 * scale,
+            right: center.X + 8.0 * scale,
+            bottom: center.Y + 6.0 * scale,
+        };
+        let enabled = markup.enabled(action);
+        let inside = button.contains_point(cursor);
+        let active = markup.active(action);
+        let finish_region = can_capture && action == MarkupAction::Tool(MarkupTool::Region);
+        if inside && action != MarkupAction::Hold {
+            let tooltip = if finish_region {
+                markup.finish_region_label()
+            } else {
+                label
+            };
+            hovered = Some((tooltip, center.X));
+        }
+        // SAFETY: Toolbar drawing uses the same render target, fonts, and brushes as the overlay.
+        unsafe {
+            if matches!(
+                action,
+                MarkupAction::Tool(MarkupTool::Pen) | MarkupAction::Color(0) | MarkupAction::Undo
+            ) && left > panel.left + 8.0 * scale
+            {
+                d2d.rt.DrawLine(
+                    Vector2 {
+                        X: left,
+                        Y: top + 11.0 * scale,
+                    },
+                    Vector2 {
+                        X: left,
+                        Y: bottom - 11.0 * scale,
+                    },
+                    &d2d.toolbar_border,
+                    1.0,
+                    None,
+                );
+            }
+            if finish_region {
+                d2d.rt.FillRoundedRectangle(&face, &d2d.toolbar_accent);
+                if inside {
+                    d2d.rt
+                        .DrawRoundedRectangle(&face, &d2d.white_brush, 1.0, None);
+                }
+            } else if active || (enabled && inside) {
+                d2d.rt.FillRoundedRectangle(&face, &d2d.toolbar_hover);
+                if active && !matches!(action, MarkupAction::Color(_)) {
+                    d2d.rt
+                        .DrawRoundedRectangle(&face, &d2d.markup_palette[2], 1.0, None);
+                }
+            }
+            if !enabled {
+                d2d.white_brush.SetOpacity(0.40);
+            }
+            match action {
+                MarkupAction::Color(index) => {
+                    let radius = 7.0 * scale;
+                    let swatch = D2D1_ELLIPSE {
+                        point: center,
+                        radiusX: radius,
+                        radiusY: radius,
+                    };
+                    d2d.rt.FillEllipse(&swatch, &d2d.markup_palette[index]);
+                    if active || index == 4 {
+                        let radius = if active { 11.0 * scale } else { radius };
+                        let ring = D2D1_ELLIPSE {
+                            radiusX: radius,
+                            radiusY: radius,
+                            ..swatch
+                        };
+                        d2d.rt.DrawEllipse(&ring, &d2d.white_brush, 1.0, None);
+                    }
+                }
+                MarkupAction::Tool(MarkupTool::Rectangle) => {
+                    d2d.rt
+                        .DrawRectangle(&shape, &d2d.white_brush, 1.5 * scale, None);
+                }
+                MarkupAction::Tool(MarkupTool::Ellipse | MarkupTool::Number) => {
+                    let numbered = action == MarkupAction::Tool(MarkupTool::Number);
+                    let outline = D2D1_ELLIPSE {
+                        point: center,
+                        radiusX: 8.0 * scale,
+                        radiusY: if numbered { 8.0 * scale } else { 6.0 * scale },
+                    };
+                    d2d.rt
+                        .DrawEllipse(&outline, &d2d.white_brush, 1.5 * scale, None);
+                    if numbered {
+                        draw_toolbar_text(d2d, &[u16::from(b'1')], &d2d.toolbar_label, &content);
+                    }
+                }
+                MarkupAction::Tool(MarkupTool::Arrow) => {
+                    let end = Vector2 {
+                        X: shape.right,
+                        Y: shape.top,
+                    };
+                    for start in [
+                        Vector2 {
+                            X: shape.left,
+                            Y: shape.bottom,
+                        },
+                        Vector2 {
+                            X: shape.right - 6.0 * scale,
+                            Y: shape.top,
+                        },
+                        Vector2 {
+                            X: shape.right,
+                            Y: shape.top + 6.0 * scale,
+                        },
+                    ] {
+                        d2d.rt
+                            .DrawLine(start, end, &d2d.white_brush, 1.5 * scale, None);
+                    }
+                }
+                MarkupAction::Hold => {
+                    let wide = to_wide(label);
+                    draw_toolbar_text(d2d, &wide[..wide.len() - 1], &d2d.toolbar_label, &content);
+                }
+                _ => {
+                    let glyph = match action {
+                        MarkupAction::Tool(MarkupTool::Region) => 0xe7a8,
+                        MarkupAction::Tool(MarkupTool::Pen) => 0xe76d,
+                        MarkupAction::Tool(MarkupTool::Highlight) => 0xe7e6,
+                        MarkupAction::Undo => 0xe7a7,
+                        MarkupAction::Redo => 0xe7a6,
+                        _ => unreachable!(),
+                    };
+                    draw_toolbar_text(d2d, &[glyph], &d2d.toolbar_icon, &content);
+                }
+            }
+            if !enabled {
+                d2d.white_brush.SetOpacity(1.0);
+            }
+            if let Some(key) = shortcut {
+                let hint = rounded(
+                    D2D_RECT_F {
+                        left: right - hint_width - 1.0 * scale,
+                        top: center.Y - 8.0 * scale,
+                        right: right - 3.0 * scale,
+                        bottom: center.Y + 8.0 * scale,
+                    },
+                    3.0,
+                );
+                d2d.rt.FillRoundedRectangle(&hint, &d2d.toolbar_border);
+                draw_toolbar_text(d2d, &[key as u16], &d2d.toolbar_key, &hint.rect);
+            }
+        }
+    }
+    if let Some((label, center)) = hovered {
+        let width = (label.chars().count() as f32 * 8.0 + 16.0) * scale;
+        let left = (center - width * 0.5).clamp(panel.left, (panel.right - width).max(panel.left));
+        let top = panel.bottom + 4.0 * scale;
+        let tip = rounded(
+            D2D_RECT_F {
+                left,
+                top,
+                right: left + width,
+                bottom: top + 28.0 * scale,
+            },
+            6.0,
+        );
+        let wide = to_wide(label);
+        // SAFETY: The tooltip uses the same draw pass as the toolbar.
+        unsafe {
+            d2d.rt.FillRoundedRectangle(&tip, &d2d.toolbar_bg);
+            d2d.rt
+                .DrawRoundedRectangle(&tip, &d2d.toolbar_border, 1.0, None);
+        }
+        draw_toolbar_text(d2d, &wide[..wide.len() - 1], &d2d.toolbar_label, &tip.rect);
+    }
+}
+
+fn draw_toolbar_text(
+    d2d: &D2DResources,
+    text: &[u16],
+    format: &IDWriteTextFormat,
+    bounds: &D2D_RECT_F,
+) {
+    // SAFETY: The format closely shares the render target lifetime.
+    unsafe {
+        d2d.rt.DrawText(
+            text,
+            format,
+            bounds,
+            &d2d.white_brush,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+    }
 }
 
 fn draw_marching_rect(
@@ -1249,7 +1845,7 @@ fn draw_marching_rect(
     }
 }
 
-fn draw_magnifier(d2d: &D2DResources, session: &ActiveSession) {
+fn draw_magnifier(d2d: &D2DResources, session: &ActiveSession, obstacles: &[ScreenRect]) {
     let active_mon = session
         .monitors
         .iter()
@@ -1257,33 +1853,50 @@ fn draw_magnifier(d2d: &D2DResources, session: &ActiveSession) {
         .map(|m| m.bounds)
         .unwrap_or(session.bounds);
 
-    let mag_dim = session.mag_layout.box_size();
-    let info_size = match &session.mode {
-        OverlayMode::ColorPicker { info_text, .. } if info_text.is_empty() => None,
-        OverlayMode::ColorPicker { .. } => Some((mag_dim.max(180), 42)),
-        _ => session.options.show_info.then_some((mag_dim.max(180), 42)),
+    let [r, g, b] = session.frame.pixel_rgb(session.cursor).unwrap_or([0, 0, 0]);
+    let info = match &session.mode {
+        OverlayMode::ColorPicker { info_text, .. } => (!info_text.is_empty())
+            .then(|| format_pixel_info(info_text, [r, g, b], session.cursor.x, session.cursor.y)),
+        _ => session.options.show_info.then(|| {
+            format!(
+                "#{r:02X}{g:02X}{b:02X}   {r}, {g}, {b}\nX {}  Y {}",
+                session.cursor.x - session.bounds.x,
+                session.cursor.y - session.bounds.y,
+            )
+        }),
     };
-
-    let (mag_rect, info_rect) = session
-        .mag_layout
-        .place(session.cursor, active_mon, info_size);
-
-    if session.mag_layout.visible {
+    let info_size = info.as_ref().map(|text| {
+        let chars = text
+            .lines()
+            .map(|line| line.chars().count())
+            .max()
+            .unwrap_or(0);
+        let width = (chars.saturating_mul(7).saturating_add(48)).clamp(144, 360);
+        let height = (text.lines().count().saturating_mul(14).saturating_add(12)).clamp(36, 84);
+        ((width as i32).min(active_mon.width), height as i32)
+    });
+    let place = |layout: &MagnifierLayout| {
+        layout.place_clear(session.cursor, active_mon, info_size, obstacles)
+    };
+    let Some((mut mag_rect, mut info_rect)) = place(&session.mag_layout).or_else(|| {
+        place(&MagnifierLayout {
+            visible: false,
+            ..session.mag_layout.clone()
+        })
+    }) else {
+        return;
+    };
+    if let Some(rect) = &mut info_rect {
+        mag_rect.x += ((rect.width - mag_rect.width) / 2).max(0);
+        rect.x += ((mag_rect.width - rect.width) / 2).max(0);
+    }
+    if mag_rect.is_valid() {
         draw_magnifier_pixels(d2d, session, mag_rect);
     }
 
     let ox = session.bounds.x as f32;
     let oy = session.bounds.y as f32;
-    if let Some(mut irc) = info_rect {
-        if !session.mag_layout.visible {
-            irc.y = mag_rect.y.clamp(
-                active_mon.y,
-                active_mon
-                    .bottom()
-                    .saturating_sub(irc.height)
-                    .max(active_mon.y),
-            );
-        }
+    if let (Some(irc), Some(text)) = (info_rect, info) {
         // SAFETY: Caller has active `BeginDraw()` frame open.
         unsafe {
             let box_rc = D2D_RECT_F {
@@ -1292,31 +1905,41 @@ fn draw_magnifier(d2d: &D2DResources, session: &ActiveSession) {
                 right: irc.right() as f32 - ox,
                 bottom: irc.bottom() as f32 - oy,
             };
-            d2d.rt.FillRectangle(&box_rc, &d2d.badge_bg_brush);
-            d2d.rt.DrawRectangle(&box_rc, &d2d.white_brush, 1.0, None);
-
-            let [r, g, b] = session.frame.pixel_rgb(session.cursor).unwrap_or([0, 0, 0]);
-            let txt = if let OverlayMode::ColorPicker { info_text, .. } = &session.mode {
-                format_pixel_info(info_text, [r, g, b], session.cursor.x, session.cursor.y)
-            } else {
-                format!(
-                    "X: {} Y: {}\nRGB: {}, {}, {} (#{:02X}{:02X}{:02X})",
-                    session.cursor.x - session.bounds.x,
-                    session.cursor.y - session.bounds.y,
-                    r,
-                    g,
-                    b,
-                    r,
-                    g,
-                    b
-                )
+            let shell = D2D1_ROUNDED_RECT {
+                rect: box_rc,
+                radiusX: 8.0,
+                radiusY: 8.0,
             };
-            let wide: Vec<u16> = txt.encode_utf16().collect();
+            d2d.rt.FillRoundedRectangle(&shell, &d2d.toolbar_bg);
+            d2d.rt
+                .DrawRoundedRectangle(&shell, &d2d.toolbar_border, 1.0, None);
+            let center_y = (box_rc.top + box_rc.bottom) * 0.5;
+            let swatch = D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: box_rc.left + 9.0,
+                    top: center_y - 10.0,
+                    right: box_rc.left + 29.0,
+                    bottom: center_y + 10.0,
+                },
+                radiusX: 4.0,
+                radiusY: 4.0,
+            };
+            d2d.color_sample_brush.SetColor(&D2D1_COLOR_F {
+                r: f32::from(r) / 255.0,
+                g: f32::from(g) / 255.0,
+                b: f32::from(b) / 255.0,
+                a: 1.0,
+            });
+            d2d.rt
+                .FillRoundedRectangle(&swatch, &d2d.color_sample_brush);
+            d2d.rt
+                .DrawRoundedRectangle(&swatch, &d2d.toolbar_border, 1.0, None);
+            let wide: Vec<u16> = text.encode_utf16().collect();
             let pad_rc = D2D_RECT_F {
-                left: box_rc.left + 8.0,
-                top: box_rc.top + 5.0,
-                right: box_rc.right - 6.0,
-                bottom: box_rc.bottom - 4.0,
+                left: box_rc.left + 39.0,
+                top: box_rc.top + 6.0,
+                right: box_rc.right - 7.0,
+                bottom: box_rc.bottom - 5.0,
             };
             d2d.rt.DrawText(
                 &wide,
@@ -1358,41 +1981,48 @@ fn draw_magnifier_pixels(d2d: &D2DResources, session: &ActiveSession, mag_rect: 
     };
 
     let circular = !session.mag_layout.square;
+    let center = Vector2 {
+        X: (ml + mr) * 0.5,
+        Y: (mt + mb) * 0.5,
+    };
+    let radius = mag_dim as f32 * 0.5;
+    let ellipse = D2D1_ELLIPSE {
+        point: center,
+        radiusX: radius,
+        radiusY: radius,
+    };
+    let rounded = D2D1_ROUNDED_RECT {
+        rect: d_rect,
+        radiusX: radius.min(8.0),
+        radiusY: radius.min(8.0),
+    };
     // SAFETY: Caller has active `BeginDraw()` frame open.
     unsafe {
-        d2d.rt.FillRectangle(&d_rect, &d2d.black_brush);
-
-        let pushed_layer = if circular {
-            let cx = (ml + mr) * 0.5;
-            let cy = (mt + mb) * 0.5;
-            let rad = (mag_dim as f32) * 0.5;
-            let ellipse = D2D1_ELLIPSE {
-                point: Vector2 { X: cx, Y: cy },
-                radiusX: rad,
-                radiusY: rad,
-            };
-            if let Ok(geo) = d2d.factory.CreateEllipseGeometry(&ellipse) {
-                let params = D2D1_LAYER_PARAMETERS {
-                    contentBounds: d_rect,
-                    geometricMask: ManuallyDrop::new(Some(geo.into())),
-                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                    maskTransform: Matrix3x2::identity(),
-                    opacity: 1.0,
-                    opacityBrush: ManuallyDrop::new(None),
-                    layerOptions: D2D1_LAYER_OPTIONS_NONE,
-                };
-                d2d.rt.PushLayer(&params, &d2d.layer);
-                // Drop cloned geometry cleanly by reclaiming ManuallyDrop.
-                let mut g = params.geometricMask;
-                ManuallyDrop::drop(&mut g);
-                true
-            } else {
-                false
-            }
+        let mask = if circular {
+            d2d.factory
+                .CreateEllipseGeometry(&ellipse)
+                .map(ID2D1Geometry::from)
         } else {
-            false
+            d2d.factory
+                .CreateRoundedRectangleGeometry(&rounded)
+                .map(ID2D1Geometry::from)
         };
+        let Ok(geometry) = mask else { return };
+        let params = D2D1_LAYER_PARAMETERS {
+            contentBounds: d_rect,
+            geometricMask: ManuallyDrop::new(Some(geometry)),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: Matrix3x2::identity(),
+            opacity: 1.0,
+            opacityBrush: ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS_NONE,
+        };
+        d2d.rt.PushLayer(&params, &d2d.layer);
+        let mut geometry = params.geometricMask;
+        ManuallyDrop::drop(&mut geometry);
 
+        // Fill inside the mask so the lens never paints onto the desktop corners.
+        d2d.rt.FillRectangle(&d_rect, &d2d.black_brush);
         d2d.rt.DrawBitmap(
             &session.bg_bitmap,
             Some(&d_rect),
@@ -1449,19 +2079,12 @@ fn draw_magnifier_pixels(d2d: &D2DResources, session: &ActiveSession, mag_rect: 
         d2d.rt
             .DrawRectangle(&center_box, &d2d.black_brush, 1.0, None);
 
-        if pushed_layer {
-            d2d.rt.PopLayer();
-            let cx = (ml + mr) * 0.5;
-            let cy = (mt + mb) * 0.5;
-            let rad = (mag_dim as f32) * 0.5;
-            let border = D2D1_ELLIPSE {
-                point: Vector2 { X: cx, Y: cy },
-                radiusX: rad - 0.5,
-                radiusY: rad - 0.5,
-            };
-            d2d.rt.DrawEllipse(&border, &d2d.white_brush, 1.5, None);
+        d2d.rt.PopLayer();
+        if circular {
+            d2d.rt.DrawEllipse(&ellipse, &d2d.white_brush, 1.0, None);
         } else {
-            d2d.rt.DrawRectangle(&d_rect, &d2d.white_brush, 1.5, None);
+            d2d.rt
+                .DrawRoundedRectangle(&rounded, &d2d.white_brush, 1.0, None);
         }
     }
 }

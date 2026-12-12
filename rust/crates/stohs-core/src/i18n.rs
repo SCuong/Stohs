@@ -1,4 +1,4 @@
-//! Localized UI strings for English and Vietnamese matching Stohs's simplified UI.
+//! Localized UI strings for Stohs.
 
 use crate::config::SupportedLanguage;
 
@@ -69,16 +69,31 @@ pub fn translate(language: Lang, resource: &str, english: &'static str) -> &'sta
         return english;
     };
     let neutral = code.split('-').next().unwrap_or(code);
-    [code, neutral]
-        .into_iter()
-        .filter_map(|locale| TRANSLATIONS.iter().find(|&&(code, _)| code == locale))
-        .find_map(|&(_, strings)| {
-            strings
-                .binary_search_by_key(&resource, |&(key, _)| key)
-                .ok()
-                .map(|index| strings[index].1)
-        })
-        .unwrap_or(english)
+    let lookup = |resource| {
+        [code, neutral]
+            .into_iter()
+            .filter_map(|locale| TRANSLATIONS.iter().find(|&&(code, _)| code == locale))
+            .find_map(|&(_, strings)| {
+                strings
+                    .binary_search_by_key(&resource, |&(key, _)| key)
+                    .ok()
+                    .map(|index| strings[index].1)
+            })
+    };
+    if let Some(value) = lookup(resource) {
+        return value;
+    }
+    let legacy = match resource {
+        "HotkeySettingsWindow_CaptureRegion" => "MainMenuBuilder_Region",
+        "StohsUi_CaptureFolder" => "MainMenuBuilder_ScreenshotsFolder",
+        "StohsUi_History" => "MainMenuBuilder_History",
+        "StohsUi_RecentCaptures" => "MainMenuBuilder_RecentItems",
+        "StohsUi_RecordAction" | "StohsUi_ScreenRecording" => "MainMenuBuilder_ScreenRecording",
+        _ => return english,
+    };
+    lookup(legacy).map_or(english, |value| {
+        value.trim_end().trim_end_matches(['.', '…']).trim_end()
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

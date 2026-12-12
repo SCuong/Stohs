@@ -3173,4 +3173,88 @@
   <data name="YourSystemAdminDisabledTheUploadFeature" xml:space="preserve">
     <value>お使いのシステムの管理者がアップロード機能を無効にしています。</value>
   </data>
+  <data name="HotkeySettingsWindow_HotkeysOff" xml:space="preserve">
+    <value>ホットキー無効</value>
+  </data>
+  <data name="HotkeySettingsWindow_HotkeysOn" xml:space="preserve">
+    <value>ホットキー有効</value>
+  </data>
+  <data name="StohsUi_Appearance" xml:space="preserve">
+    <value>外観</value>
+  </data>
+  <data name="StohsUi_Automatic" xml:space="preserve">
+    <value>自動</value>
+  </data>
+  <data name="StohsUi_AutostartConflict" xml:space="preserve">
+    <value>別の Stohs がサインイン時に起動するよう登録されています。</value>
+  </data>
+  <data name="StohsUi_CaptureDelaySeconds" xml:space="preserve">
+    <value>遅延（秒）</value>
+  </data>
+  <data name="StohsUi_ClipboardPng" xml:space="preserve">
+    <value>クリップボードに DIB と PNG を書き込む（透明度を保持）</value>
+  </data>
+  <data name="StohsUi_Diagnostics" xml:space="preserve">
+    <value>診断</value>
+  </data>
+  <data name="StohsUi_DisableLogs" xml:space="preserve">
+    <value>次回の起動から診断ログを無効にする</value>
+  </data>
+  <data name="StohsUi_Dismiss" xml:space="preserve">
+    <value>閉じる</value>
+  </data>
+  <data name="StohsUi_Folder" xml:space="preserve">
+    <value>フォルダー</value>
+  </data>
+  <data name="StohsUi_FullscreenHotkeysOff" xml:space="preserve">
+    <value>全画面アプリがアクティブな間はホットキーを無効にする</value>
+  </data>
+  <data name="StohsUi_GlobalHotkeysOff" xml:space="preserve">
+    <value>グローバルホットキーをすべて無効にする</value>
+  </data>
+  <data name="StohsUi_LogsToKeep" xml:space="preserve">
+    <value>保持するログファイルの数</value>
+  </data>
+  <data name="StohsUi_NoRecentCaptures" xml:space="preserve">
+    <value>このセッションにキャプチャはありません</value>
+  </data>
+  <data name="StohsUi_StartupWindow" xml:space="preserve">
+    <value>起動とウィンドウ</value>
+  </data>
+  <data name="StohsUi_StopAction" xml:space="preserve">
+    <value>停止</value>
+  </data>
+  <data name="StohsUi_StopRecording" xml:space="preserve">
+    <value>録画を停止</value>
+  </data>
+  <data name="StohsUi_StripPngColor" xml:space="preserve">
+    <value>PNG 保存時に色空間情報を削除する</value>
+  </data>
+  <data name="StohsUi_SubfolderHint" xml:space="preserve">
+    <value>%y-%mo などのトークンは、スクリーンショット フォルダー内の名前に展開されます。</value>
+  </data>
+  <data name="StohsUi_SubfolderPattern" xml:space="preserve">
+    <value>サブフォルダー名のパターン：</value>
+  </data>
+  <data name="StohsUi_TrayClickActions" xml:space="preserve">
+    <value>トレイアイコンのクリック操作</value>
+  </data>
+  <data name="StohsUi_TrayDoubleClick" xml:space="preserve">
+    <value>ダブルクリック</value>
+  </data>
+  <data name="StohsUi_TrayLeftClick" xml:space="preserve">
+    <value>左クリック</value>
+  </data>
+  <data name="StohsUi_TrayMiddleClick" xml:space="preserve">
+    <value>中クリック</value>
+  </data>
+  <data name="StohsUi_Welcome" xml:space="preserve">
+    <value>Stohs へようこそ</value>
+  </data>
+  <data name="StohsUi_WelcomeSetting" xml:space="preserve">
+    <value>セッションに画像がないときにウェルカムカードを表示する</value>
+  </data>
+  <data name="StohsUi_WhiteFillDib" xml:space="preserve">
+    <value>DIB としてコピーするとき透明な背景を白くする</value>
+  </data>
 </root>

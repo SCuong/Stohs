@@ -4,8 +4,8 @@
 //! UIA accessibility names exact (`WidgetInfo::labeled(Role::Button, ...)`).
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind,
+    Ui, WidgetInfo, pos2, vec2,
 };
 
 use crate::theme::ThemeTokens;
@@ -260,7 +260,7 @@ pub fn icon_button(
     ui: &mut Ui,
     icon: UiIcon,
     label: &str,
-    min_width: Option<f32>,
+    width: Option<f32>,
     height: f32,
     fill: Color32,
     text_color: Color32,
@@ -268,12 +268,7 @@ pub fn icon_button(
     center_content: bool,
 ) -> Response {
     let tokens = ThemeTokens::for_ui(ui);
-    let font_id = FontId::proportional(13.5);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font_id, text_color);
-
-    let icon_sz = 15.0;
+    let icon_sz = if height >= 54.0 { 22.0 } else { 17.0 };
     let gap = if label.is_empty() {
         0.0
     } else if center_content {
@@ -282,24 +277,29 @@ pub fn icon_button(
         9.0
     };
     let pad_x = if center_content { 10.0 } else { 11.0 };
+    let chrome_width = icon_sz + gap + pad_x * 2.0;
+    let mut text = egui::text::LayoutJob::simple(
+        label.to_owned(),
+        FontId::proportional(if height >= 54.0 { 16.0 } else { 14.0 }),
+        Color32::PLACEHOLDER,
+        width.map_or(f32::INFINITY, |width| (width - chrome_width).max(0.0)),
+    );
+    text.wrap.max_rows = 1;
+    text.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(text);
     let content_w = icon_sz + gap + galley.size().x;
-    let desired_w = min_width.unwrap_or(content_w + pad_x * 2.0);
-    let desired = vec2(desired_w.max(content_w + pad_x * 2.0), height);
+    let desired = vec2(width.unwrap_or(chrome_width + galley.size().x), height);
 
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
         let pressed = resp.is_pointer_button_down_on();
-        let active_fill = if pressed {
+        let active_fill = if pressed && fill == tokens.accent {
+            fill.lerp_to_gamma(Color32::BLACK, 0.18)
+        } else if pressed {
             tokens.accent
-        } else if hovered && fill == Color32::TRANSPARENT {
-            tokens.bg_card_hover
         } else if hovered && fill == tokens.accent {
-            Color32::from_rgb(
-                tokens.accent.r().saturating_add(14),
-                tokens.accent.g().saturating_add(14),
-                tokens.accent.b().saturating_add(14),
-            )
+            fill.lerp_to_gamma(Color32::BLACK, 0.09)
         } else if hovered {
             tokens.bg_card_hover
         } else {
@@ -311,7 +311,9 @@ pub fn icon_button(
             text_color
         };
 
-        let active_stroke = if hovered && border == Stroke::NONE && fill == Color32::TRANSPARENT {
+        let active_stroke = if resp.has_focus() {
+            Stroke::new(2.0, ui.visuals().hyperlink_color)
+        } else if hovered && border == Stroke::NONE && fill == Color32::TRANSPARENT {
             Stroke::NONE
         } else if hovered || pressed {
             Stroke::new(1.0, tokens.accent)
@@ -319,13 +321,9 @@ pub fn icon_button(
             border
         };
 
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(6),
-            active_fill,
-            active_stroke,
-            StrokeKind::Inside,
-        );
+        let corner = CornerRadius::same(if height >= 54.0 { 10 } else { 8 });
+        ui.painter()
+            .rect(rect, corner, active_fill, active_stroke, StrokeKind::Inside);
 
         let start_x = if center_content {
             rect.center().x - content_w * 0.5
@@ -338,16 +336,18 @@ pub fn icon_button(
         );
         icon.paint(ui.painter(), icon_rect, active_text_color);
 
-        let text_pos = pos2(start_x + icon_sz + gap, rect.center().y);
-        ui.painter().text(
-            text_pos,
-            Align2::LEFT_CENTER,
-            label,
-            FontId::proportional(13.5),
-            active_text_color,
+        let text_pos = pos2(
+            start_x + icon_sz + gap,
+            rect.center().y - galley.size().y * 0.5,
         );
+        ui.painter()
+            .galley(text_pos, galley.clone(), active_text_color);
     }
 
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
-    resp
+    if galley.elided {
+        resp.on_hover_text(label)
+    } else {
+        resp
+    }
 }

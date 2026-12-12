@@ -1,48 +1,70 @@
-//! Minimal About view (`Stohs (Rust)` metadata and GPL-3.0 licensing summary).
+//! Stohs version, source and license.
 
-use egui::{Ui, vec2};
+use egui::{RichText, Ui, vec2};
+use stohs_core::config::SupportedLanguage;
+use stohs_core::i18n::translate;
 
 use crate::icons::draw_stohs_brand_mark;
-use crate::theme::{ThemeTokens, primary_button, section_card_frame};
+use crate::theme::{ThemeTokens, section_card_frame};
 
-pub fn show_about_panel(ui: &mut Ui) -> bool {
+pub fn show_about_panel(ui: &mut Ui, language: SupportedLanguage) -> bool {
     let tokens = ThemeTokens::for_ui(ui);
+    let label = |key, english| translate(language, key, english);
     let mut close = false;
 
-    section_card_frame(ui).show(ui, |ui| {
-        ui.set_max_width(ui.available_width().min(480.0));
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), egui::Sense::hover());
-            if ui.is_rect_visible(rect) {
-                draw_stohs_brand_mark(ui.painter(), rect);
-            }
-            ui.add_space(6.0);
-            ui.vertical(|ui| {
-                ui.heading("About Stohs");
-                ui.add_space(2.0);
-                ui.colored_label(
-                    tokens.text_secondary,
-                    format!(
-                        "Version {} — Native Rust Windows screenshot utility",
-                        env!("CARGO_PKG_VERSION")
-                    ),
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width().min(520.0));
+            ui.spacing_mut().interact_size.y = 44.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(
+                    RichText::new(label("StohsUi_About", "About Stohs"))
+                        .size(24.0)
+                        .strong(),
                 );
+                ui.add_space(5.0);
+                close = ui.button(label("StohsUi_Close", "Close")).clicked();
+            });
+            ui.add_space(12.0);
+
+            section_card_frame(ui).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(56.0, 56.0), egui::Sense::hover());
+                    draw_stohs_brand_mark(ui.painter(), rect);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Stohs").size(20.0).strong());
+                        ui.colored_label(tokens.text_secondary, env!("CARGO_PKG_VERSION"));
+                    });
+                });
+                ui.add_space(12.0);
+                ui.label(label(
+                    "StohsUi_AboutSummary",
+                    "Capture, annotate, and record the screen on Windows.",
+                ));
+                ui.add_space(8.0);
+                ui.label(label(
+                    "StohsUi_AboutCopyright",
+                    "Copyright © 2007–2026 ShareX Team and © 2026 Stohs contributors.",
+                ));
+                ui.label(label(
+                    "StohsUi_AboutWarranty",
+                    "You may redistribute Stohs under the GPL. It comes without warranty.",
+                ));
+                ui.add_space(12.0);
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.hyperlink_to(
+                        label("StohsUi_SourceCode", "Source code"),
+                        "https://github.com/SCuong/Stohs",
+                    );
+                    ui.hyperlink_to(
+                        "GPL-3.0-or-later",
+                        "https://github.com/SCuong/Stohs/blob/main/LICENSE.txt",
+                    );
+                });
             });
         });
-        ui.add_space(12.0);
-        ui.label("Workflow: Region Capture -> Annotate / Edit -> Save & Clipboard.");
-        ui.label("Architecture: Win32 + Direct2D/DirectWrite + Direct3D 11 + tiny-skia + SQLite.");
-        ui.add_space(6.0);
-        ui.label("License: GNU General Public License v3.0 or later (GPL-3.0-or-later).");
-        ui.add_space(8.0);
-        ui.hyperlink_to("GitHub Repository", "https://github.com/SCuong/Stohs");
-        ui.add_space(12.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if primary_button(ui, "Close").clicked() {
-                close = true;
-            }
-        });
-    });
 
     close
 }

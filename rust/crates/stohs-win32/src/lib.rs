@@ -31,6 +31,8 @@ pub mod mp4;
 #[cfg(windows)]
 pub mod overlay;
 #[cfg(windows)]
+mod overlay_markup;
+#[cfg(windows)]
 pub mod pin;
 #[cfg(windows)]
 pub mod raii;

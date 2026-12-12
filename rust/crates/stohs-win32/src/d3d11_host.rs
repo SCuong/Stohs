@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::ffi::CStr;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -17,7 +18,7 @@ use egui::{
     Color32, Context, CursorIcon, Event, FontData, FontDefinitions, FontFamily, Key, Modifiers,
     OutputCommand, PointerButton, Pos2, RawInput, Rect, TextureId, Vec2, ViewportId, ViewportInfo,
 };
-use stohs_core::config::{Point2i, Size2i};
+use stohs_core::config::{Point2i, Size2i, SupportedLanguage};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
@@ -146,6 +147,7 @@ struct ScreenConstants {
 #[derive(Debug, Clone)]
 pub struct HostWindowOptions {
     pub title: String,
+    pub language: SupportedLanguage,
     pub width: i32,
     pub height: i32,
     pub dark_theme: bool,
@@ -157,6 +159,7 @@ impl Default for HostWindowOptions {
     fn default() -> Self {
         Self {
             title: "Stohs".to_string(),
+            language: SupportedLanguage::English,
             width: 1020,
             height: 680,
             dark_theme: true,
@@ -1000,6 +1003,7 @@ impl ActionHandler for HostActionHandler {
 
 struct WindowHostState {
     ctx: Context,
+    font_fallback: Option<&'static str>,
     renderer: Option<D3D11Renderer>,
     adapter: Option<SubclassingAdapter>,
     pending_a11y: PendingA11y,
@@ -1121,7 +1125,9 @@ impl EguiD3D11Window {
         }
 
         let ctx = Context::default();
-        install_windows_system_fonts(&ctx);
+        let font_fallback = language_font_fallback(options.language);
+        install_windows_system_fonts(&ctx, font_fallback);
+        ctx.add_font_provider(Arc::new(clipboard_icon_font));
         ctx.enable_accesskit();
         init_ctx(&ctx);
 
@@ -1141,6 +1147,7 @@ impl EguiD3D11Window {
         let closed_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let state = Box::new(WindowHostState {
             ctx,
+            font_fallback,
             renderer: None,
             adapter: Some(adapter),
             pending_a11y,
@@ -1170,9 +1177,6 @@ impl EguiD3D11Window {
     }
 
     pub fn restore_normal_bounds(&self, position: Option<Point2i>, client_size: Option<Size2i>) {
-        if position.is_none() && client_size.is_none() {
-            return;
-        }
         let mut current = RECT::default();
         // SAFETY: Read the bounds of the window this host owns.
         if unsafe { GetWindowRect(self.hwnd, &mut current) }.is_err() {
@@ -1218,6 +1222,11 @@ impl EguiD3D11Window {
         let height = height.clamp(1, work.height);
         let x = origin.x.clamp(work.x, work.right() - width);
         let y = origin.y.clamp(work.y, work.bottom() - height);
+        if (x, y, x + width, y + height)
+            == (current.left, current.top, current.right, current.bottom)
+        {
+            return;
+        }
         // SAFETY: Only positions this host window within the nearest monitor work area.
         unsafe {
             let _ = SetWindowPos(
@@ -1344,6 +1353,23 @@ impl EguiD3D11Window {
             // SAFETY: Signals Windows to emit `WM_PAINT` cleanly.
             unsafe {
                 let _ = PostMessageW(Some(self.hwnd), WM_APP_WAKE, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub fn set_font_language(&self, language: SupportedLanguage) {
+        if !self.is_alive() {
+            return;
+        }
+        let fallback = language_font_fallback(language);
+        // SAFETY: The GUI thread owns the state, and updating egui fonts does not dispatch messages.
+        unsafe {
+            let state = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *mut WindowHostState;
+            if let Some(state) = state.as_mut()
+                && state.font_fallback != fallback
+            {
+                install_windows_system_fonts(&state.ctx, fallback);
+                state.font_fallback = fallback;
             }
         }
     }
@@ -1877,31 +1903,106 @@ fn apply_dwm_dark_titlebar(hwnd: HWND, dark: bool) {
     }
 }
 
-fn install_windows_system_fonts(ctx: &Context) {
-    let defs = CACHED_FONTS.get_or_init(|| {
-        let mut defs = FontDefinitions::empty();
-        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
-            defs.font_data
-                .insert("segoeui".to_owned(), Arc::new(FontData::from_owned(bytes)));
-            defs.families
-                .entry(FontFamily::Proportional)
-                .or_default()
-                .push("segoeui".to_owned());
-        }
-        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\consola.ttf") {
-            defs.font_data
-                .insert("consola".to_owned(), Arc::new(FontData::from_owned(bytes)));
-            defs.families
-                .entry(FontFamily::Monospace)
-                .or_default()
-                .push("consola".to_owned());
-        }
-        defs
-    });
-
-    if !defs.font_data.is_empty() {
-        ctx.set_fonts(defs.clone());
+fn language_font_fallback(language: SupportedLanguage) -> Option<&'static str> {
+    match language {
+        SupportedLanguage::Hindi => Some("Nirmala.ttc"),
+        SupportedLanguage::Japanese => Some("YuGothR.ttc"),
+        SupportedLanguage::Korean => Some("malgun.ttf"),
+        SupportedLanguage::SimplifiedChinese => Some("msyh.ttc"),
+        SupportedLanguage::Thai => Some("LeelawUI.ttf"),
+        SupportedLanguage::TraditionalChinese => Some("msjh.ttc"),
+        _ => None,
     }
+}
+
+fn windows_font_path(file: &str) -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+        .join("Fonts")
+        .join(file)
+}
+
+fn add_windows_font(defs: &mut FontDefinitions, file: &str, families: &[FontFamily]) {
+    if let Ok(bytes) = std::fs::read(windows_font_path(file)) {
+        defs.font_data
+            .insert(file.to_owned(), Arc::new(FontData::from_owned(bytes)));
+        for family in families {
+            defs.families
+                .entry(family.clone())
+                .or_default()
+                .push(file.to_owned());
+        }
+    }
+}
+
+fn clipboard_icon_font(request: &egui::FallbackRequest<'_>) -> Option<egui::FontInsert> {
+    // egui's color picker requests this glyph. Load the system emoji font only when needed.
+    if !request.cluster.starts_with('\u{1f4cb}') {
+        return None;
+    }
+    let name = "seguiemj.ttf";
+    let bytes = std::fs::read(windows_font_path(name)).ok()?;
+    Some(egui::FontInsert {
+        name: name.to_owned(),
+        data: FontData::from_owned(bytes),
+        families: Vec::new(),
+    })
+}
+
+fn install_windows_system_fonts(ctx: &Context, fallback: Option<&str>) {
+    let mut defs = CACHED_FONTS
+        .get_or_init(|| {
+            let mut defs = FontDefinitions::empty();
+            add_windows_font(&mut defs, "segoeui.ttf", &[FontFamily::Proportional]);
+            add_windows_font(&mut defs, "seguisym.ttf", &[FontFamily::Proportional]);
+            add_windows_font(&mut defs, "consola.ttf", &[FontFamily::Monospace]);
+            defs
+        })
+        .clone();
+
+    // Read only the selected script's installed font. The CJK collections can be tens of MB.
+    if let Some(file) = fallback {
+        add_windows_font(
+            &mut defs,
+            file,
+            &[FontFamily::Proportional, FontFamily::Monospace],
+        );
+    }
+    if !defs.font_data.is_empty() {
+        ctx.set_fonts(defs);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn installed_language_fonts_cover_names_and_ui_text() -> Result<(), &'static str> {
+    use SupportedLanguage as Language;
+
+    let ctx = Context::default();
+    for (language, sample) in [
+        (Language::Hindi, "हिन्दी सेटिंग्स"),
+        (Language::Japanese, "日本語 スクリーンショット"),
+        (Language::Korean, "한국어 스크린샷"),
+        (Language::SimplifiedChinese, "简体中文 滚动截屏"),
+        (Language::Thai, "ไทย การตั้งค่า"),
+        (Language::TraditionalChinese, "繁體中文 捲動擷取"),
+    ] {
+        let fallback = language_font_fallback(language).ok_or("script has no font mapping")?;
+        // Some Windows editions only install fonts for configured language packs.
+        if !windows_font_path(fallback).is_file() {
+            continue;
+        }
+        install_windows_system_fonts(&ctx, Some(fallback));
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            assert!(
+                ui.fonts_mut(|fonts| fonts.has_glyphs(&font, sample)),
+                "{fallback} cannot render {sample}"
+            );
+        });
+        output.textures_delta.clear();
+    }
+    Ok(())
 }
 
 fn color_image_bytes(img: &egui::ColorImage) -> Vec<u8> {

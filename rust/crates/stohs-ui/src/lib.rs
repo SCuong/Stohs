@@ -14,7 +14,8 @@ pub mod main_window;
 pub mod settings;
 pub mod theme;
 
-use stohs_core::config::{AfterCaptureTasks, HotkeyType};
+use stohs_core::config::{AfterCaptureTasks, HotkeyType, SupportedLanguage};
+use stohs_core::i18n::translate;
 
 pub use actions::{
     MainWindowDialog, MonitorMenuItem, RecentCaptureCard, UiCommand, WindowMenuItem,
@@ -61,6 +62,29 @@ pub fn after_capture_task_label(task: AfterCaptureTasks) -> &'static str {
     } else {
         "Task"
     }
+}
+
+pub fn localized_after_capture_task_label(
+    language: SupportedLanguage,
+    task: AfterCaptureTasks,
+) -> &'static str {
+    let resource = match task {
+        AfterCaptureTasks::SAVE_IMAGE_TO_FILE => "HotkeySettingsWindow_SaveImage",
+        AfterCaptureTasks::SAVE_IMAGE_TO_FILE_DIALOG => "HotkeySettingsWindow_SaveImageAs",
+        AfterCaptureTasks::SAVE_THUMBNAIL_TO_FILE => "HotkeySettingsWindow_SaveThumbnail",
+        AfterCaptureTasks::COPY_IMAGE_TO_CLIPBOARD => "HotkeySettingsWindow_CopyImage",
+        AfterCaptureTasks::COPY_FILE_TO_CLIPBOARD => "HotkeySettingsWindow_CopyFile",
+        AfterCaptureTasks::COPY_FILE_PATH_TO_CLIPBOARD => "HotkeySettingsWindow_CopyPath",
+        AfterCaptureTasks::ANNOTATE_IMAGE => "HotkeySettingsWindow_Annotate",
+        AfterCaptureTasks::OPEN_IN_PHOTO_EDITOR => "HotkeySettingsWindow_OpenPhotoEditor",
+        AfterCaptureTasks::ADD_IMAGE_EFFECTS => "MainMenuBuilder_ImageEffects",
+        AfterCaptureTasks::BEAUTIFY_IMAGE => "HotkeySettingsWindow_Beautify",
+        AfterCaptureTasks::PIN_TO_SCREEN => "StohsUi_PinToScreen",
+        AfterCaptureTasks::PERFORM_ACTIONS => "StohsUi_PerformActions",
+        AfterCaptureTasks::SHOW_IN_EXPLORER => "StohsUi_ShowInExplorer",
+        _ => return after_capture_task_label(task),
+    };
+    translate(language, resource, after_capture_task_label(task))
 }
 
 /// Human-readable label matching C# `HotkeyTypeHelper.AllowedHotkeyTypes` strings.
