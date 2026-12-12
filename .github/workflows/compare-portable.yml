@@ -1,0 +1,23 @@
+name: Compare portable releases
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/compare-portable.yml
+      - rust/scripts/compare-portable.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify archive hashes and measure launches
+        shell: powershell
+        run: ./rust/scripts/compare-portable.ps1

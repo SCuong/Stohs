@@ -20,6 +20,8 @@ The installer adds Stohs to the Start menu for your Windows account. For portabl
 
 The downloads are unsigned. [Release verification](docs/releases/v0.1.0.md) covers the installer, offline rebuild, recording and three-hour memory tests. See the [installation guide](docs/installation.md) for SHA-256 verification, updates, and importing an older profile.
 
+See [Stohs and ShareX portable measurements](docs/releases/portable-comparison.md) for download size, time to open a window and memory use on one Windows runner.
+
 ## Other capture tools
 
 - Capture a window or monitor, or join a scrolling region into one image.
