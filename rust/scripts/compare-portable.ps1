@@ -31,6 +31,14 @@ foreach ($name in $apps.Keys) {
     Write-Host "$name ZIP bytes=$((Get-Item $zip).Length) unpacked bytes=$bytes"
 }
 
+# Match the two flags ShareX saves when its welcome screen closes.
+# Both applications must reach their main window before measured runs.
+$shareDir = Split-Path $apps.ShareX.Exe
+if (!(Test-Path (Join-Path $shareDir 'Portable'))) { throw 'Expected portable ShareX' }
+$profileDir = New-Item -ItemType Directory -Path (Join-Path $shareDir 'ShareX') -Force
+'{"ShowStartScreen":false,"ShowIconPackPrompt":false}' |
+    Set-Content -LiteralPath (Join-Path $profileDir.FullName 'ApplicationConfig.json') -Encoding Ascii
+
 function Measure-Launch([string]$Name, [int]$Round) {
     $exe = $apps[$Name].Exe
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -39,7 +47,9 @@ function Measure-Launch([string]$Name, [int]$Round) {
         do {
             $process.Refresh()
             if ($process.HasExited) { throw "$Name exited before its window appeared" }
-            if ($timer.Elapsed.TotalSeconds -gt 20) { throw "No $Name main window" }
+            if ($timer.Elapsed.TotalSeconds -gt 20) {
+                throw "No $Name main window. Last title: $($process.MainWindowTitle)"
+            }
             if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -like "$Name*") { break }
             Start-Sleep -Milliseconds 10
         } while ($true)
@@ -50,14 +60,13 @@ function Measure-Launch([string]$Name, [int]$Round) {
         if ($process.HasExited -or $process.MainWindowHandle -ne $handle -or !$process.Responding) {
             throw "$Name window did not remain responsive"
         }
-        [pscustomobject]@{
+        $row = [pscustomobject]@{
             App = $Name
             Round = $Round
             WindowMs = $elapsed
             PrivateMiB = [math]::Round($process.PrivateMemorySize64 / 1MB, 2)
             WorkingSetMiB = [math]::Round($process.WorkingSet64 / 1MB, 2)
         }
-    } finally {
         # Use each application's own exit command so it can flush the profile.
         if (!$process.HasExited) {
             $exitApp = Start-Process -FilePath $exe -ArgumentList "-Exit$Name" -WorkingDirectory (Split-Path $exe) -PassThru
@@ -66,6 +75,8 @@ function Measure-Launch([string]$Name, [int]$Round) {
             }
             $exitApp.Dispose()
         }
+        $row
+    } finally {
         $process.Dispose()
     }
 }
