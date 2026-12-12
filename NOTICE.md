@@ -14,7 +14,13 @@ The full GNU GPL v3 licence text is in [`LICENSE.txt`](LICENSE.txt). The upstrea
 ShareX licence notice is also preserved in [`Licenses/ShareX_license.txt`](Licenses/ShareX_license.txt).
 
 Third-party components retain their own licences. See `rust/Cargo.lock` and the
-crate notices in the Windows package's `Notices` directory. The Rust menu
+crate notices in the Windows package's `Notices` directory. Search
+`Notices/index.json` for the crate name and version. In builds with numbered
+notice files, each `File` points to a full text in that directory. The index
+retains the original filename and SHA-256 for each entry. Identical files
+share one copy. In 0.1.0 the files are in per-crate subdirectories.
+
+The Rust menu
 translations are built from the Stohs resources in `rust/assets/localization`.
 The Rust PE and tray icons are built from the artwork
 and generator under `rust/assets/icons` and `rust/scripts/generate_brand_icons.py`.
