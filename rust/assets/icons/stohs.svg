@@ -1,15 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="stohs-bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#181F2C"/>
-      <stop offset="100%" stop-color="#0D111A"/>
-    </linearGradient>
-  </defs>
-  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#stohs-bg)" stroke="#3A4860" stroke-width="3"/>
-  <!-- Top-left crop blade -->
-  <path d="M64 64h78a9 9 0 0 1 0 25H89v53a9 9 0 0 1-25 0V64z" fill="#F8FAFC"/>
-  <!-- Bottom-right crop blade -->
-  <path d="M192 192h-78a9 9 0 0 1 0-25h53v-53a9 9 0 0 1 25 0v78z" fill="#0EA5E9"/>
-  <!-- Center optical focus reticle -->
-  <rect x="110" y="110" width="36" height="36" rx="6" fill="#38BDF8"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 100 100"><rect x="1" y="1" width="98" height="98" rx="22" fill="#141a25" stroke="#596272" stroke-width="2"/><svg width="100" height="100" viewBox="-13 -13 126 126"><path fill="#fff" fill-rule="evenodd" d="M4 48Q4 4 48 4H73V52Q73 73 52 73H4Z M16 58H58V16Q16 16 16 58Z M27 53H53V27Q27 27 27 53Z M68 94H94V68Q68 68 68 94Z"/></svg></svg>

@@ -1,4 +1,4 @@
-# Stohs
+# <img src="rust/assets/icons/stohs-256.png" width="38" height="38" alt="" align="absmiddle"> Stohs
 
 Stohs is a native Windows app for capturing a region, marking it up, and saving it or pasting it into another app. Your captures and history stay on your device.
 
