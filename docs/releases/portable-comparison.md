@@ -48,3 +48,27 @@ Each cell lists milliseconds to window / private MiB / working set MiB.
 | 4 | Stohs | 54 / 22.75 / 46.76 | 1928 / 102.19 / 198.58 |
 | 5 | ShareX | 54 / 22.75 / 46.82 | 1918 / 103.55 / 198.32 |
 | 6 | Stohs | 59 / 23.80 / 47.10 | 1929 / 102.24 / 198.53 |
+
+## Region capture on a development build
+
+How soon can you paste after releasing the mouse? On the
+[Windows runner](https://github.com/SCuong/Stohs/actions/runs/49001268332/job/150718335842),
+the first capture took 85 ms to reach the clipboard. The next two took
+18 and 26 ms. All three produced a 301 × 201 image.
+
+| Capture | Region command to visible overlay | Mouse release to readable image |
+| --- | ---: | ---: |
+| First | 161 ms | 85 ms |
+| Second | 118 ms | 18 ms |
+| Third | 103 ms | 26 ms |
+
+The [test harness](https://github.com/SCuong/Stohs/blob/f7310c3beafedc4d6cc93432c333b1d521f46332/rust/scripts/windows-bench-and-smoke.ps1#L585-L668)
+starts a region command with Stohs already running. After the simulated
+drag, it checks for a changed clipboard and reads the image dimensions,
+waiting 10 ms between attempts. The two timers exclude the drag itself.
+The second includes the time to read the clipboard. Neither measures
+how long another app takes to display the paste.
+
+These three samples cover one VM and one image size. The same job built a
+3,803,266-byte portable ZIP from [f7310c3](https://github.com/SCuong/Stohs/commit/f7310c3beafedc4d6cc93432c333b1d521f46332).
+The downloads above still refer to the published 0.1.0 release.

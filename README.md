@@ -20,7 +20,7 @@ The installer adds Stohs to the Start menu for your Windows account. For portabl
 
 The downloads are unsigned. [Release verification](docs/releases/v0.1.0.md) covers the installer, offline rebuild, recording and three-hour memory tests. See the [installation guide](docs/installation.md) for SHA-256 verification, updates, and importing an older profile.
 
-See [Stohs and ShareX portable measurements](docs/releases/portable-comparison.md) for download size, time to open a window and memory use on one Windows runner.
+See [portable release measurements](docs/releases/portable-comparison.md) for Stohs and ShareX download sizes, launch times and memory use. [Region capture timings](docs/releases/portable-comparison.md#region-capture-on-a-development-build) cover a newer Stohs build.
 
 ## Other capture tools
 
@@ -52,6 +52,9 @@ cargo test --workspace --locked
 The executable is `rust/target/release/Stohs.exe`. See the [developer documentation](docs/README.md) for the crate layout and the [Windows build workflow](.github/workflows/build.yml) for how the installer and desktop workflow are tested.
 
 ## Feedback and contributions
+
+Did your arrow show up when you pasted the screenshot into Paint?
+[Tell us where you got stuck](https://github.com/SCuong/Stohs/issues/7) in English or Vietnamese. A sentence is enough. Please leave out personal images and logs.
 
 [Report a Windows bug](https://github.com/SCuong/Stohs/issues/new?template=bug_report.md)
 using sample data. The [contributor guide](CONTRIBUTING.md) maps features to
