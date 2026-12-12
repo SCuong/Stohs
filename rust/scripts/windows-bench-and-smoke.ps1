@@ -2187,9 +2187,23 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
             }
         }
         if ($Grouped) {
-            foreach ($control in @('Groups','Group active layer','Undo')) {
+            foreach ($control in @('Groups','Group active layer')) {
                 if (-not (Click-OwnedUiaControl $editor $control)) { throw "Could not activate $control" }
             }
+            # ClickOwned returns on mouse-up. Wait for the editor to apply Undo before posting WM_CLOSE.
+            $redoButton = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Redo')
+            $redo = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $redoButton)
+            if ($redo -and $redo.Current.IsEnabled) { throw 'Redo was already enabled before undoing the group' }
+            if (-not (Click-OwnedUiaControl $editor 'Undo')) { throw 'Could not activate Undo' }
+            $undoTimer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $redo = $editor.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $redoButton)
+                $undoApplied = $redo -and $redo.Current.IsEnabled
+                if ($undoApplied) { break }
+                Start-Sleep -Milliseconds 50
+            } while ($undoTimer.ElapsedMilliseconds -lt 2500)
+            if (-not $undoApplied) { throw 'Redo did not become available after undoing the group' }
         }
         if ($Masked -or $Grouped) {
             [StohsVerifyNative]::PostMessage([IntPtr]$editor.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
@@ -2198,7 +2212,7 @@ function Test-PhotoEditorRasterProject([switch]$Masked, [switch]$Grouped) {
                 $prompt = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Unsaved changes' -TimeoutMs 700
                 $stillOpen = Find-WindowByPidAndTitle -TargetPid $process.Id -TitleSubstring 'Photo editor' -TimeoutMs 700
                 Add-Check 'PhotoGroupUndoToSavedDoesNotPrompt' $(if (-not $prompt -and -not $stillOpen) {'PASS'} else {'FAIL'}) `
-                    "UnsavedPrompt=$([bool]$prompt), EditorStillOpen=$([bool]$stillOpen)"
+                    "RedoEnabled=$undoApplied, UnsavedPrompt=$([bool]$prompt), EditorStillOpen=$([bool]$stillOpen)"
             }
             return
         }
