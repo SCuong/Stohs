@@ -4,6 +4,7 @@
 | --- | --- |
 | [Installation and upgrades](installation.md) | Installer, portable ZIP, checksums, and legacy profiles |
 | [Windows v0.1.0 verification](releases/v0.1.0.md) | Tested builds, performance, limitations and how to repeat the checks |
+| [Portable comparison](releases/portable-comparison.md) | Stohs and ShareX download sizes, window timings and memory samples |
 | [Rust architecture](rust-rewrite/ARCHITECTURE.md) | Application crates and Windows integration |
 | [Windows regression harness](../rust/scripts/windows-bench-and-smoke.ps1) | Portable desktop tests |
 | [After-capture copy behavior](regression/after-capture-copy-regression.md) | Clipboard behavior shared across versions |
