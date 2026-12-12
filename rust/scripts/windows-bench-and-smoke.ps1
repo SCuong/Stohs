@@ -902,6 +902,7 @@ if ($SoakClientPid) {
 
 $proc = $null
 $startupColdHwndMs = -1
+$startupColdLogMs = $null
 $startupColdUiaMs = -1
 $startupWarmHwndMs = -1
 $startupWarmUiaMs = -1
@@ -1192,6 +1193,21 @@ finally {
         New-Item -ItemType Directory -Force -Path $logDst | Out-Null
         Copy-Item -Path (Join-Path $logSrc '*') -Destination $logDst -Force -ErrorAction SilentlyContinue
         $logText = (Get-ChildItem $logDst -Filter '*.txt' | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+        # Extracted packages start without a profile. Only the first launch
+        # belongs to the cold sample; later launches exercise the copy matrix.
+        if ($UseExtractedPackage) {
+            $firstLog = Get-ChildItem -LiteralPath $logSrc -Filter 'Stohs-Log-*.txt' |
+                Sort-Object Name | Select-Object -First 1
+            $timing = if ($firstLog) {
+                Select-String -LiteralPath $firstLog.FullName -Pattern 'Startup timing: config\+sqlite=(\d+)ms, window_create=(\d+)ms, shown=(\d+)ms' |
+                    Select-Object -First 1
+            }
+            if ($timing) {
+                $values = $timing.Matches[0].Groups
+                $startupColdLogMs = [int]$values[3].Value
+                Write-Host ("Cold startup from app entry (cumulative ms): config={0}, window={1}, shown={2}" -f $values[1].Value, $values[2].Value, $startupColdLogMs)
+            }
+        }
         if ($logText -match 'Job: RectangleRegion') {
             Add-Check "LogHotkeyVerify" "PASS" "Log contains hotkey registration evidence (`Job: RectangleRegion`)"
         } else {
@@ -4393,6 +4409,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
 $benchRow = [pscustomobject]@{
     BinaryBytes          = $exeBytes
     BinaryMiB            = $exeMiB
+    StartupColdLogMs     = $startupColdLogMs
     StartupColdHwndMs    = $startupColdHwndMs
     StartupColdUiaMs     = $startupColdUiaMs
     StartupWarmHwndMs    = $startupWarmHwndMs
