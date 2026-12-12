@@ -10,6 +10,7 @@
       - Full UIA descendants dump & validation (all 9 expected nav items; removed features absent)
       - UIA navigation to Task settings and About + PrintWindow visual screenshots (`main-window.png`, `task-settings.png`, `about.png`)
       - Idle memory (WorkingSet64, PrivateMemorySize64), handles, GDI/USER objects, idle CPU%
+      - Mouse release to first readable 301x201 clipboard image (CopyColdMs, CopyWarm2Ms, CopyWarm3Ms)
       - Region capture overlay latency (cold, Escape cancel + 2 warm reuse cycles) + `region-overlay.png`
       - Real mouse drag capture -> clipboard bitmap verification + PNG file output verification
       - Post-cycle-3 idle memory/handle settle
@@ -567,9 +568,24 @@ function Stop-StohsInstance($TargetProc) {
     return $TargetProc.WaitForExit(8000)
 }
 
+function Get-ClipboardImageSize {
+    $image = [System.Windows.Forms.Clipboard]::GetImage()
+    if ($null -eq $image) { return '' }
+    try { return "{0}x{1}" -f $image.Width, $image.Height }
+    finally { $image.Dispose() }
+}
+
+function Test-CopySample($Sample, [int]$Cycle, [string]$Phase) {
+    $ok = $Sample.Closed -and $Sample.ClipboardChanged -and $Sample.ImgSize -eq '301x201' -and $Sample.CopyMs -ge 0
+    $status = if ($ok) { 'PASS' } else { 'FAIL' }
+    Add-Check "RegionCaptureCycle$Cycle" $status ("{0} overlay {1} ms, copy {2} ms, image {3}, closed={4}, changed={5}" -f
+        $Phase, $Sample.OverlayMs, $Sample.CopyMs, $Sample.ImgSize, $Sample.Closed, $Sample.ClipboardChanged)
+}
+
 function Invoke-RegionCaptureCycle(
     [int]$MainPid, [string]$Label, [bool]$CaptureOverlayPng, [bool]$CancelWithEsc,
-    [string]$FixtureExe = $stagedExe, [string]$FixtureRoot = $WorkRoot
+    [string]$FixtureExe = $stagedExe, [string]$FixtureRoot = $WorkRoot,
+    [switch]$MeasureCopy
 ) {
     $seqBefore = [StohsVerifyNative]::GetClipboardSequenceNumber()
     $swOv = [Diagnostics.Stopwatch]::StartNew()
@@ -609,7 +625,28 @@ function Invoke-RegionCaptureCycle(
         $y1 = [Math]::Max(80, [int]($screenH / 4))
         $x2 = $x1 + 300
         $y2 = $y1 + 200
+        $copyMs = -1
+        $imgSizeStr = ''
+        if ($MeasureCopy) { $seqBefore = [StohsVerifyNative]::GetClipboardSequenceNumber() }
         [StohsVerifyNative]::DragRegion($x1, $y1, $x2, $y2)
+        if ($MeasureCopy) {
+            # DragRegion returns immediately after mouse-up. Time through GetImage,
+            # before any explicit wait for the overlay to close or the PNG to save.
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                if ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $seqBefore) {
+                    try { $imgSizeStr = Get-ClipboardImageSize }
+                    catch [System.Runtime.InteropServices.ExternalException] {
+                        # Clipboard may still be open for writing.
+                    }
+                    if ($imgSizeStr -eq '301x201') {
+                        $copyMs = $timer.ElapsedMilliseconds
+                        break
+                    }
+                }
+                Start-Sleep -Milliseconds 10
+            } while ($timer.ElapsedMilliseconds -lt 3000)
+        }
 
         $closed = $false
         for ($i = 0; $i -lt 80; $i++) {
@@ -619,22 +656,16 @@ function Invoke-RegionCaptureCycle(
             }
             Start-Sleep -Milliseconds 50
         }
-        # Allow after-capture copy/save pipeline brief settle after overlay close
-        Start-Sleep -Milliseconds 250
+        # Other cases include intentionally disabled or blocked clipboard writes.
+        if (!$MeasureCopy) { Start-Sleep -Milliseconds 250 }
         $seqChanged = ([StohsVerifyNative]::GetClipboardSequenceNumber() -ne $seqBefore)
-        $imgSizeStr = ''
-        if ($seqChanged) {
-            $clipImg = [System.Windows.Forms.Clipboard]::GetImage()
-            if ($null -ne $clipImg) {
-                $imgSizeStr = ("{0}x{1}" -f $clipImg.Width, $clipImg.Height)
-                $clipImg.Dispose()
-            }
-        }
+        if ($seqChanged -and !$MeasureCopy) { $imgSizeStr = Get-ClipboardImageSize }
         return [pscustomobject]@{
             OverlayMs = $ovMs
             Closed = $closed
             ClipboardChanged = $seqChanged
             ImgSize = $imgSizeStr
+            CopyMs = $copyMs
         }
     }
 }
@@ -907,6 +938,7 @@ $startupColdUiaMs = -1
 $startupWarmHwndMs = -1
 $startupWarmUiaMs = -1
 $overlayColdMs = -1
+$copy1Ms = $copy2Ms = $copy3Ms = -1
 $overlayCancelMs = -1
 $overlayWarm2Ms = -1
 $overlayWarm3Ms = -1
@@ -1014,14 +1046,11 @@ try {
     $screenshotsDir = Join-Path $WorkRoot 'Stohs-Rust\Screenshots'
     $initialPngCount = if (Test-Path $screenshotsDir) { (Get-ChildItem $screenshotsDir -Filter '*.png' -Recurse).Count } else { 0 }
 
-    $r1 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle1-Cold' -CaptureOverlayPng $true -CancelWithEsc $false
+    $r1 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle1-Cold' -CaptureOverlayPng $true -CancelWithEsc $false -MeasureCopy
     $overlayColdMs = $r1.OverlayMs
     $capture1Size = $r1.ImgSize
-    if ($r1.ClipboardChanged -and $r1.ImgSize) {
-        Add-Check "RegionCaptureCycle1" "PASS" ("Cold overlay {0} ms, clipboard image {1}" -f $r1.OverlayMs, $r1.ImgSize)
-    } else {
-        Add-Check "RegionCaptureCycle1" "FAIL" ("Cold overlay {0} ms, ClipboardChanged={1}, Size={2}" -f $r1.OverlayMs, $r1.ClipboardChanged, $r1.ImgSize)
-    }
+    $copy1Ms = $r1.CopyMs
+    Test-CopySample $r1 1 'Cold'
 
     Start-Sleep -Milliseconds 250
     $rEsc = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'CancelEsc' -CaptureOverlayPng $false -CancelWithEsc $true
@@ -1033,24 +1062,18 @@ try {
     }
 
     Start-Sleep -Milliseconds 250
-    $r2 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle2-Warm' -CaptureOverlayPng $false -CancelWithEsc $false
+    $r2 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle2-Warm' -CaptureOverlayPng $false -CancelWithEsc $false -MeasureCopy
     $overlayWarm2Ms = $r2.OverlayMs
     $capture2Size = $r2.ImgSize
-    if ($r2.ClipboardChanged -and $r2.ImgSize) {
-        Add-Check "RegionCaptureCycle2" "PASS" ("Warm overlay {0} ms, clipboard image {1}" -f $r2.OverlayMs, $r2.ImgSize)
-    } else {
-        Add-Check "RegionCaptureCycle2" "FAIL" ("Warm overlay {0} ms, ClipboardChanged={1}" -f $r2.OverlayMs, $r2.ClipboardChanged)
-    }
+    $copy2Ms = $r2.CopyMs
+    Test-CopySample $r2 2 'Warm'
 
     Start-Sleep -Milliseconds 250
-    $r3 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle3-Warm' -CaptureOverlayPng $false -CancelWithEsc $false
+    $r3 = Invoke-RegionCaptureCycle -MainPid $proc.Id -Label 'Cycle3-Warm' -CaptureOverlayPng $false -CancelWithEsc $false -MeasureCopy
     $overlayWarm3Ms = $r3.OverlayMs
     $capture3Size = $r3.ImgSize
-    if ($r3.ClipboardChanged -and $r3.ImgSize) {
-        Add-Check "RegionCaptureCycle3" "PASS" ("Warm overlay {0} ms, clipboard image {1}" -f $r3.OverlayMs, $r3.ImgSize)
-    } else {
-        Add-Check "RegionCaptureCycle3" "FAIL" ("Warm overlay {0} ms, ClipboardChanged={1}" -f $r3.OverlayMs, $r3.ClipboardChanged)
-    }
+    $copy3Ms = $r3.CopyMs
+    Test-CopySample $r3 3 'Warm'
 
     $finalPngCount = 0
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
@@ -4429,6 +4452,9 @@ $benchRow = [pscustomobject]@{
     Cycle3Handles        = if ($cycle3Metrics) { $cycle3Metrics.Handles } else { -1 }
     Cycle3GdiObjects     = if ($cycle3Metrics) { $cycle3Metrics.GdiObjects } else { -1 }
     Cycle3UserObjects    = if ($cycle3Metrics) { $cycle3Metrics.UserObjects } else { -1 }
+    CopyColdMs           = $copy1Ms
+    CopyWarm2Ms          = $copy2Ms
+    CopyWarm3Ms          = $copy3Ms
     Capture1Size         = $capture1Size
     Capture2Size         = $capture2Size
     Capture3Size         = $capture3Size
