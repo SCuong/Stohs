@@ -18,7 +18,7 @@ Stohs saves and copies new captures by default. Enable **Annotate image** under 
 
 The installer adds Stohs to the Start menu for your Windows account. For portable mode, extract the entire ZIP to a writable folder and open `Stohs.exe`. Keep the `Portable` marker next to it so Stohs stores its profile alongside the executable.
 
-The downloads are unsigned. See the [installation guide](docs/installation.md) for SHA-256 verification, updates, and importing an older profile.
+The downloads are unsigned. [Release verification](docs/releases/v0.1.0.md) covers the installer, offline rebuild, recording and three-hour memory tests. See the [installation guide](docs/installation.md) for SHA-256 verification, updates, and importing an older profile.
 
 ## Other capture tools
 
@@ -35,7 +35,7 @@ The downloads are unsigned. See the [installation guide](docs/installation.md) f
 
 </details>
 
-Screenshots show Stohs running on Windows with sample data.
+Screenshots show the v0.1.0 interface with sample data. The new Contact icon is in the source tree and will appear in a future build.
 
 ## Build from source
 

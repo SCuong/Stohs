@@ -655,3 +655,32 @@ fn embedded_brand_icons_have_all_multi_resolution_png_entries() {
     }
     assert!(select_ico_entry(&[0, 1, 2], 16).is_none());
 }
+
+#[test]
+fn contact_icons_keep_the_same_transparent_silhouette_on_both_themes() {
+    use stohs_core::image_io::decode_png;
+    use stohs_win32::icons::{STOHS_COLOR_ICO, STOHS_WHITE_ICO, select_ico_entry};
+
+    for size in [16, 20, 24, 32, 48, 64, 128, 256] {
+        let decode = |bytes: &[u8]| {
+            let png = select_ico_entry(bytes, size).expect("missing Contact size");
+            let image = decode_png(png).expect("invalid Contact PNG");
+            assert_eq!((image.width, image.height), (size as u32, size as u32));
+            image.pixels
+        };
+        let black = decode(STOHS_COLOR_ICO);
+        let white = decode(STOHS_WHITE_ICO);
+        assert!(
+            black
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .eq(white.iter().skip(3).step_by(4))
+        );
+        let side = size as usize;
+        let alpha = |x: usize, y: usize| black[4 * ((y * side / 100) * side + x * side / 100) + 3];
+        assert!(alpha(85, 20) < 10, "unexpected background at {size}px");
+        assert!(alpha(85, 85) > 200, "missing copy at {size}px");
+        assert!(alpha(45, 45) > 200, "missing original at {size}px");
+    }
+}

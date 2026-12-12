@@ -14,6 +14,8 @@ Core principles:
 
 ## 2. C# Baseline Metrics (Reference Target)
 
+These are planning targets from the rewrite. For measured results and the distinction between application logs and window readiness, see [Windows release verification](../releases/v0.1.0.md).
+
 Measured on Windows 11 (Core 5 210H, 16 GB RAM, Release x64, 1920x1200 @ 125% scaling) from `docs/performance/README.md` and `Output/Stohs-portable`:
 
 | Metric | C# Baseline (`804cdd4`) | Rust Target Budget |
