@@ -11,14 +11,14 @@ use egui::{
 use crate::theme::ThemeTokens;
 
 /// Use the same Contact artwork as the Windows executable and installer.
-pub fn draw_stohs_brand_mark(painter: &Painter, rect: Rect) {
-    let ctx = painter.ctx();
-    let id = egui::Id::new("stohs_contact");
+pub fn draw_stohs_brand_mark(ui: &Ui, rect: Rect) {
+    let ctx = ui.ctx();
+    let id = egui::Id::unique("stohs_contact");
     let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id));
     let texture = if let Some(texture) = texture {
         texture
     } else {
-        let bytes = include_bytes!("../../../assets/icons/stohs-256.png");
+        let bytes = include_bytes!("../../../assets/icons/stohs-white-256.png");
         let Ok(image) = stohs_core::image_io::decode_png(bytes) else {
             return;
         };
@@ -30,11 +30,15 @@ pub fn draw_stohs_brand_mark(painter: &Painter, rect: Rect) {
         ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
         texture
     };
-    painter.image(
+    ui.painter().image(
         texture.id(),
         rect,
         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        Color32::WHITE,
+        if ui.visuals().dark_mode {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
+        },
     );
 }
 

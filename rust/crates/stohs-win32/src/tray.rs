@@ -211,5 +211,5 @@ fn populate_menu(hmenu: HMENU, items: &[NativeMenuItem], child_menus: &mut Vec<H
 fn create_stohs_tray_icon(white_variant: bool) -> Option<OwnedIcon> {
     // SAFETY: Read-only OS metric query for taskbar small icon dimension.
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64);
-    load_app_icon(size, white_variant)
+    load_app_icon(size, white_variant || crate::icons::dark_shell())
 }

@@ -31,7 +31,7 @@ pub fn show_about_panel(ui: &mut Ui, language: SupportedLanguage) -> bool {
             section_card_frame(ui).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(56.0, 56.0), egui::Sense::hover());
-                    draw_stohs_brand_mark(ui.painter(), rect);
+                    draw_stohs_brand_mark(ui, rect);
                     ui.vertical(|ui| {
                         ui.label(RichText::new("Stohs").size(20.0).strong());
                         ui.colored_label(tokens.text_secondary, env!("CARGO_PKG_VERSION"));

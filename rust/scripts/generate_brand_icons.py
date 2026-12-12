@@ -24,16 +24,10 @@ def artwork(white: bool, size: int = 256) -> str:
     # Widen the counter at tray sizes to avoid losing the selected region.
     path = CONTACT if size > 32 else CONTACT.replace("M16 58H58V16Q16 16 16 58Z",
                                                      "M14 62H62V14Q14 14 14 62Z")
-    tile = "" if white else (
-        '<rect x="1" y="1" width="98" height="98" rx="22" '
-        'fill="#141a25" stroke="#596272" stroke-width="2"/>'
-    )
-    view = "0 0 100 100" if white else "-13 -13 126 126"
-    # Keep the tile at full scale while insetting only the mark.
+    ink = "#fff" if white else "#000"
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 100 100">'
-        f'{tile}<svg width="100" height="100" viewBox="{view}">'
-        f'<path fill="#fff" fill-rule="evenodd" d="{path}"/></svg></svg>\n'
+        f'<path fill="{ink}" fill-rule="evenodd" d="{path}"/></svg>\n'
     )
 
 
@@ -69,51 +63,15 @@ def encode_ico(images: list[Image.Image]) -> bytes:
 def build_preview_sheet(
     color_imgs: dict[int, Image.Image], white_imgs: dict[int, Image.Image], preview_path: Path
 ) -> None:
-    sheet_w, sheet_h = 920, 420
-    sheet = Image.new("RGBA", (sheet_w, sheet_h), (24, 24, 27, 255))
-    d = ImageDraw.Draw(sheet)
-
-    # Light strip on right half to verify legibility on light Windows 11 taskbar/Desktop
-    d.rectangle([460, 0, sheet_w, sheet_h], fill=(243, 244, 247, 255))
-
-    # Color hero 256px scaled cleanly to 160px on dark & light halves
-    hero = color_imgs[256].resize((140, 140), Image.Resampling.LANCZOS)
-    sheet.paste(hero, (30, 30), hero)
-    sheet.paste(hero, (490, 30), hero)
-
-    # Small taskbar strip simulation (16, 20, 24, 32, 48 @ 1x and 2x)
-    x_dark = 200
-    x_light = 655
-    for sz in [48, 32, 24, 20, 16]:
-        c_im = color_imgs[sz]
-        sheet.paste(c_im, (x_dark, 40), c_im)
-        sheet.paste(c_im, (x_light, 40), c_im)
-
-        w_im = white_imgs[sz]
-        sheet.paste(w_im, (x_dark, 115), w_im)
-        # Zoomed 4x inspection row (dark only for white tray, both for color)
-        c_zoom = c_im.resize((sz * 3, sz * 3), Image.Resampling.NEAREST)
-        sheet.paste(c_zoom, (30 + (48 - sz) * 0, 220), c_zoom)
-        x_dark += sz + 14
-        x_light += sz + 14
-
-    # Render crisp zoomed strip for 16, 24, 32, 48 cleanly
-    d.rectangle([0, 200, sheet_w, sheet_h], fill=(20, 22, 28, 255))
-    d.rectangle([460, 200, sheet_w, sheet_h], fill=(235, 238, 244, 255))
-    zx = 30
-    for sz in [16, 24, 32, 48]:
-        zoomed = color_imgs[sz].resize((sz * 3, sz * 3), Image.Resampling.NEAREST)
-        sheet.paste(zoomed, (zx, 220), zoomed)
-        zoomed_l = color_imgs[sz].resize((sz * 3, sz * 3), Image.Resampling.NEAREST)
-        sheet.paste(zoomed_l, (490 + zx - 30, 220), zoomed_l)
-        zx += sz * 3 + 20
-
-    # White tray icon strip at 16, 24, 32 (dark taskbar strip)
-    wx = 30
-    for sz in [16, 24, 32]:
-        wz = white_imgs[sz].resize((sz * 2, sz * 2), Image.Resampling.NEAREST)
-        sheet.paste(wz, (wx, 345), wz)
-        wx += sz * 2 + 20
+    sheet = Image.new("RGBA", (800, 188), (24, 24, 27, 255))
+    ImageDraw.Draw(sheet).rectangle([400, 0, 799, 187], fill=(243, 244, 247, 255))
+    for offset, icons in [(0, white_imgs), (400, color_imgs)]:
+        hero = icons[256].resize((128, 128), Image.Resampling.LANCZOS)
+        sheet.alpha_composite(hero, (offset + 24, 30))
+        x = offset + 174
+        for size in [48, 32, 24, 20, 16]:
+            sheet.alpha_composite(icons[size], (x, 94 - size // 2))
+            x += size + 16
 
     preview_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(preview_path, format="PNG")
