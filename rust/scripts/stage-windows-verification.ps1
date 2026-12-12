@@ -9,6 +9,8 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $evidenceDir = (New-Item -ItemType Directory -Force $Evidence).FullName
 $product = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'stohs-package')).FullName
 $noticeRoot = (New-Item -ItemType Directory (Join-Path $product 'Notices')).FullName
+$noticeInputs = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'stohs-notice-inputs')).FullName
+$texts = @{}
 $projectLicenses = (New-Item -ItemType Directory (Join-Path $product 'Licenses')).FullName
 $target = 'x86_64-pc-windows-msvc'
 $metadata = cargo metadata --manifest-path "$repo/rust/Cargo.toml" --format-version 1 --locked --filter-platform $target | ConvertFrom-Json
@@ -38,7 +40,7 @@ $notices = @(
     foreach ($crate in $metadata.packages) {
         if (-not $crate.source -or -not $runtimeIds.ContainsKey("$($crate.name) v$($crate.version)")) { continue }
         $root = Split-Path $crate.manifest_path
-        $folder = New-Item -ItemType Directory (Join-Path $noticeRoot "$($crate.name)-$($crate.version)")
+        $folder = New-Item -ItemType Directory (Join-Path $noticeInputs "$($crate.name)-$($crate.version)")
         $files = @(Get-ChildItem -LiteralPath $root -File | Where-Object {
             $_.Name -match '^(LICEN[CS]E|UNLICENSE|COPYRIGHT|COPYING|NOTICE|AUTHORS)([-_.]|$)'
         })
@@ -53,7 +55,7 @@ $notices = @(
                 foreach ($kind in @('MIT', 'APACHE')) {
                     $name = "LICENSE-$kind"
                     $destination = Join-Path $folder.FullName $name
-                    $file = Join-Path $noticeRoot "$($sharedCrates[$crate.name])-$name.txt"
+                    $file = Join-Path $noticeInputs "$($sharedCrates[$crate.name])-$name.txt"
                     if (-not (Test-Path -LiteralPath $file)) {
                         Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$remote/$sha/$name" -OutFile $file
                         $expected = if ($kind -eq 'MIT') { $mit } else { $apache }
@@ -63,13 +65,24 @@ $notices = @(
                 }
             }
         }
+        # Share only byte-identical files. Keep each original filename and crate association.
+        $references = @(
+            foreach ($inputFile in Get-ChildItem -LiteralPath $folder.FullName -File) {
+                $digest = (Get-FileHash -LiteralPath $inputFile.FullName).Hash
+                if (!$texts.ContainsKey($digest)) {
+                    $texts[$digest] = 'notice-{0:D3}.txt' -f ($texts.Count + 1)
+                    Copy-Item -LiteralPath $inputFile.FullName -Destination (Join-Path $noticeRoot $texts[$digest])
+                }
+                [ordered]@{ Original = $inputFile.Name; File = $texts[$digest]; SHA256 = $digest }
+            }
+        )
         [ordered]@{
             Name = $crate.name
             Version = $crate.version
             License = $crate.license
             Source = $crate.source
             Repository = $crate.repository
-            Notices = @(Get-ChildItem -LiteralPath $folder.FullName -File | Select-Object -ExpandProperty Name)
+            Notices = $references
         }
     }
 )
@@ -110,13 +123,42 @@ $hashes = foreach ($file in Get-ChildItem -LiteralPath $product -Recurse -File) 
     [ordered]@{ Path = [IO.Path]::GetRelativePath($product, $file.FullName); SHA256 = (Get-FileHash -LiteralPath $file.FullName).Hash }
 }
 $hashes | ConvertTo-Json | Set-Content (Join-Path $evidenceDir 'package-files.json')
-Compress-Archive -Path "$product/*" -DestinationPath $package
+$zip = Get-Item -LiteralPath "$env:ProgramFiles/7-Zip/7z.exe"
+Push-Location $product
+try {
+    # Standard Deflate, readable by Explorer and Expand-Archive.
+    & $zip.FullName a -tzip -mm=Deflate -mx=9 $package '*'
+    if ($LASTEXITCODE -ne 0) { throw "Portable archive failed with exit code $LASTEXITCODE" }
+} finally { Pop-Location }
 Expand-Archive -LiteralPath $package -DestinationPath $Extracted
 foreach ($file in $hashes) {
     if ((Get-FileHash -LiteralPath (Join-Path $Extracted $file.Path)).Hash -ne $file.SHA256) {
         throw "Extracted package hash mismatch: $($file.Path)"
     }
 }
+
+$index = @(Get-Content -LiteralPath (Join-Path $Extracted 'Notices/index.json') -Raw | ConvertFrom-Json)
+if ($index.Count -ne $notices.Count) { throw 'Incomplete notice index' }
+$referenceCount = 0
+for ($i = 0; $i -lt $index.Count; $i++) {
+    $entry = $index[$i]
+    if ($entry.Name -cne $notices[$i].Name -or $entry.Version -cne $notices[$i].Version) {
+        throw "Unexpected crate at notice index $i"
+    }
+    $sourceDir = Join-Path $noticeInputs "$($entry.Name)-$($entry.Version)"
+    $originals = @(Get-ChildItem -LiteralPath $sourceDir -File)
+    if (!$originals.Count -or $entry.Notices.Count -ne $originals.Count) { throw "Incomplete notices for $sourceDir" }
+    foreach ($original in $originals) {
+        $match = @($entry.Notices | Where-Object Original -CEQ $original.Name)
+        $expected = (Get-FileHash -LiteralPath $original.FullName).Hash
+        if ($match.Count -ne 1 -or $match[0].SHA256 -ne $expected -or
+            (Get-FileHash -LiteralPath (Join-Path $Extracted "Notices/$($match[0].File)")).Hash -ne $expected) {
+            throw "Notice mismatch for $($original.FullName)"
+        }
+        $referenceCount++
+    }
+}
+Write-Host "Portable ZIP bytes=$((Get-Item $package).Length) crates=$($index.Count) notices=$referenceCount unique=$($texts.Count)"
 
 $inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6'
 $compiler = Get-Item -LiteralPath (Join-Path $inno 'ISCC.exe')
@@ -166,6 +208,8 @@ $linkerVersion = "$($pe[$optionalHeader + 2]).$($pe[$optionalHeader + 3])"
     InstallerSha256 = (Get-FileHash -LiteralPath $installer.FullName).Hash
     InstallerSignature = (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status.ToString()
     Package = Split-Path $package -Leaf
+    PackageBytes = (Get-Item $package).Length
+    SevenZipVersion = $zip.VersionInfo.FileVersion
     PackageSha256 = (Get-FileHash -LiteralPath $package).Hash
     SourceArchive = Split-Path $source -Leaf
     SourceArchiveSha256 = (Get-FileHash -LiteralPath $source).Hash
