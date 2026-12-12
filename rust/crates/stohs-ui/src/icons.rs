@@ -4,84 +4,42 @@
 //! UIA accessibility names exact (`WidgetInfo::labeled(Role::Button, ...)`).
 
 use egui::{
-    Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, FontId, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
 };
 
 use crate::theme::ThemeTokens;
 
-/// Draw the Stohs Interlocking Crop-Aperture brand mark inside `rect` (square).
-pub fn draw_stohs_brand_mark(painter: &Painter, rect: Rect) {
-    let s = rect.width().min(rect.height());
-    let sq = Rect::from_center_size(rect.center(), vec2(s, s));
-    let rounding = CornerRadius::same((s * 0.22).round().clamp(3.0, 14.0) as u8);
-
-    painter.rect_filled(sq, rounding, Color32::from_rgb(20, 26, 37));
-    painter.rect_stroke(
-        sq,
-        rounding,
-        Stroke::new((s * 0.03).clamp(1.0, 2.0), Color32::from_rgb(58, 72, 96)),
-        StrokeKind::Inside,
+/// Use the same Contact artwork as the Windows executable and installer.
+pub fn draw_stohs_brand_mark(ui: &Ui, rect: Rect) {
+    let ctx = ui.ctx();
+    let id = egui::Id::unique("stohs_contact");
+    let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id));
+    let texture = if let Some(texture) = texture {
+        texture
+    } else {
+        let bytes = include_bytes!("../../../assets/icons/stohs-white-256.png");
+        let Ok(image) = stohs_core::image_io::decode_png(bytes) else {
+            return;
+        };
+        let texture = ctx.load_texture(
+            "Stohs",
+            crate::theme::rgba_to_color_image(&image),
+            egui::TextureOptions::LINEAR,
+        );
+        ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+        texture
+    };
+    ui.painter().image(
+        texture.id(),
+        rect,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        if ui.visuals().dark_mode {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
+        },
     );
-
-    let p = |nx: f32, ny: f32| -> Pos2 { pos2(sq.left() + nx * s, sq.top() + ny * s) };
-    let thick = (s * 0.115).max(2.0);
-    let r = (s * 0.035).round().clamp(1.0, 4.0) as u8;
-
-    // Top-left titanium-white crop L-blade
-    let white = Color32::from_rgb(248, 250, 252);
-    painter.rect_filled(
-        Rect::from_min_max(p(0.24, 0.24), p(0.60, 0.24).add_y(thick)),
-        r,
-        white,
-    );
-    painter.rect_filled(
-        Rect::from_min_max(p(0.24, 0.24), p(0.24, 0.60).add_x(thick)),
-        r,
-        white,
-    );
-
-    // Bottom-right Fluent cerulean crop L-blade
-    let cerulean = Color32::from_rgb(14, 165, 233);
-    painter.rect_filled(
-        Rect::from_min_max(
-            pos2(sq.left() + 0.40 * s, sq.top() + 0.76 * s - thick),
-            p(0.76, 0.76),
-        ),
-        r,
-        cerulean,
-    );
-    painter.rect_filled(
-        Rect::from_min_max(
-            pos2(sq.left() + 0.76 * s - thick, sq.top() + 0.40 * s),
-            p(0.76, 0.76),
-        ),
-        r,
-        cerulean,
-    );
-
-    // Center luminous sky focus reticle
-    let ret = s * 0.16;
-    painter.rect_filled(
-        Rect::from_center_size(sq.center(), vec2(ret, ret)),
-        CornerRadius::same((r / 2).max(1)),
-        Color32::from_rgb(56, 189, 248),
-    );
-}
-
-trait PosExt {
-    fn add_x(self, dx: f32) -> Self;
-    fn add_y(self, dy: f32) -> Self;
-}
-
-impl PosExt for Pos2 {
-    fn add_x(self, dx: f32) -> Self {
-        pos2(self.x + dx, self.y)
-    }
-
-    fn add_y(self, dy: f32) -> Self {
-        pos2(self.x, self.y + dy)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

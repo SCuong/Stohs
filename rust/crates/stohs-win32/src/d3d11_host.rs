@@ -1060,8 +1060,8 @@ impl EguiD3D11Window {
         // SAFETY: Read-only OS icon metric queries (`SM_CXICON` / `SM_CXSMICON`).
         let (big_px, small_px) =
             unsafe { (GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CXSMICON)) };
-        let icon_big = load_app_icon(big_px.max(32), false);
-        let icon_small = load_app_icon(small_px.clamp(16, 64), false);
+        let icon_big = load_app_icon(big_px.max(32), crate::icons::dark_shell());
+        let icon_small = load_app_icon(small_px.clamp(16, 64), options.dark_theme);
         if let Some(ref ic) = icon_big {
             // SAFETY: Assigns owned large icon to `hwnd` (`icon_big` kept alive on `WindowHostState`).
             unsafe {

@@ -170,7 +170,7 @@ impl MainWindowView {
                 ui.add_space(12.0);
                 let brand = |ui: &mut Ui| {
                     let (logo, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), Sense::hover());
-                    draw_stohs_brand_mark(ui.painter(), logo);
+                    draw_stohs_brand_mark(ui, logo);
                 };
                 if compact {
                     ui.vertical_centered(brand);
