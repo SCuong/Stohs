@@ -94,6 +94,8 @@ if ($missing.Count) { throw ('Missing Windows package notices: ' + ($missing -jo
 $exe = Get-Item -LiteralPath "$repo/rust/target/release/Stohs.exe"
 $version = $exe.VersionInfo.ProductVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Stohs.exe lacks a release version resource' }
+$appVersion = ($metadata.packages | Where-Object name -eq 'stohs-app').version
+if ($version -cne $appVersion) { throw "Stohs.exe version $version differs from stohs-app $appVersion" }
 Copy-Item -LiteralPath $exe.FullName -Destination $product
 Copy-Item -LiteralPath "$repo/LICENSE.txt", "$repo/NOTICE.md", "$repo/PRIVACY.md" -Destination $product
 Copy-Item -LiteralPath "$repo/Licenses/ShareX_license.txt", "$repo/Licenses/dotnet-known-colors-license.txt" -Destination $projectLicenses
@@ -167,6 +169,8 @@ $innoLicense = (Get-Item -LiteralPath (Join-Path $inno 'license.txt')).FullName
     Tee-Object -Variable compilerOutput
 $innoVersion = if (($compilerOutput -join "`n") -match '(?m)^Compiler engine version: Inno Setup ([0-9.]+)') { $Matches[1] }
 $installer = Get-Item -LiteralPath (Join-Path $evidenceDir "Stohs-$version-setup-x64.exe")
+python "$PSScriptRoot/verify_windows_icons.py" $exe.FullName $installer.FullName
+if ($LASTEXITCODE -ne 0) { throw 'Windows icon verification failed' }
 $package, $installer.FullName, $source | ForEach-Object {
     $asset = Get-FileHash -LiteralPath $_
     '{0}  {1}' -f $asset.Hash.ToLowerInvariant(), (Split-Path $asset.Path -Leaf)

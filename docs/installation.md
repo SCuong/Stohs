@@ -12,7 +12,7 @@ The downloads are built for x64 Windows.
 Compare the SHA-256 hash of the downloaded file with `SHA256SUMS.txt` from the same release.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\Stohs-0.1.0-setup-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\Stohs-0.1.1-setup-x64.exe'
 ```
 
 The installer and `Stohs.exe` are unsigned. Windows may flag them as coming
