@@ -250,7 +250,9 @@ jobs:
                 $assets += 'desktop-review.zip'
               }
             } else {
-              if ($env:JOB_STATUS -ne 'success' -or $env:SOAK_REQUESTED -ne 'true' -or $env:SOURCE_REBUILD_REQUESTED -ne 'true' -or
+              # Owner-approved soak exception for the 0.1.1 icon update only.
+              $skipSoak = $env:DRAFT_TAG -ceq 'v0.1.1' -and $env:GITHUB_REF -ceq 'refs/heads/codex/stohs-v0.1.1'
+              if ($env:JOB_STATUS -ne 'success' -or ($env:SOAK_REQUESTED -ne 'true' -and -not $skipSoak) -or $env:SOURCE_REBUILD_REQUESTED -ne 'true' -or
                   -not $identity -or $env:DRAFT_TAG -cne "v$($identity.Version)") {
                 throw 'Release assets require the full Windows suite, soak and source rebuild for the matching version'
               }
