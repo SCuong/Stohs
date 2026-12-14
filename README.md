@@ -2,7 +2,7 @@
 
 Stohs is a native Windows app for capturing a region, marking it up, and saving it or pasting it into another app. Your captures and history stay on your device.
 
-**[Download the Windows x64 installer](https://github.com/SCuong/Stohs/releases/download/v0.1.0/Stohs-0.1.0-setup-x64.exe)** · [Portable ZIP](https://github.com/SCuong/Stohs/releases/download/v0.1.0/Stohs-0.1.0-portable-x64.zip) · [Release notes and checksums](https://github.com/SCuong/Stohs/releases/tag/v0.1.0)
+**[Download the Windows x64 installer](https://github.com/SCuong/Stohs/releases/download/v0.1.1/Stohs-0.1.1-setup-x64.exe)** · [Portable ZIP](https://github.com/SCuong/Stohs/releases/download/v0.1.1/Stohs-0.1.1-portable-x64.zip) · [Release notes and checksums](https://github.com/SCuong/Stohs/releases/tag/v0.1.1)
 
 ![Stohs Image Editor with markup tools and controls for padding, rounded corners, and shadows](docs/screenshots/image-editor.png)
 
@@ -18,9 +18,9 @@ Stohs saves and copies new captures by default. Enable **Annotate image** under 
 
 The installer adds Stohs to the Start menu for your Windows account. For portable mode, extract the entire ZIP to a writable folder and open `Stohs.exe`. Keep the `Portable` marker next to it so Stohs stores its profile alongside the executable.
 
-The downloads are unsigned. [Release verification](docs/releases/v0.1.0.md) covers the installer, offline rebuild, recording and three-hour memory tests. See the [installation guide](docs/installation.md) for SHA-256 verification, updates, and importing an older profile.
+The downloads are unsigned. The [v0.1.1 release notes](https://github.com/SCuong/Stohs/releases/tag/v0.1.1) list the Windows checks and their limitations. See the [installation guide](docs/installation.md) for SHA-256 verification, updates, and importing an older profile.
 
-See [portable release measurements](docs/releases/portable-comparison.md) for Stohs and ShareX download sizes, launch times and memory use. [Region capture timings](docs/releases/portable-comparison.md#region-capture-on-a-development-build) cover a newer Stohs build.
+See [portable release measurements](docs/releases/portable-comparison.md) for Stohs and ShareX download sizes, launch times and memory use. [Region capture timings](docs/releases/portable-comparison.md#region-capture-on-a-development-build) cover a development build from before v0.1.1.
 
 ## Other capture tools
 
@@ -37,7 +37,7 @@ See [portable release measurements](docs/releases/portable-comparison.md) for St
 
 </details>
 
-Screenshots show the v0.1.0 interface with sample data. The new Contact icon is in the source tree and will appear in a future build.
+Screenshots show the v0.1.0 interface with sample data. Starting with v0.1.1, the app and installer use the transparent Contact icon.
 
 ## Build from source
 
